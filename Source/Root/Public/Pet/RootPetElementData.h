@@ -65,4 +65,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ability",
 		meta = (ClampMin = "0", EditCondition = "Ability == ERootPetAbility::Battery", EditConditionHides))
 	float PowerOutput = 2.0f;
+
+	// BoostWeather일 때 작업 간격마다 가까운 적에게 주는 피해
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ability",
+		meta = (ClampMin = "0", EditCondition = "Ability == ERootPetAbility::Battery", EditConditionHides))
+	float OverchargeDamage = 15.0f;
 };

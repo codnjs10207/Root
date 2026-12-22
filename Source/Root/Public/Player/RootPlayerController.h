@@ -9,7 +9,9 @@ class UInputMappingContext;
 class URootEndingWidget;
 class URootHudWidget;
 class URootInventoryWidget;
+class URootMapWidget;
 class URootMenuWidget;
+class URootPrologueWidget;
 class URootSleepComponent;
 class UUserWidget;
 
@@ -34,13 +36,19 @@ public:
 	UInputAction* GetCallPetAction() const { return CallPetAction; }
 	UInputAction* GetBuildAction() const { return BuildAction; }
 	UInputAction* GetSkillAction() const { return SkillAction; }
+	UInputAction* GetJournalAction() const { return JournalAction; }
+	UInputAction* GetMapAction() const { return MapAction; }
+	UInputAction* GetSystemAction() const { return SystemAction; }
 
 	URootSleepComponent* GetSleepComponent() const { return SleepComponent; }
 
 	void ToggleInventory();
+	void ToggleMap();
 
 	// 목록 창을 엶. BuildContent는 항목을 누를 때마다 다시 불림
 	void OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent);
+	void OpenSystemMenu();
+	void ShowPrologue();
 	void ShowEnding();
 
 	// 마우스로 조작하는 창. 하나만 열 수 있고, 열린 동안 캐릭터 조작을 멈춤
@@ -114,6 +122,15 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> SkillAction;
 
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> JournalAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> MapAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> SystemAction;
+
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<URootHudWidget> HudWidgetClass;
 
@@ -126,6 +143,12 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<URootEndingWidget> EndingWidgetClass;
 
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<URootPrologueWidget> PrologueWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<URootMapWidget> MapWidgetClass;
+
 private:
 	void CreateWidgets();
 
@@ -134,6 +157,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootInventoryWidget> InventoryWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootMapWidget> MapWidget;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ModalWidget;

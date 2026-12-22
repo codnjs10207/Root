@@ -5,6 +5,7 @@
 #include "Interaction/RootInteractable.h"
 #include "RootBed.generated.h"
 
+class URootMapMarkerComponent;
 class URootSleepComponent;
 class UStaticMeshComponent;
 
@@ -27,6 +28,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Bed")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
 private:
 	static URootSleepComponent* GetSleepComponent(const APawn* Interactor);

@@ -13,6 +13,7 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Player/RootCharacter.h"
+#include "Quest/RootQuestComponent.h"
 #include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootHudWidget"
@@ -34,6 +35,10 @@ void URootHudWidget::NativeConstruct()
 	{
 		RootGameState->OnWeatherChanged.AddUniqueDynamic(this, &URootHudWidget::HandleWeatherChanged);
 		HandleWeatherChanged(RootGameState->GetCurrentWeather());
+
+		RootGameState->GetQuests()->OnQuestChanged.RemoveAll(this);
+		RootGameState->GetQuests()->OnQuestChanged.AddUObject(this, &URootHudWidget::UpdateQuest);
+		UpdateQuest();
 	}
 
 	if (ARootPlayerState* RootPlayerState = GetRootPlayerState())
@@ -50,6 +55,7 @@ void URootHudWidget::NativeDestruct()
 	if (ARootGameState* RootGameState = GetRootGameState())
 	{
 		RootGameState->OnWeatherChanged.RemoveDynamic(this, &URootHudWidget::HandleWeatherChanged);
+		RootGameState->GetQuests()->OnQuestChanged.RemoveAll(this);
 	}
 
 	if (ARootPlayerState* RootPlayerState = GetRootPlayerState())
@@ -134,6 +140,19 @@ void URootHudWidget::UpdateMessage(float DeltaTime)
 	}
 
 	MessageText->SetRenderOpacity(FMath::Min(MessageTimeLeft / RootMessageFadeTime, 1.0f));
+}
+
+void URootHudWidget::UpdateQuest()
+{
+	const ARootGameState* RootGameState = GetRootGameState();
+	if (!QuestText || !RootGameState)
+	{
+		return;
+	}
+
+	const FText TrackerText = RootGameState->GetQuests()->GetTrackerText();
+	QuestText->SetText(TrackerText);
+	QuestText->SetVisibility(TrackerText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 }
 
 void URootHudWidget::HandleWeatherChanged(URootWeatherData* NewWeather)

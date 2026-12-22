@@ -8,6 +8,7 @@
 
 class UPointLightComponent;
 class URootItemData;
+class URootMapMarkerComponent;
 class URootMenuWidget;
 class URootPetElementData;
 class URootWeatherData;
@@ -30,6 +31,12 @@ struct FRootPetState
 
 	UPROPERTY()
 	bool bFollowing = false;
+
+	UPROPERTY()
+	bool bDyed = false;
+
+	UPROPERTY()
+	FLinearColor DyeColor = FLinearColor::White;
 
 	UPROPERTY()
 	FTransform Transform;
@@ -56,6 +63,9 @@ public:
 	// 자동화 시설에 공급하는 전력. 따라다니는 동안에는 0
 	float GetPowerOutput() const;
 
+	// 곁에 있는 펫을 따뜻하게 하는지 확인
+	bool IsWarming(const AActor& Target) const;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -67,6 +77,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
 	TObjectPtr<UPointLightComponent> Lamp;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
 	UPROPERTY(EditAnywhere, Category = "Pet")
 	FText PetName;
@@ -92,16 +105,27 @@ protected:
 private:
 	void BuildMenu(URootMenuWidget& Menu, const APawn* Interactor);
 	URootPetElementData* FindElementForFood(const URootItemData* Food) const;
+	void AddDyeEntries(URootMenuWidget& Menu, const APawn* Interactor);
+	void Dye(const URootItemData* DyeItem, const APawn* Painter);
 	void Feed(URootItemData* Food, const APawn* Feeder);
 
 	// 속성이나 날씨가 바뀔 때 색, 조명, 속도, 작업 간격을 다시 맞춤
 	void ApplyElement();
 	float GetBoost() const;
 
+	// 날씨가 좋으면 빨라지고, 추위에 얼면 느려짐
+	float GetSpeedScale() const;
+	bool IsFreezing() const;
+	void UpdateFreezing();
+
 	void UpdateFollow();
 	void Work();
 	void Smelt() const;
 	void FireLaser();
+
+	// 뇌우에 과충전된 전기 펫이 가까운 적을 감전시킴
+	void ShockEnemy();
+	void ShowBeamTo(const FVector& Location);
 	void HideLaser();
 	APawn* GetPlayerPawn() const;
 
@@ -118,6 +142,10 @@ private:
 
 	int32 FeedCount = 0;
 	bool bFollowing = false;
+	bool bFrozen = false;
+
+	bool bDyed = false;
+	FLinearColor DyeColor = FLinearColor::White;
 
 	FTimerHandle FollowTimerHandle;
 	FTimerHandle WorkTimerHandle;

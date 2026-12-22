@@ -5,6 +5,7 @@
 #include "GameFramework/SaveGame.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Pet/RootPet.h"
+#include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "RootSaveGame.generated.h"
 
@@ -76,6 +77,12 @@ public:
 
 	UPROPERTY()
 	int32 WeaponTier = 0;
+
+	UPROPERTY()
+	int32 ToolTier = 0;
+
+	UPROPERTY()
+	FRootQuestState Quests;
 
 	UPROPERTY()
 	FRootSkillState Skills;

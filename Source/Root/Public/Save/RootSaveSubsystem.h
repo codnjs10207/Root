@@ -14,7 +14,8 @@ class ROOT_API URootSaveSubsystem : public UWorldSubsystem
 
 public:
 	// 맵의 모든 액터가 BeginPlay를 마친 뒤 호출해야 함
-	void LoadProgress();
+	// 불러올 저장이 없으면 false 반환
+	bool LoadProgress();
 	void SaveProgress();
 	void DeleteProgress();
 

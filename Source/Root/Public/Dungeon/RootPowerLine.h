@@ -6,6 +6,7 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "RootPowerLine.generated.h"
 
+class URootMapMarkerComponent;
 class UStaticMeshComponent;
 
 // 끊어진 거신의 동력선. 재료를 써서 복구하면 같은 PowerId의 문이 열림
@@ -32,6 +33,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Power")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
 	UPROPERTY(EditAnywhere, Category = "Power")
 	FName PowerId;

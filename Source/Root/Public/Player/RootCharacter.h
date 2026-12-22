@@ -7,8 +7,10 @@
 class UCameraComponent;
 class URootBuildComponent;
 class URootCombatComponent;
+class URootFarmToolComponent;
 class URootHealthComponent;
 class URootInteractionComponent;
+class URootWeatherData;
 class USpringArmComponent;
 struct FInputActionValue;
 
@@ -24,6 +26,11 @@ public:
 	URootHealthComponent* GetHealth() const { return Health; }
 	URootCombatComponent* GetCombat() const { return Combat; }
 	URootBuildComponent* GetBuild() const { return Build; }
+	URootFarmToolComponent* GetFarmTool() const { return FarmTool; }
+
+	// 웅덩이처럼 Source 안에 있는 동안 이동 속도를 바꿈. 겹치면 가장 느린 것을 적용
+	void SetSpeedModifier(const AActor* Source, float Scale);
+	void ClearSpeedModifier(const AActor* Source);
 
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
@@ -52,6 +59,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Building")
 	TObjectPtr<URootBuildComponent> Build;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Farming")
+	TObjectPtr<URootFarmToolComponent> FarmTool;
+
 private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
@@ -66,10 +76,20 @@ private:
 	void CallPets();
 	void OpenBuildMenu();
 	void OpenSkillMenu();
-	void ApplySkills();
+	void OpenJournal();
+	void ToggleMap();
+	void OpenSystemMenu();
+
+	// 스킬, 웅덩이, 날씨에 맞춰 이동 속도와 바닥의 미끄러운 정도를 다시 계산
+	void UpdateMovement();
 
 	void HandleHealthDepleted(AController* Killer);
 
 	UFUNCTION()
 	void HandleDayChanged(int32 NewDay);
+
+	UFUNCTION()
+	void HandleWeatherChanged(URootWeatherData* NewWeather);
+
+	TMap<TWeakObjectPtr<const AActor>, float> SpeedModifiers;
 };

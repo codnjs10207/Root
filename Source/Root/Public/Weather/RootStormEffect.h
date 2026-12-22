@@ -1,15 +1,15 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "GameFramework/Actor.h"
+#include "Weather/RootWeatherEffect.h"
 #include "RootStormEffect.generated.h"
 
 class UDirectionalLightComponent;
 class USoundBase;
 
-// 뇌우 동안 불규칙하게 번개를 번쩍임. 카메라를 따라다니므로 자식 BP에 비 이펙트를 붙이면 됨
+// 뇌우 동안 비를 내리고 불규칙하게 번개를 번쩍임
 UCLASS()
-class ROOT_API ARootStormEffect : public AActor
+class ROOT_API ARootStormEffect : public ARootWeatherEffect
 {
 	GENERATED_BODY()
 
@@ -20,9 +20,6 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Storm")
-	TObjectPtr<USceneComponent> SceneRoot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Storm")
 	TObjectPtr<UDirectionalLightComponent> LightningLight;
@@ -43,7 +40,6 @@ protected:
 	TObjectPtr<USoundBase> ThunderSound;
 
 private:
-	void FollowCamera();
 	void ScheduleLightning();
 	void StartFlash();
 

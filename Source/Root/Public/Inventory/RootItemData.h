@@ -49,6 +49,20 @@ public:
 		meta = (ClampMin = "0", ClampMax = "1", EditCondition = "ItemType == ERootItemType::Consumable", EditConditionHides))
 	float BatteryCharge = 0.0f;
 
+	// 사는 즉시 늘어나는 가방 칸 수 (예: 인벤토리 확장 팩). 가방에는 들어가지 않음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (ClampMin = "0", EditCondition = "ItemType == ERootItemType::Consumable", EditConditionHides))
+	int32 ExtraSlots = 0;
+
+	// 체크하면 펫을 DyeColor로 칠하는 도료
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Consumable", EditConditionHides))
+	bool bIsDye = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Consumable && bIsDye", EditConditionHides))
+	FLinearColor DyeColor = FLinearColor::White;
+
 	// 한 칸에 쌓을 수 있는 최대 개수
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "1"))
 	int32 MaxStack = 99;

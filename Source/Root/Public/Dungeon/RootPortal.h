@@ -5,6 +5,7 @@
 #include "Interaction/RootInteractable.h"
 #include "RootPortal.generated.h"
 
+class URootMapMarkerComponent;
 class UStaticMeshComponent;
 
 // 거신 머리와 내부 던전을 잇는 출입구
@@ -26,6 +27,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
 	// 도착할 자리에 놓은 액터 (예: TargetPoint). 이 액터의 방향을 바라보며 도착
 	UPROPERTY(EditInstanceOnly, Category = "Portal")

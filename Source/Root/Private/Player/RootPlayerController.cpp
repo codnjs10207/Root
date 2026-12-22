@@ -7,11 +7,16 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "InputMappingContext.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Save/RootSaveSubsystem.h"
 #include "UI/RootEndingWidget.h"
 #include "UI/RootHudWidget.h"
 #include "UI/RootInventoryWidget.h"
+#include "UI/RootMapWidget.h"
 #include "UI/RootMenuWidget.h"
+#include "UI/RootPrologueWidget.h"
+
+#define LOCTEXT_NAMESPACE "RootPlayerController"
 
 namespace
 {
@@ -65,6 +70,13 @@ void ARootPlayerController::CreateWidgets()
 		InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
 		InventoryWidget->AddToViewport(RootInventoryZOrder);
 	}
+
+	if (MapWidgetClass)
+	{
+		MapWidget = CreateWidget<URootMapWidget>(this, MapWidgetClass);
+		MapWidget->SetVisibility(ESlateVisibility::Collapsed);
+		MapWidget->AddToViewport(RootInventoryZOrder);
+	}
 }
 
 void ARootPlayerController::ToggleInventory()
@@ -76,6 +88,21 @@ void ARootPlayerController::ToggleInventory()
 	}
 }
 
+void ARootPlayerController::ToggleMap()
+{
+	if (!MapWidget)
+	{
+		return;
+	}
+
+	const bool bOpen = MapWidget->GetVisibility() == ESlateVisibility::Collapsed;
+	MapWidget->SetVisibility(bOpen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (bOpen)
+	{
+		MapWidget->Refresh();
+	}
+}
+
 void ARootPlayerController::OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent)
 {
 	if (MenuWidgetClass && !IsModalOpen())
@@ -83,6 +110,35 @@ void ARootPlayerController::OpenMenu(const FText& Title, TFunction<void(URootMen
 		URootMenuWidget* MenuWidget = CreateWidget<URootMenuWidget>(this, MenuWidgetClass);
 		MenuWidget->SetContent(Title, MoveTemp(BuildContent));
 		OpenModal(MenuWidget);
+	}
+}
+
+void ARootPlayerController::OpenSystemMenu()
+{
+	OpenMenu(LOCTEXT("SystemTitle", "시스템"),
+		[WeakThis = TWeakObjectPtr<ARootPlayerController>(this)](URootMenuWidget& Menu)
+		{
+			Menu.AddHeader(LOCTEXT("ControlsHeader", "조작법"));
+			Menu.AddText(LOCTEXT("Controls",
+				"WASD 이동, 마우스 시점\n"
+				"E 상호작용, R 씨앗 바꾸기\n"
+				"왼쪽 클릭 공격, 오른쪽 클릭 방패, 왼쪽 Shift 대시, Q 소모품\n"
+				"I 가방, K 스킬, B 건축, P 펫 부르기, J 일지, M 지도"));
+
+			Menu.AddHeader(LOCTEXT("GameHeader", "게임"));
+			Menu.AddEntry(LOCTEXT("Quit", "게임 종료"), LOCTEXT("QuitDetail", "마지막으로 잔 뒤의 진행은 저장되지 않음"), true,
+				[WeakThis]()
+				{
+					UKismetSystemLibrary::QuitGame(WeakThis.Get(), WeakThis.Get(), EQuitPreference::Quit, false);
+				});
+		});
+}
+
+void ARootPlayerController::ShowPrologue()
+{
+	if (PrologueWidgetClass && IsLocalController())
+	{
+		OpenModal(CreateWidget<URootPrologueWidget>(this, PrologueWidgetClass));
 	}
 }
 
@@ -168,3 +224,5 @@ void ARootPlayerController::ResetSave()
 	RestartLevel();
 #endif
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -63,6 +63,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	const TArray<FRootItemStack>& GetSlots() const { return Slots; }
 
+	// 최대 칸 수까지 여유가 있는지 확인
+	bool CanAddSlots(int32 Count) const { return Slots.Num() + Count <= MaxSlotCount; }
+	void AddSlots(int32 Count);
+
 	void RestoreSlots(const TArray<FRootItemStack>& SavedSlots);
 
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
@@ -73,6 +77,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Inventory", meta = (ClampMin = "1"))
 	int32 SlotCount = 20;
+
+	// 확장 팩으로 늘릴 수 있는 한계
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory", meta = (ClampMin = "1"))
+	int32 MaxSlotCount = 30;
 
 private:
 	// 가방에 있는 심을 수 있는 씨앗을 종류별로 하나씩, 칸 순서대로 반환

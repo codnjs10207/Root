@@ -5,6 +5,8 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "Map/RootMapMarkerComponent.h"
+#include "Quest/RootQuestComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootPortal"
@@ -25,6 +27,9 @@ ARootPortal::ARootPortal()
 	Mesh->SetRelativeScale3D(FVector(1.5f, 1.5f, 0.1f));
 	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(LOCTEXT("MapLabel", "출입구"), FLinearColor(0.8f, 0.4f, 1.0f));
 }
 
 bool ARootPortal::CanInteract(const APawn* Interactor) const
@@ -43,6 +48,7 @@ void ARootPortal::Interact(APawn* Interactor)
 	if (Interactor->TeleportTo(Destination->GetActorLocation(), Facing) && Interactor->GetController())
 	{
 		Interactor->GetController()->SetControlRotation(Facing);
+		URootQuestComponent::Report(this, ERootQuestGoal::UsePortal);
 	}
 }
 

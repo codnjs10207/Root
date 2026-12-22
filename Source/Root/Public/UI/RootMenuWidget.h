@@ -23,6 +23,7 @@ public:
 
 	// NewBuildContent 안에서만 호출
 	void AddHeader(const FText& Text);
+	void AddText(const FText& Text);
 	void AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked);
 
 protected:
@@ -41,6 +42,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Menu")
 	TSubclassOf<URootMenuEntryWidget> EntryWidgetClass;
+
+	// 제목 아래에 붙는 설명 글씨의 크기
+	UPROPERTY(EditDefaultsOnly, Category = "Menu", meta = (ClampMin = "1"))
+	int32 TextFontSize = 16;
 
 private:
 	void Refresh();

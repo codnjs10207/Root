@@ -9,7 +9,9 @@
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Map/RootMapMarkerComponent.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "UI/RootMenuWidget.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -31,6 +33,9 @@ ARootMerchant::ARootMerchant()
 	Mesh->SetRelativeScale3D(FVector(0.6f, 0.6f, 1.8f));
 	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 90.0f));
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(LOCTEXT("MapLabel", "상인"), FLinearColor(1.0f, 0.8f, 0.2f));
 }
 
 void ARootMerchant::BeginPlay()
@@ -103,10 +108,9 @@ void ARootMerchant::BuildMenu(URootMenuWidget& Menu, ARootPlayerState* Customer)
 			continue;
 		}
 
-		const bool bAvailable = Customer->GetCoins() >= Item->BuyPrice && Inventory->HasSpaceFor(Item, 1);
 		Menu.AddEntry(Item->DisplayName,
 			FText::Format(DetailFormat, FText::AsNumber(Item->BuyPrice), FText::AsNumber(Inventory->GetItemCount(Item))),
-			bAvailable,
+			CanBuy(*Customer, *Item),
 			[WeakThis, WeakCustomer, Item]()
 			{
 				if (WeakThis.IsValid())
@@ -146,15 +150,26 @@ FText ARootMerchant::GetInteractionText(const APawn* Interactor) const
 	return LOCTEXT("Trade", "상인과 거래하기");
 }
 
+bool ARootMerchant::CanBuy(const ARootPlayerState& Buyer, const URootItemData& Item)
+{
+	const URootInventoryComponent* Inventory = Buyer.GetInventory();
+	const bool bHasSpace = Item.ExtraSlots > 0 ? Inventory->CanAddSlots(Item.ExtraSlots) : Inventory->HasSpaceFor(&Item, 1);
+	return bHasSpace && Buyer.GetCoins() >= Item.BuyPrice;
+}
+
 void ARootMerchant::Buy(ARootPlayerState* Buyer, URootItemData* Item) const
 {
-	if (!Buyer)
+	if (!Buyer || !CanBuy(*Buyer, *Item) || !Buyer->SpendCoins(Item->BuyPrice))
 	{
 		return;
 	}
 
 	URootInventoryComponent* Inventory = Buyer->GetInventory();
-	if (Inventory->HasSpaceFor(Item, 1) && Buyer->SpendCoins(Item->BuyPrice))
+	if (Item->ExtraSlots > 0)
+	{
+		Inventory->AddSlots(Item->ExtraSlots);
+	}
+	else
 	{
 		Inventory->AddItem(Item, 1);
 	}
@@ -165,6 +180,7 @@ void ARootMerchant::Sell(ARootPlayerState* Seller, URootItemData* Item) const
 	if (Seller && Seller->GetInventory()->RemoveItem(Item, 1))
 	{
 		Seller->AddCoins(Item->SellPrice);
+		URootQuestComponent::Report(this, ERootQuestGoal::Sell, Item);
 	}
 }
 

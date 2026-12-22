@@ -1,6 +1,5 @@
 #include "Weather/RootStormEffect.h"
 
-#include "Camera/PlayerCameraManager.h"
 #include "Components/DirectionalLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Kismet/GameplayStatics.h"
@@ -8,10 +7,11 @@
 
 ARootStormEffect::ARootStormEffect()
 {
-	PrimaryActorTick.bCanEverTick = true;
-
-	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
-	SetRootComponent(SceneRoot);
+	// 세로로 길게 늘인 빗줄기
+	ParticleCount = 500;
+	ParticleVelocity = FVector(0.0f, 0.0f, -1800.0f);
+	ParticleScale = FVector(0.012f, 0.012f, 0.6f);
+	ParticleColor = FLinearColor(0.35f, 0.45f, 0.6f);
 
 	// 하늘의 태양과 겹치지 않도록 대기 효과에서 제외
 	LightningLight = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("LightningLight"));
@@ -35,8 +35,6 @@ void ARootStormEffect::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	FollowCamera();
-
 	if (FlashTimeLeft > 0.0f)
 	{
 		FlashTimeLeft = FMath::Max(FlashTimeLeft - DeltaTime, 0.0f);
@@ -48,14 +46,6 @@ void ARootStormEffect::Tick(float DeltaTime)
 	if (TimeUntilLightning <= 0.0f)
 	{
 		StartFlash();
-	}
-}
-
-void ARootStormEffect::FollowCamera()
-{
-	if (const APlayerCameraManager* CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0))
-	{
-		SetActorLocation(CameraManager->GetCameraLocation());
 	}
 }
 

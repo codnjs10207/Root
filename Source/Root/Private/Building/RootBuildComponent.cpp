@@ -18,6 +18,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "UI/RootMenuWidget.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -214,6 +215,7 @@ void URootBuildComponent::Place()
 
 	// 재료가 남아 있으면 이어서 지을 수 있도록 미리보기를 유지
 	ARootBuilding::Spawn(GetWorld(), SelectedData, PlacementTransform);
+	URootQuestComponent::Report(this, ERootQuestGoal::Build, SelectedData);
 	UpdatePreview();
 }
 

@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootItemData.h"
+#include "Map/RootMapMarkerComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Player/RootPlayerController.h"
 #include "UObject/ConstructorHelpers.h"
@@ -30,6 +31,9 @@ ARootPowerLine::ARootPowerLine()
 	Mesh->SetRelativeScale3D(FVector(0.4f, 0.8f, 1.5f));
 	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 75.0f));
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(LOCTEXT("MapLabel", "동력선"), FLinearColor(0.6f, 0.6f, 0.6f));
 }
 
 void ARootPowerLine::BeginPlay()
@@ -88,6 +92,10 @@ void ARootPowerLine::UpdateVisual()
 	if (UMaterialInstanceDynamic* Material = Mesh->CreateDynamicMaterialInstance(0))
 	{
 		Material->SetVectorParameterValue(TEXT("Color"), IsRestored() ? RestoredColor : BrokenColor);
+	}
+	if (IsRestored())
+	{
+		MapMarker->SetColor(RestoredColor);
 	}
 }
 

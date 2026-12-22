@@ -31,6 +31,9 @@ struct FRootFarmTileState
 
 	UPROPERTY()
 	bool bProtected = false;
+
+	UPROPERTY()
+	bool bRusted = false;
 };
 
 // 회로 기판 한 칸. E키로 심기, 물 주기, 수확을 상황에 맞게 실행
@@ -78,6 +81,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Farming")
 	FLinearColor WateredColor = FLinearColor(0.02f, 0.08f, 0.2f);
 
+	// 녹슨 임시 작물의 색
+	UPROPERTY(EditDefaultsOnly, Category = "Farming")
+	FLinearColor RustColor = FLinearColor(0.35f, 0.1f, 0.02f);
+
 private:
 	enum class ETileAction : uint8
 	{
@@ -94,6 +101,14 @@ private:
 	// 오늘 날씨가 심은 작물에 주는 영향. 없으면 nullptr
 	const FRootWeatherCropEffect* GetWeatherEffect() const;
 	bool IsGrowthStopped() const;
+
+	// 성장 정지나 녹을 막을 소모품. 막을 것이 없으면 nullptr
+	const URootItemData* GetProtectionItem() const;
+
+	void PerformAction(ETileAction Action, APawn* Interactor);
+
+	// 농사 도구를 강화했으면 같은 작업을 할 수 있는 주변 타일도 함께 작업
+	void PerformActionAround(ETileAction Action, APawn* Interactor, int32 WorkRange);
 
 	void Plant(APawn* Interactor);
 	void Harvest(APawn* Interactor);
@@ -117,6 +132,8 @@ private:
 
 	// 오늘 날씨의 성장 정지를 소모품으로 막았는지 여부
 	bool bProtected = false;
+
+	bool bRusted = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> PlaceholderCropMesh;

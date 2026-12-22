@@ -22,13 +22,17 @@ struct FRootWeatherCropEffect
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	bool bStopsGrowth = false;
 
-	// 작물에 쓰면 그날 하루 성장 정지를 막는 소모품 (예: 냉각수). 비워 두면 막을 수 없음
+	// 작물에 쓰면 그날 하루 성장 정지와 녹을 막는 소모품 (예: 냉각수). 비워 두면 막을 수 없음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	TObjectPtr<URootItemData> ProtectionItem;
 
 	// 이 날씨에 수확하면 더 얻는 개수
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather", meta = (ClampMin = "0"))
 	int32 BonusHarvest = 0;
+
+	// 하룻밤 사이에 녹슬 확률. 녹슬면 수확량이 절반이 됨. ProtectionItem(예: 방수 코팅제)이나 온실로 막음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather", meta = (ClampMin = "0", ClampMax = "1"))
+	float RustChance = 0.0f;
 };
 
 // 날씨 종류 하나의 고정 정보. 맑은 날은 데이터 없이 nullptr로 표현
@@ -44,12 +48,24 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	FText DisplayName;
 
+	// 일지에 보여 줄 설명
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather", meta = (MultiLine = "true"))
+	FText Description;
+
 	// 체크하면 아침에 모든 타일이 젖은 상태로 시작
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	bool bWatersCrops = false;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	TArray<FRootWeatherCropEffect> CropEffects;
+
+	// 플레이어가 밟는 바닥의 마찰 비율. 작을수록 미끄러워 관성이 붙음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (ClampMin = "0.01", ClampMax = "1"))
+	float GroundFrictionScale = 1.0f;
+
+	// 난방기나 화염 펫 곁에 있지 않은 펫의 이동과 작업 속도 비율
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float PetSpeedScale = 1.0f;
 
 	// 맑은 날의 햇빛 세기에 곱하는 값
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky", meta = (ClampMin = "0"))

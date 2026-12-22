@@ -47,6 +47,18 @@ void URootMenuWidget::AddHeader(const FText& Text)
 	EntryList->AddChild(Header);
 }
 
+void URootMenuWidget::AddText(const FText& Text)
+{
+	UTextBlock* TextBlock = WidgetTree->ConstructWidget<UTextBlock>();
+	TextBlock->SetText(Text);
+	TextBlock->SetAutoWrapText(true);
+
+	FSlateFontInfo Font = TextBlock->GetFont();
+	Font.Size = TextFontSize;
+	TextBlock->SetFont(Font);
+	EntryList->AddChild(TextBlock);
+}
+
 void URootMenuWidget::AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked)
 {
 	if (!EntryWidgetClass)

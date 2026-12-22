@@ -14,6 +14,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Pet/RootPet.h"
 #include "Pet/RootPetElementData.h"
+#include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveGame.h"
 #include "Weather/RootWeatherData.h"
 
@@ -24,12 +25,12 @@ namespace
 	constexpr int32 RootSaveUserIndex = 0;
 }
 
-void URootSaveSubsystem::LoadProgress()
+bool URootSaveSubsystem::LoadProgress()
 {
 	const FString SlotName = GetSlotName();
 	if (!UGameplayStatics::DoesSaveGameExist(SlotName, RootSaveUserIndex))
 	{
-		return;
+		return false;
 	}
 
 	const URootSaveGame* SaveGame =
@@ -37,12 +38,13 @@ void URootSaveSubsystem::LoadProgress()
 	if (!SaveGame)
 	{
 		UE_LOG(LogRootSave, Error, TEXT("Failed to load save slot %s. Starting a new game."), *SlotName);
-		return;
+		return false;
 	}
 
 	// 날씨가 바뀌면 타일이 젖을 수 있으므로 타일보다 먼저 복원
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
+		RootGameState->GetQuests()->RestoreState(SaveGame->Quests);
 		RootGameState->RestoreDay(SaveGame->CurrentDay);
 		RootGameState->SetWeather(SaveGame->CurrentWeather);
 		for (const FName PowerId : SaveGame->RestoredPowerIds)
@@ -64,6 +66,7 @@ void URootSaveSubsystem::LoadProgress()
 		RootPlayerState->GetInventory()->RestoreSlots(SaveGame->InventorySlots);
 		RootPlayerState->RestoreCoins(SaveGame->Coins);
 		RootPlayerState->SetWeaponTier(SaveGame->WeaponTier);
+		RootPlayerState->SetToolTier(SaveGame->ToolTier);
 		RootPlayerState->GetSkills()->RestoreState(SaveGame->Skills);
 	}
 
@@ -106,6 +109,7 @@ void URootSaveSubsystem::LoadProgress()
 	}
 
 	UE_LOG(LogRootSave, Log, TEXT("Loaded %s (day %d)."), *SlotName, SaveGame->CurrentDay);
+	return true;
 }
 
 void URootSaveSubsystem::SaveProgress()
@@ -124,6 +128,8 @@ void URootSaveSubsystem::SaveProgress()
 	SaveGame->InventorySlots = RootPlayerState->GetInventory()->GetSlots();
 	SaveGame->Coins = RootPlayerState->GetCoins();
 	SaveGame->WeaponTier = RootPlayerState->GetWeaponTier();
+	SaveGame->ToolTier = RootPlayerState->GetToolTier();
+	SaveGame->Quests = RootGameState->GetQuests()->GetState();
 	SaveGame->Skills = RootPlayerState->GetSkills()->GetState();
 	SaveGame->RemainingCounts = RemainingCounts;
 

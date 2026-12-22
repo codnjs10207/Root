@@ -1,6 +1,8 @@
 #include "Pet/RootPet.h"
 
 #include "AIController.h"
+#include "Building/RootHeater.h"
+#include "Combat/RootEnemy.h"
 #include "Combat/RootLaserDamageType.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/PointLightComponent.h"
@@ -17,10 +19,12 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Kismet/GameplayStatics.h"
+#include "Map/RootMapMarkerComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Pet/RootPetElementData.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "TimerManager.h"
 #include "UI/RootMenuWidget.h"
 #include "UObject/ConstructorHelpers.h"
@@ -74,6 +78,9 @@ ARootPet::ARootPet()
 	Lamp->SetRelativeLocation(FVector(0.0f, 0.0f, 80.0f));
 	Lamp->SetAttenuationRadius(800.0f);
 	Lamp->SetVisibility(false);
+
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(LOCTEXT("MapLabel", "펫"), FLinearColor(1.0f, 0.5f, 0.7f));
 }
 
 void ARootPet::BeginPlay()
@@ -118,6 +125,11 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 	Menu.AddHeader(FText::Format(LOCTEXT("Element", "속성: {0}"),
 		Element ? Element->DisplayName : LOCTEXT("Neutral", "없음")));
 
+	if (bFrozen)
+	{
+		Menu.AddText(LOCTEXT("Frozen", "추위에 관절이 얼어 느려졌습니다. 난방기나 화염 펫 곁에 두세요"));
+	}
+
 	Menu.AddEntry(
 		bFollowing ? LOCTEXT("Stay", "여기서 기다려") : LOCTEXT("Follow", "따라와"),
 		bFollowing ? LOCTEXT("NowFollowing", "따라오는 중") : LOCTEXT("NowStaying", "머무는 중"),
@@ -135,6 +147,8 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 	{
 		return;
 	}
+
+	AddDyeEntries(Menu, Interactor);
 
 	Menu.AddHeader(LOCTEXT("FoodHeader", "먹이 주기"));
 
@@ -164,6 +178,59 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 					WeakThis->Feed(Food, WeakFeeder.Get());
 				}
 			});
+	}
+}
+
+void ARootPet::AddDyeEntries(URootMenuWidget& Menu, const APawn* Interactor)
+{
+	const TWeakObjectPtr<ARootPet> WeakThis(this);
+	TArray<const URootItemData*> DyeItems;
+	for (const FRootItemStack& Stack : Interactor->GetPlayerState<ARootPlayerState>()->GetInventory()->GetSlots())
+	{
+		if (!Stack.IsEmpty() && Stack.Item->bIsDye)
+		{
+			DyeItems.AddUnique(Stack.Item.Get());
+		}
+	}
+	if (DyeItems.IsEmpty() && !bDyed)
+	{
+		return;
+	}
+
+	Menu.AddHeader(LOCTEXT("DyeHeader", "도색"));
+	for (const URootItemData* DyeItem : DyeItems)
+	{
+		Menu.AddEntry(DyeItem->DisplayName, LOCTEXT("DyeDetail", "이 색으로 칠하기"), true,
+			[WeakThis, WeakPainter = TWeakObjectPtr<const APawn>(Interactor), DyeItem]()
+			{
+				if (WeakThis.IsValid() && WeakPainter.IsValid())
+				{
+					WeakThis->Dye(DyeItem, WeakPainter.Get());
+				}
+			});
+	}
+	if (bDyed)
+	{
+		Menu.AddEntry(LOCTEXT("RemoveDye", "도색 지우기"), LOCTEXT("RemoveDyeDetail", "속성의 원래 색으로 돌아감"), true,
+			[WeakThis]()
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->bDyed = false;
+					WeakThis->ApplyElement();
+				}
+			});
+	}
+}
+
+void ARootPet::Dye(const URootItemData* DyeItem, const APawn* Painter)
+{
+	const ARootPlayerState* RootPlayerState = Painter->GetPlayerState<ARootPlayerState>();
+	if (RootPlayerState && RootPlayerState->GetInventory()->RemoveItem(DyeItem, 1))
+	{
+		bDyed = true;
+		DyeColor = DyeItem->DyeColor;
+		ApplyElement();
 	}
 }
 
@@ -211,30 +278,32 @@ void ARootPet::Feed(URootItemData* Food, const APawn* Feeder)
 	FeedingElement = nullptr;
 	FeedCount = 0;
 	ApplyElement();
+	URootQuestComponent::Report(this, ERootQuestGoal::EvolvePet, Element);
 	ARootPlayerController::ShowMessageTo(Feeder,
 		FText::Format(LOCTEXT("Evolved", "{0}: {1} 속성으로 진화했습니다"), PetName, Element->DisplayName));
 }
 
 void ARootPet::ApplyElement()
 {
+	const FLinearColor ElementColor = Element ? Element->BodyColor : NeutralColor;
 	if (UMaterialInstanceDynamic* Material = Body->CreateDynamicMaterialInstance(0))
 	{
-		Material->SetVectorParameterValue(TEXT("Color"), Element ? Element->BodyColor : NeutralColor);
+		Material->SetVectorParameterValue(TEXT("Color"), bDyed ? DyeColor : ElementColor);
 	}
 
 	if (UMaterialInstanceDynamic* Material = LaserBeam->CreateDynamicMaterialInstance(0))
 	{
-		Material->SetVectorParameterValue(TEXT("Color"), Element ? Element->BodyColor : NeutralColor);
+		Material->SetVectorParameterValue(TEXT("Color"), ElementColor);
 	}
 
 	Lamp->SetVisibility(Element && Element->Ability == ERootPetAbility::Battery);
-	Lamp->SetLightColor(Element ? Element->BodyColor : NeutralColor);
-	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed * GetBoost();
+	Lamp->SetLightColor(ElementColor);
+	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed * GetSpeedScale();
 
 	if (Element && Element->Ability != ERootPetAbility::None)
 	{
 		GetWorldTimerManager().SetTimer(
-			WorkTimerHandle, this, &ARootPet::Work, Element->WorkInterval / GetBoost(), true);
+			WorkTimerHandle, this, &ARootPet::Work, Element->WorkInterval / GetSpeedScale(), true);
 	}
 	else
 	{
@@ -250,6 +319,55 @@ float ARootPet::GetBoost() const
 	return bBoosted ? Element->BoostScale : 1.0f;
 }
 
+float ARootPet::GetSpeedScale() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
+	return bFrozen && Weather ? GetBoost() * Weather->PetSpeedScale : GetBoost();
+}
+
+bool ARootPet::IsWarming(const AActor& Target) const
+{
+	return Element && Element->Ability == ERootPetAbility::Furnace && GetDistanceTo(&Target) <= WorkRadius;
+}
+
+bool ARootPet::IsFreezing() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
+	if (!Weather || Weather->PetSpeedScale >= 1.0f)
+	{
+		return false;
+	}
+
+	// 화염 펫은 자기 자신도 따뜻하게 함
+	for (const ARootPet* Pet : TActorRange<ARootPet>(GetWorld()))
+	{
+		if (Pet->IsWarming(*this))
+		{
+			return false;
+		}
+	}
+	for (const ARootHeater* Heater : TActorRange<ARootHeater>(GetWorld()))
+	{
+		if (Heater->IsWarming(*this))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void ARootPet::UpdateFreezing()
+{
+	const bool bNewFrozen = IsFreezing();
+	if (bFrozen != bNewFrozen)
+	{
+		bFrozen = bNewFrozen;
+		ApplyElement();
+	}
+}
+
 float ARootPet::GetPowerOutput() const
 {
 	const bool bSupplying = Element && Element->Ability == ERootPetAbility::Battery && !bFollowing;
@@ -258,6 +376,7 @@ float ARootPet::GetPowerOutput() const
 
 void ARootPet::HandleWeatherChanged(URootWeatherData* NewWeather)
 {
+	bFrozen = IsFreezing();
 	ApplyElement();
 }
 
@@ -278,6 +397,8 @@ void ARootPet::CallTo(const APawn* Caller)
 
 void ARootPet::UpdateFollow()
 {
+	UpdateFreezing();
+
 	AAIController* AIController = Cast<AAIController>(GetController());
 	APawn* PlayerPawn = GetPlayerPawn();
 	if (!AIController || !PlayerPawn)
@@ -317,8 +438,10 @@ void ARootPet::Work()
 		FireLaser();
 		break;
 	case ERootPetAbility::Battery:
-	case ERootPetAbility::None:
 		// 전력은 시설이 GetPowerOutput으로 직접 확인
+		ShockEnemy();
+		break;
+	case ERootPetAbility::None:
 		break;
 	}
 }
@@ -364,15 +487,45 @@ void ARootPet::FireLaser()
 		return;
 	}
 
-	// 100cm 큐브를 펫과 광석 사이에 가늘게 늘려 광선으로 표시
+	ShowBeamTo(Target->GetActorLocation());
+	UGameplayStatics::ApplyDamage(Target, Element->LaserDamage, GetController(), this, URootLaserDamageType::StaticClass());
+}
+
+void ARootPet::ShockEnemy()
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (!RootGameState || !Element->BoostWeather || RootGameState->GetCurrentWeather() != Element->BoostWeather)
+	{
+		return;
+	}
+
+	ARootEnemy* Target = nullptr;
+	float NearestDistance = WorkRadius;
+	for (ARootEnemy* Enemy : TActorRange<ARootEnemy>(GetWorld()))
+	{
+		const float Distance = GetDistanceTo(Enemy);
+		if (Distance <= NearestDistance)
+		{
+			NearestDistance = Distance;
+			Target = Enemy;
+		}
+	}
+	if (Target)
+	{
+		ShowBeamTo(Target->GetActorLocation());
+		UGameplayStatics::ApplyDamage(Target, Element->OverchargeDamage, GetController(), this, nullptr);
+	}
+}
+
+void ARootPet::ShowBeamTo(const FVector& Location)
+{
+	// 100cm 큐브를 펫과 대상 사이에 가늘게 늘려 광선으로 표시
 	const FVector Start = GetActorLocation();
-	const FVector ToTarget = Target->GetActorLocation() - Start;
+	const FVector ToTarget = Location - Start;
 	LaserBeam->SetWorldLocationAndRotation(Start + ToTarget * 0.5f, ToTarget.Rotation());
 	LaserBeam->SetWorldScale3D(FVector(ToTarget.Size() / 100.0f, 0.05f, 0.05f));
 	LaserBeam->SetVisibility(true);
 	GetWorldTimerManager().SetTimer(LaserTimerHandle, this, &ARootPet::HideLaser, RootPetLaserVisibleTime, false);
-
-	UGameplayStatics::ApplyDamage(Target, Element->LaserDamage, GetController(), this, URootLaserDamageType::StaticClass());
 }
 
 void ARootPet::HideLaser()
@@ -387,6 +540,8 @@ FRootPetState ARootPet::GetState() const
 	State.FeedingElement = FeedingElement;
 	State.FeedCount = FeedCount;
 	State.bFollowing = bFollowing;
+	State.bDyed = bDyed;
+	State.DyeColor = DyeColor;
 	State.Transform = GetActorTransform();
 	return State;
 }
@@ -397,6 +552,8 @@ void ARootPet::RestoreState(const FRootPetState& State)
 	FeedingElement = State.FeedingElement;
 	FeedCount = State.FeedCount;
 	bFollowing = State.bFollowing;
+	bDyed = State.bDyed;
+	DyeColor = State.DyeColor;
 	SetActorLocationAndRotation(State.Transform.GetLocation(), State.Transform.GetRotation(), false, nullptr,
 		ETeleportType::TeleportPhysics);
 	ApplyElement();

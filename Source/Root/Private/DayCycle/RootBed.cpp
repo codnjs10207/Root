@@ -5,6 +5,7 @@
 #include "DayCycle/RootSleepComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Pawn.h"
+#include "Map/RootMapMarkerComponent.h"
 #include "Player/RootPlayerController.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -25,6 +26,9 @@ ARootBed::ARootBed()
 	Mesh->SetRelativeScale3D(FVector(2.0f, 1.0f, 0.4f));
 	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 20.0f));
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(LOCTEXT("MapLabel", "침대"), FLinearColor(0.4f, 0.7f, 1.0f));
 }
 
 bool ARootBed::CanInteract(const APawn* Interactor) const

@@ -1,5 +1,6 @@
 #include "Dungeon/RootMineral.h"
 
+#include "Combat/RootCombatComponent.h"
 #include "Combat/RootHealthComponent.h"
 #include "Combat/RootLaserDamageType.h"
 #include "Components/StaticMeshComponent.h"
@@ -9,8 +10,11 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Controller.h"
+#include "Inventory/RootItemData.h"
 #include "Inventory/RootItemPickup.h"
+#include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -67,9 +71,17 @@ void ARootMineral::HandleDepleted(AController* Miner)
 		RootPlayerState->GetSkills()->AddExperience(Experience);
 	}
 
-	for (const FRootItemStack& Stack : Drops)
+	const ARootCharacter* MinerCharacter = Miner ? Cast<ARootCharacter>(Miner->GetPawn()) : nullptr;
+	const int32 MiningBonus = MinerCharacter ? MinerCharacter->GetCombat()->GetMiningBonus() : 0;
+	for (FRootItemStack Stack : Drops)
 	{
+		if (Stack.IsEmpty())
+		{
+			continue;
+		}
+		Stack.Count += MiningBonus;
 		ARootItemPickup::SpawnDrop(this, Stack);
+		URootQuestComponent::Report(this, ERootQuestGoal::Mine, Stack.Item, Stack.Count);
 	}
 
 	SetMined(true);

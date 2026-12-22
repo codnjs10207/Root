@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Farming/RootFarmTile.h"
+#include "Map/RootMapMarkerComponent.h"
 #include "Save/RootSaveGame.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -22,6 +23,9 @@ ARootFarmGrid::ARootFarmGrid()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Preview->SetStaticMesh(CubeMesh.Object);
+
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(NSLOCTEXT("RootFarmGrid", "MapLabel", "농장"), FLinearColor(0.4f, 0.9f, 0.4f));
 }
 
 void ARootFarmGrid::OnConstruction(const FTransform& Transform)

@@ -6,6 +6,7 @@
 #include "RootWorkbench.generated.h"
 
 class ARootCharacter;
+class URootMapMarkerComponent;
 class URootMenuWidget;
 class URootRecipeData;
 
@@ -16,10 +17,15 @@ class ROOT_API ARootWorkbench : public ARootBuilding, public IRootInteractable
 	GENERATED_BODY()
 
 public:
+	ARootWorkbench();
+
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
 
 protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<URootMapMarkerComponent> MapMarker;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Crafting")
 	TArray<TObjectPtr<URootRecipeData>> Recipes;
 

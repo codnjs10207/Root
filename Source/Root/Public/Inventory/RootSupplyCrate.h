@@ -6,6 +6,7 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "RootSupplyCrate.generated.h"
 
+class URootMapMarkerComponent;
 class UStaticMeshComponent;
 
 // 비행선이 남기고 간 보급 상자. 열면 내용물을 모두 받고 사라짐
@@ -26,6 +27,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Crate")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
 	UPROPERTY(EditAnywhere, Category = "Crate")
 	TArray<FRootItemStack> Contents;

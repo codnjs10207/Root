@@ -172,6 +172,15 @@ TArray<URootItemData*> URootInventoryComponent::GetPlantableSeeds() const
 	return Seeds;
 }
 
+void URootInventoryComponent::AddSlots(int32 Count)
+{
+	if (Count > 0 && CanAddSlots(Count))
+	{
+		Slots.SetNum(Slots.Num() + Count);
+		OnInventoryChanged.Broadcast();
+	}
+}
+
 void URootInventoryComponent::RestoreSlots(const TArray<FRootItemStack>& SavedSlots)
 {
 	Slots = SavedSlots;

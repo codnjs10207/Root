@@ -8,6 +8,7 @@
 #include "EngineUtils.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveSubsystem.h"
 #include "Weather/RootWeatherData.h"
 
@@ -21,11 +22,37 @@ ARootGameMode::ARootGameMode()
 	GameStateClass = ARootGameState::StaticClass();
 }
 
+void ARootGameMode::InitGameState()
+{
+	Super::InitGameState();
+
+	if (const ARootGameState* RootGameState = GetGameState<ARootGameState>())
+	{
+		RootGameState->GetQuests()->SetQuests(MainQuests);
+	}
+}
+
 void ARootGameMode::StartPlay()
 {
 	Super::StartPlay();
 
-	GetWorld()->GetSubsystem<URootSaveSubsystem>()->LoadProgress();
+	const bool bLoaded = GetWorld()->GetSubsystem<URootSaveSubsystem>()->LoadProgress();
+	if (const ARootGameState* RootGameState = GetGameState<ARootGameState>())
+	{
+		RootGameState->GetQuests()->Start();
+	}
+	if (bLoaded)
+	{
+		return;
+	}
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(It->Get()))
+		{
+			PlayerController->ShowPrologue();
+		}
+	}
 }
 
 void ARootGameMode::AdvanceDay()

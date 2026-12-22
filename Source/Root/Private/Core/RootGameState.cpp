@@ -1,6 +1,12 @@
 #include "Core/RootGameState.h"
 
+#include "Quest/RootQuestComponent.h"
 #include "Weather/RootWeatherData.h"
+
+ARootGameState::ARootGameState()
+{
+	Quests = CreateDefaultSubobject<URootQuestComponent>(TEXT("Quests"));
+}
 
 void ARootGameState::AdvanceDay()
 {

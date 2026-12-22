@@ -49,6 +49,10 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UProgressBar> HealthBar;
 
+	// 진행 중인 퀘스트. 위젯이 없으면 표시하지 않음
+	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> QuestText;
+
 	UPROPERTY(EditDefaultsOnly, Category = "HUD", meta = (ClampMin = "0.5", Units = "s"))
 	float MessageDuration = 3.0f;
 
@@ -59,6 +63,7 @@ private:
 	void UpdateBars();
 	void UpdatePrompt();
 	void UpdateMessage(float DeltaTime);
+	void UpdateQuest();
 
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);

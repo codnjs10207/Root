@@ -30,6 +30,10 @@ public:
 	int32 GetWeaponTier() const { return WeaponTier; }
 	void SetWeaponTier(int32 NewWeaponTier) { WeaponTier = NewWeaponTier; }
 
+	// 강화하지 않은 농사 도구는 0
+	int32 GetToolTier() const { return ToolTier; }
+	void SetToolTier(int32 NewToolTier) { ToolTier = NewToolTier; }
+
 	UFUNCTION(BlueprintPure, Category = "Coins")
 	int32 GetCoins() const { return Coins; }
 
@@ -61,4 +65,5 @@ private:
 	int32 Coins = 0;
 
 	int32 WeaponTier = 0;
+	int32 ToolTier = 0;
 };

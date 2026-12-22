@@ -3,12 +3,21 @@
 #include "Combat/RootCombatComponent.h"
 #include "Core/RootPlayerState.h"
 #include "Crafting/RootRecipeData.h"
+#include "Farming/RootFarmToolComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Map/RootMapMarkerComponent.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "UI/RootMenuWidget.h"
 
 #define LOCTEXT_NAMESPACE "RootWorkbench"
+
+ARootWorkbench::ARootWorkbench()
+{
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(LOCTEXT("MapLabel", "작업대"), FLinearColor(0.9f, 0.9f, 0.5f));
+}
 
 void ARootWorkbench::Interact(APawn* Interactor)
 {
@@ -60,6 +69,21 @@ void ARootWorkbench::BuildMenu(URootMenuWidget& Menu, ARootCharacter* User) cons
 			});
 	}
 
+	Menu.AddHeader(FText::Format(LOCTEXT("ToolHeader", "농사 도구 강화 (현재 {0}단계)"),
+		FText::AsNumber(RootPlayerState->GetToolTier())));
+	if (const FRootFarmToolTier* NextTier = User->GetFarmTool()->GetNextTier())
+	{
+		Menu.AddEntry(NextTier->DisplayName, URootInventoryComponent::DescribeItems(NextTier->Cost),
+			Inventory->HasItems(NextTier->Cost),
+			[WeakUser]()
+			{
+				if (WeakUser.IsValid())
+				{
+					WeakUser->GetFarmTool()->Upgrade();
+				}
+			});
+	}
+
 	Menu.AddHeader(LOCTEXT("CraftHeader", "제작"));
 	for (const URootRecipeData* Recipe : Recipes)
 	{
@@ -90,6 +114,7 @@ void ARootWorkbench::Craft(const URootRecipeData& Recipe, const ARootCharacter& 
 		&& Inventory->RemoveItems(Recipe.Ingredients))
 	{
 		Inventory->AddItem(Recipe.Result.Item, Recipe.Result.Count);
+		URootQuestComponent::Report(&User, ERootQuestGoal::Craft, Recipe.Result.Item, Recipe.Result.Count);
 	}
 }
 

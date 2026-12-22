@@ -6,13 +6,17 @@
 #include "Core/RootPlayerState.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Farming/RootCropData.h"
+#include "Farming/RootFarmToolComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -85,14 +89,11 @@ ARootFarmTile::ETileAction ARootFarmTile::GetAvailableAction(const APawn* Intera
 		return ETileAction::Harvest;
 	}
 
-	if (IsGrowthStopped())
+	const URootItemData* ProtectionItem = GetProtectionItem();
+	const URootInventoryComponent* Inventory = GetInteractorInventory(Interactor);
+	if (ProtectionItem && Inventory && Inventory->GetItemCount(ProtectionItem) > 0)
 	{
-		const URootItemData* ProtectionItem = GetWeatherEffect()->ProtectionItem;
-		const URootInventoryComponent* Inventory = GetInteractorInventory(Interactor);
-		if (ProtectionItem && Inventory && Inventory->GetItemCount(ProtectionItem) > 0)
-		{
-			return ETileAction::Protect;
-		}
+		return ETileAction::Protect;
 	}
 
 	return bWatered ? ETileAction::None : ETileAction::Water;
@@ -116,6 +117,13 @@ bool ARootFarmTile::IsGrowthStopped() const
 	return Effect && Effect->bStopsGrowth && !bProtected;
 }
 
+const URootItemData* ARootFarmTile::GetProtectionItem() const
+{
+	const FRootWeatherCropEffect* Effect = GetWeatherEffect();
+	const bool bNeedsProtection = Effect && !bProtected && (Effect->bStopsGrowth || (Effect->RustChance > 0.0f && !bRusted));
+	return bNeedsProtection ? Effect->ProtectionItem.Get() : nullptr;
+}
+
 bool ARootFarmTile::CanInteract(const APawn* Interactor) const
 {
 	return GetAvailableAction(Interactor) != ETileAction::None;
@@ -123,13 +131,29 @@ bool ARootFarmTile::CanInteract(const APawn* Interactor) const
 
 void ARootFarmTile::Interact(APawn* Interactor)
 {
-	switch (GetAvailableAction(Interactor))
+	const ETileAction Action = GetAvailableAction(Interactor);
+	const ARootCharacter* RootCharacter = Cast<ARootCharacter>(Interactor);
+	const int32 WorkRange = RootCharacter ? RootCharacter->GetFarmTool()->GetWorkRange() : 0;
+	if (WorkRange > 0)
+	{
+		PerformActionAround(Action, Interactor, WorkRange);
+	}
+	else
+	{
+		PerformAction(Action, Interactor);
+	}
+}
+
+void ARootFarmTile::PerformAction(ETileAction Action, APawn* Interactor)
+{
+	switch (Action)
 	{
 	case ETileAction::Plant:
 		Plant(Interactor);
 		break;
 	case ETileAction::Water:
 		SetWatered(true);
+		URootQuestComponent::Report(this, ERootQuestGoal::Water, Crop);
 		break;
 	case ETileAction::Protect:
 		Protect(Interactor);
@@ -139,6 +163,42 @@ void ARootFarmTile::Interact(APawn* Interactor)
 		break;
 	case ETileAction::None:
 		break;
+	}
+}
+
+void ARootFarmTile::PerformActionAround(ETileAction Action, APawn* Interactor, int32 WorkRange)
+{
+	// 심던 씨앗이 떨어졌을 때 다른 씨앗을 대신 심지 않기 위해 기억
+	const URootInventoryComponent* Inventory = GetInteractorInventory(Interactor);
+	const URootItemData* Seed = Inventory ? Inventory->GetSelectedSeed() : nullptr;
+	const double MaxOffset = WorkRange * TileSize + TileSize * 0.5;
+
+	int32 HarvestedCount = 0;
+	for (ARootFarmTile* Tile : TActorRange<ARootFarmTile>(GetWorld()))
+	{
+		// 농장이 돌아가 있어도 맞도록 이 타일을 기준으로 거리를 잼
+		const FVector Offset = GetActorTransform().InverseTransformPosition(Tile->GetActorLocation());
+		if (FMath::Abs(Offset.X) > MaxOffset || FMath::Abs(Offset.Y) > MaxOffset
+			|| Tile->GetAvailableAction(Interactor) != Action)
+		{
+			continue;
+		}
+		if (Action == ETileAction::Plant && Inventory->GetSelectedSeed() != Seed)
+		{
+			break;
+		}
+
+		Tile->PerformAction(Action, Interactor);
+		if (Action == ETileAction::Harvest && !Tile->IsMature())
+		{
+			++HarvestedCount;
+		}
+	}
+
+	if (HarvestedCount > 1)
+	{
+		ARootPlayerController::ShowMessageTo(Interactor,
+			FText::Format(LOCTEXT("HarvestedTiles", "{0}칸을 한꺼번에 수확했습니다"), FText::AsNumber(HarvestedCount)));
 	}
 }
 
@@ -155,9 +215,9 @@ FText ARootFarmTile::GetInteractionText(const APawn* Interactor) const
 			: LOCTEXT("Water", "{0}에 윤활유 주기"), Crop->DisplayName);
 	case ETileAction::Protect:
 		return FText::Format(LOCTEXT("Protect", "{0}에 {1} 사용"),
-			Crop->DisplayName, GetWeatherEffect()->ProtectionItem->DisplayName);
+			Crop->DisplayName, GetProtectionItem()->DisplayName);
 	case ETileAction::Harvest:
-		return FText::Format(LOCTEXT("Harvest", "{0} 수확"), Crop->DisplayName);
+		return FText::Format(bRusted ? LOCTEXT("HarvestRusted", "녹슨 {0} 수확") : LOCTEXT("Harvest", "{0} 수확"), Crop->DisplayName);
 	case ETileAction::None:
 		break;
 	}
@@ -172,6 +232,7 @@ FRootFarmTileState ARootFarmTile::GetState() const
 	State.GrownDays = GrownDays;
 	State.bWatered = bWatered;
 	State.bProtected = bProtected;
+	State.bRusted = bRusted;
 	return State;
 }
 
@@ -180,6 +241,7 @@ void ARootFarmTile::RestoreState(const FRootFarmTileState& State)
 	Crop = State.Crop;
 	GrownDays = Crop ? State.GrownDays : 0;
 	bProtected = State.bProtected;
+	bRusted = State.bRusted;
 	SetWatered(State.bWatered);
 	UpdateCropVisual();
 }
@@ -196,7 +258,9 @@ void ARootFarmTile::Plant(APawn* Interactor)
 
 	Crop = NewCrop;
 	GrownDays = 0;
+	bRusted = false;
 	UpdateCropVisual();
+	URootQuestComponent::Report(this, ERootQuestGoal::Plant, Crop);
 }
 
 FRootItemStack ARootFarmTile::GetHarvest() const
@@ -207,6 +271,10 @@ FRootItemStack ARootFarmTile::GetHarvest() const
 		const FRootWeatherCropEffect* Effect = GetWeatherEffect();
 		HarvestStack.Item = Crop->HarvestItem;
 		HarvestStack.Count = Crop->HarvestCount + (Effect ? Effect->BonusHarvest : 0);
+		if (bRusted)
+		{
+			HarvestStack.Count = FMath::Max(HarvestStack.Count / 2, 1);
+		}
 	}
 
 	return HarvestStack;
@@ -219,6 +287,7 @@ FRootItemStack ARootFarmTile::TakeHarvest()
 	{
 		Crop = nullptr;
 		GrownDays = 0;
+		bRusted = false;
 		UpdateCropVisual();
 	}
 
@@ -260,6 +329,7 @@ void ARootFarmTile::Harvest(APawn* Interactor)
 	const int32 Experience = Crop->HarvestExperience;
 	TakeHarvest();
 	Skills->AddExperience(Experience);
+	URootQuestComponent::Report(this, ERootQuestGoal::Harvest, HarvestStack.Item, HarvestStack.Count);
 }
 
 void ARootFarmTile::WaterIfNeeded()
@@ -277,7 +347,7 @@ void ARootFarmTile::ProtectToday()
 
 void ARootFarmTile::Protect(APawn* Interactor)
 {
-	bProtected = GetInteractorInventory(Interactor)->RemoveItem(GetWeatherEffect()->ProtectionItem, 1);
+	bProtected = GetInteractorInventory(Interactor)->RemoveItem(GetProtectionItem(), 1);
 }
 
 void ARootFarmTile::SetWatered(bool bNewWatered)
@@ -292,6 +362,14 @@ void ARootFarmTile::SetWatered(bool bNewWatered)
 
 void ARootFarmTile::HandleDayChanged(int32 NewDay)
 {
+	// 다 자란 작물은 막을 방법이 없으므로 자라는 동안에만 녹슮
+	const FRootWeatherCropEffect* Effect = GetWeatherEffect();
+	if (Crop && Effect && !IsMature() && !bProtected && FMath::FRand() < Effect->RustChance)
+	{
+		bRusted = true;
+		UpdateCropVisual();
+	}
+
 	if (Crop && bWatered && !IsMature() && !IsGrowthStopped())
 	{
 		++GrownDays;
@@ -339,7 +417,7 @@ void ARootFarmTile::UpdateCropVisual()
 
 	if (UMaterialInstanceDynamic* CropMaterial = CropMesh->CreateDynamicMaterialInstance(0, PlaceholderMaterial))
 	{
-		CropMaterial->SetVectorParameterValue(RootTileColorParameter, Crop->PlaceholderColor);
+		CropMaterial->SetVectorParameterValue(RootTileColorParameter, bRusted ? RustColor : Crop->PlaceholderColor);
 	}
 }
 

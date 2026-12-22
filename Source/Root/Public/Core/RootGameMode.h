@@ -4,6 +4,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "RootGameMode.generated.h"
 
+class URootQuestData;
 class URootWeatherData;
 
 UCLASS()
@@ -14,6 +15,7 @@ class ROOT_API ARootGameMode : public AGameModeBase
 public:
 	ARootGameMode();
 
+	virtual void InitGameState() override;
 	virtual void StartPlay() override;
 
 	// 하루를 넘기고 새 날의 날씨를 정함
@@ -32,6 +34,10 @@ public:
 	void CycleWeather();
 
 protected:
+	// 위에서부터 순서대로 진행하는 퀘스트
+	UPROPERTY(EditDefaultsOnly, Category = "Quest")
+	TArray<TObjectPtr<URootQuestData>> MainQuests;
+
 	// 맑은 날이 아닐 때 이 중에서 무작위로 하나를 고름
 	UPROPERTY(EditDefaultsOnly, Category = "Weather")
 	TArray<TObjectPtr<URootWeatherData>> WeatherPool;

@@ -4,6 +4,7 @@
 #include "GameFramework/GameStateBase.h"
 #include "RootGameState.generated.h"
 
+class URootQuestComponent;
 class URootWeatherData;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootDayChangedSignature, int32, NewDay);
@@ -16,6 +17,10 @@ class ROOT_API ARootGameState : public AGameStateBase
 	GENERATED_BODY()
 
 public:
+	ARootGameState();
+
+	URootQuestComponent* GetQuests() const { return Quests; }
+
 	UFUNCTION(BlueprintPure, Category = "Day")
 	int32 GetCurrentDay() const { return CurrentDay; }
 
@@ -49,6 +54,10 @@ public:
 	// 날씨가 전날과 같아도 매일 아침 호출됨
 	UPROPERTY(BlueprintAssignable, Category = "Weather")
 	FRootWeatherChangedSignature OnWeatherChanged;
+
+protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest")
+	TObjectPtr<URootQuestComponent> Quests;
 
 private:
 	UPROPERTY(Transient)

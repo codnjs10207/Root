@@ -14,6 +14,7 @@
 #include "Inventory/RootItemPickup.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
+#include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
@@ -182,6 +183,8 @@ void ARootEnemy::PerformAttack(APawn* Target)
 
 void ARootEnemy::HandleDepleted(AController* Killer)
 {
+	URootQuestComponent::Report(this, ERootQuestGoal::DefeatEnemy);
+
 	if (const ARootPlayerState* RootPlayerState = Killer ? Killer->GetPlayerState<ARootPlayerState>() : nullptr)
 	{
 		RootPlayerState->GetSkills()->AddExperience(Experience);

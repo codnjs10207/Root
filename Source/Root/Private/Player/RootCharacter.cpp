@@ -12,6 +12,7 @@
 #include "EnhancedInputComponent.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Farming/RootFarmToolComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputActionValue.h"
@@ -20,7 +21,10 @@
 #include "Inventory/RootItemData.h"
 #include "Pet/RootPet.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
+#include "UI/RootMenuWidget.h"
+#include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootCharacter"
 
@@ -41,6 +45,7 @@ ARootCharacter::ARootCharacter()
 	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
 	Combat = CreateDefaultSubobject<URootCombatComponent>(TEXT("Combat"));
 	Build = CreateDefaultSubobject<URootBuildComponent>(TEXT("Build"));
+	FarmTool = CreateDefaultSubobject<URootFarmToolComponent>(TEXT("FarmTool"));
 
 	// 카메라는 마우스를 따라가고, 캐릭터는 이동 방향을 바라봄
 	bUseControllerRotationPitch = false;
@@ -59,6 +64,7 @@ void ARootCharacter::BeginPlay()
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnDayChanged.AddDynamic(this, &ARootCharacter::HandleDayChanged);
+		RootGameState->OnWeatherChanged.AddDynamic(this, &ARootCharacter::HandleWeatherChanged);
 	}
 }
 
@@ -82,18 +88,53 @@ void ARootCharacter::PossessedBy(AController* NewController)
 	if (const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
 	{
 		RootPlayerState->GetSkills()->OnSkillsChanged.RemoveAll(this);
-		RootPlayerState->GetSkills()->OnSkillsChanged.AddUObject(this, &ARootCharacter::ApplySkills);
-		ApplySkills();
+		RootPlayerState->GetSkills()->OnSkillsChanged.AddUObject(this, &ARootCharacter::UpdateMovement);
+		UpdateMovement();
 	}
 }
 
-void ARootCharacter::ApplySkills()
+void ARootCharacter::UpdateMovement()
 {
-	// 여러 번 적용해도 쌓이지 않도록 BP에 정한 기본 속도에서 다시 계산
-	const float BaseSpeed = GetClass()->GetDefaultObject<ARootCharacter>()->GetCharacterMovement()->MaxWalkSpeed;
+	float SpeedScale = 1.0f;
+	for (const TPair<TWeakObjectPtr<const AActor>, float>& Modifier : SpeedModifiers)
+	{
+		SpeedScale = FMath::Min(SpeedScale, Modifier.Value);
+	}
+
 	const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
 	const float SpeedBonus = RootPlayerState ? RootPlayerState->GetSkills()->GetBonus(ERootSkill::MoveSpeed) : 0.0f;
-	GetCharacterMovement()->MaxWalkSpeed = BaseSpeed * (1.0f + SpeedBonus);
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
+	const float FrictionScale = Weather ? Weather->GroundFrictionScale : 1.0f;
+
+	// 여러 번 적용해도 쌓이지 않도록 BP에 정한 기본값에서 다시 계산
+	const UCharacterMovementComponent* DefaultMovement = GetClass()->GetDefaultObject<ARootCharacter>()->GetCharacterMovement();
+	UCharacterMovementComponent* Movement = GetCharacterMovement();
+	Movement->MaxWalkSpeed = DefaultMovement->MaxWalkSpeed * (1.0f + SpeedBonus) * SpeedScale;
+	Movement->GroundFriction = DefaultMovement->GroundFriction * FrictionScale;
+	Movement->BrakingDecelerationWalking = DefaultMovement->BrakingDecelerationWalking * FrictionScale;
+
+	// 가속까지 마찰만큼 줄이면 거의 움직이지 못하므로 절반만 반영
+	Movement->MaxAcceleration = DefaultMovement->MaxAcceleration * (1.0f + FrictionScale) * 0.5f;
+}
+
+void ARootCharacter::SetSpeedModifier(const AActor* Source, float Scale)
+{
+	SpeedModifiers.Add(Source, Scale);
+	UpdateMovement();
+}
+
+void ARootCharacter::ClearSpeedModifier(const AActor* Source)
+{
+	if (SpeedModifiers.Remove(Source) > 0)
+	{
+		UpdateMovement();
+	}
+}
+
+void ARootCharacter::HandleWeatherChanged(URootWeatherData* NewWeather)
+{
+	UpdateMovement();
 }
 
 void ARootCharacter::DisableInput(APlayerController* PlayerController)
@@ -180,6 +221,21 @@ void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	if (UInputAction* SkillAction = PlayerController->GetSkillAction())
 	{
 		EnhancedInput->BindAction(SkillAction, ETriggerEvent::Started, this, &ARootCharacter::OpenSkillMenu);
+	}
+
+	if (UInputAction* JournalAction = PlayerController->GetJournalAction())
+	{
+		EnhancedInput->BindAction(JournalAction, ETriggerEvent::Started, this, &ARootCharacter::OpenJournal);
+	}
+
+	if (UInputAction* MapAction = PlayerController->GetMapAction())
+	{
+		EnhancedInput->BindAction(MapAction, ETriggerEvent::Started, this, &ARootCharacter::ToggleMap);
+	}
+
+	if (UInputAction* SystemAction = PlayerController->GetSystemAction())
+	{
+		EnhancedInput->BindAction(SystemAction, ETriggerEvent::Started, this, &ARootCharacter::OpenSystemMenu);
 	}
 }
 
@@ -340,6 +396,41 @@ void ARootCharacter::OpenSkillMenu()
 				WeakSkills->BuildMenu(Menu);
 			}
 		});
+}
+
+void ARootCharacter::OpenJournal()
+{
+	ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController());
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (!PlayerController || !RootGameState)
+	{
+		return;
+	}
+
+	PlayerController->OpenMenu(LOCTEXT("JournalTitle", "일지"),
+		[WeakQuests = TWeakObjectPtr<URootQuestComponent>(RootGameState->GetQuests())](URootMenuWidget& Menu)
+		{
+			if (WeakQuests.IsValid())
+			{
+				WeakQuests->BuildMenu(Menu);
+			}
+		});
+}
+
+void ARootCharacter::ToggleMap()
+{
+	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
+	{
+		PlayerController->ToggleMap();
+	}
+}
+
+void ARootCharacter::OpenSystemMenu()
+{
+	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
+	{
+		PlayerController->OpenSystemMenu();
+	}
 }
 
 void ARootCharacter::HandleHealthDepleted(AController* Killer)

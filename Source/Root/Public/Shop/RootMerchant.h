@@ -6,10 +6,11 @@
 #include "RootMerchant.generated.h"
 
 class ARootPlayerState;
-class UStaticMeshComponent;
 class URootItemData;
+class URootMapMarkerComponent;
 class URootMenuWidget;
 class URootWeatherData;
+class UStaticMeshComponent;
 
 // 정해진 날마다 찾아오는 떠돌이 비행선 상인
 UCLASS()
@@ -33,6 +34,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
+	TObjectPtr<URootMapMarkerComponent> MapMarker;
+
 	// 파는 물건. 가격은 아이템 데이터의 BuyPrice 사용
 	UPROPERTY(EditAnywhere, Category = "Shop")
 	TArray<TObjectPtr<URootItemData>> Stock;
@@ -45,6 +49,7 @@ protected:
 	int32 VisitInterval = 3;
 
 private:
+	static bool CanBuy(const ARootPlayerState& Buyer, const URootItemData& Item);
 	void BuildMenu(URootMenuWidget& Menu, ARootPlayerState* Customer) const;
 
 	// 한 개씩 거래. 코인이나 빈칸이 모자라면 아무것도 바꾸지 않음

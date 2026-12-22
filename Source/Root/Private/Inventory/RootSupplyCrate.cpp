@@ -7,7 +7,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootItemData.h"
+#include "Map/RootMapMarkerComponent.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -28,6 +30,9 @@ ARootSupplyCrate::ARootSupplyCrate()
 	Mesh->SetRelativeScale3D(FVector(0.8f));
 	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 40.0f));
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
+	MapMarker->SetMarker(LOCTEXT("MapLabel", "보급 상자"), FLinearColor(0.9f, 0.6f, 0.3f));
 }
 
 void ARootSupplyCrate::Interact(APawn* Interactor)
@@ -57,6 +62,7 @@ void ARootSupplyCrate::Interact(APawn* Interactor)
 
 	ARootPlayerController::ShowMessageTo(Interactor, LOCTEXT("Opened", "보급품을 챙겼습니다"));
 	GetWorld()->GetSubsystem<URootSaveSubsystem>()->RecordRemaining(this, 0);
+	URootQuestComponent::Report(this, ERootQuestGoal::OpenCrate);
 	Destroy();
 }
 

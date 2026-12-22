@@ -7,6 +7,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveSubsystem.h"
 #include "Sound/SoundBase.h"
 #include "UI/RootSleepWidget.h"
@@ -109,6 +110,7 @@ void URootSleepComponent::AdvanceDay()
 		}
 
 		RootGameMode->AdvanceDay();
+		URootQuestComponent::Report(this, ERootQuestGoal::Sleep);
 		GetWorld()->GetSubsystem<URootSaveSubsystem>()->SaveProgress();
 	}
 

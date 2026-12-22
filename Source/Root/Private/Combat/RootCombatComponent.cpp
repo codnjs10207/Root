@@ -10,6 +10,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "Kismet/GameplayStatics.h"
+#include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "TimerManager.h"
 
@@ -49,7 +50,14 @@ void URootCombatComponent::UpgradeWeapon()
 	if (NextTier && GetRootPlayerState()->GetInventory()->RemoveItems(NextTier->Cost))
 	{
 		GetRootPlayerState()->SetWeaponTier(GetRootPlayerState()->GetWeaponTier() + 1);
+		URootQuestComponent::Report(this, ERootQuestGoal::Upgrade);
 	}
+}
+
+int32 URootCombatComponent::GetMiningBonus() const
+{
+	const FRootWeaponTier* Tier = GetCurrentWeaponTier();
+	return Tier ? Tier->MiningBonus : 0;
 }
 
 void URootCombatComponent::TryAttack()

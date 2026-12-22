@@ -26,6 +26,10 @@ struct FRootWeaponTier
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0"))
 	float AttackDamage = 30.0f;
 
+	// 광석을 직접 부술 때 아이템마다 더 얻는 개수
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0"))
+	int32 MiningBonus = 0;
+
 	// 비워 두면 기본 공격 모션 사용
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
 	TObjectPtr<UAnimMontage> AttackMontage;
@@ -53,6 +57,8 @@ public:
 	// 마지막 단계까지 강화했으면 nullptr
 	const FRootWeaponTier* GetNextWeaponTier() const;
 	void UpgradeWeapon();
+
+	int32 GetMiningBonus() const;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0"))
