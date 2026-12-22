@@ -1,11 +1,17 @@
 #include "Player/RootPlayerController.h"
 
 #include "Core/RootGameState.h"
+#include "DayCycle/RootSleepComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "InputMappingContext.h"
+
+ARootPlayerController::ARootPlayerController()
+{
+	SleepComponent = CreateDefaultSubobject<URootSleepComponent>(TEXT("SleepComponent"));
+}
 
 void ARootPlayerController::BeginPlay()
 {
