@@ -1,6 +1,7 @@
 #include "DayCycle/RootSleepComponent.h"
 
 #include "Blueprint/UserWidget.h"
+#include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -95,9 +96,9 @@ void URootSleepComponent::AdvanceDay()
 {
 	bDayAdvanced = true;
 
-	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
+	if (ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
 	{
-		RootGameState->AdvanceDay();
+		RootGameMode->AdvanceDay();
 	}
 
 	if (SleepWidget)

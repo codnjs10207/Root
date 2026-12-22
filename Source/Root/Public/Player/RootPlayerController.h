@@ -28,6 +28,10 @@ public:
 	UFUNCTION(Exec)
 	void NextDay();
 
+	// 콘솔 명령. 날짜는 그대로 두고 날씨만 바꾸는 테스트용
+	UFUNCTION(Exec)
+	void NextWeather();
+
 protected:
 	virtual void BeginPlay() override;
 

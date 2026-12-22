@@ -14,6 +14,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootFarmTile"
 
@@ -66,6 +67,7 @@ void ARootFarmTile::BeginPlay()
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnDayChanged.AddDynamic(this, &ARootFarmTile::HandleDayChanged);
+		RootGameState->OnWeatherChanged.AddDynamic(this, &ARootFarmTile::HandleWeatherChanged);
 	}
 }
 
@@ -88,6 +90,19 @@ ARootFarmTile::ETileAction ARootFarmTile::GetAvailableAction(const APawn* Intera
 bool ARootFarmTile::IsMature() const
 {
 	return Crop && GrownDays >= Crop->GrowthDays;
+}
+
+const FRootWeatherCropEffect* ARootFarmTile::GetWeatherEffect() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
+	return Weather ? Weather->FindCropEffect(Crop) : nullptr;
+}
+
+bool ARootFarmTile::IsGrowthStopped() const
+{
+	const FRootWeatherCropEffect* Effect = GetWeatherEffect();
+	return Effect && Effect->bStopsGrowth;
 }
 
 bool ARootFarmTile::CanInteract(const APawn* Interactor) const
@@ -121,7 +136,9 @@ FText ARootFarmTile::GetInteractionText(const APawn* Interactor) const
 		return FText::Format(LOCTEXT("Plant", "{0} 심기"),
 			GetInteractorInventory(Interactor)->GetSelectedSeed()->DisplayName);
 	case ETileAction::Water:
-		return FText::Format(LOCTEXT("Water", "{0}에 윤활유 주기"), Crop->DisplayName);
+		return FText::Format(IsGrowthStopped()
+			? LOCTEXT("WaterStopped", "{0}에 윤활유 주기 (날씨 때문에 오늘은 자라지 않음)")
+			: LOCTEXT("Water", "{0}에 윤활유 주기"), Crop->DisplayName);
 	case ETileAction::Harvest:
 		return FText::Format(LOCTEXT("Harvest", "{0} 수확"), Crop->DisplayName);
 	case ETileAction::None:
@@ -154,14 +171,17 @@ void ARootFarmTile::Harvest(APawn* Interactor)
 		return;
 	}
 
+	const FRootWeatherCropEffect* Effect = GetWeatherEffect();
+	const int32 HarvestCount = Crop->HarvestCount + (Effect ? Effect->BonusHarvest : 0);
+
 	// 다 들어가지 않으면 수확하지 않고 작물을 남겨 둠
-	const bool bHasSpace = Inventory->HasSpaceFor(Crop->HarvestItem, Crop->HarvestCount);
+	const bool bHasSpace = Inventory->HasSpaceFor(Crop->HarvestItem, HarvestCount);
 
 	// 인벤토리 UI를 만들기 전까지 쓰는 화면 표시
 	if (GEngine)
 	{
 		const FString Message = bHasSpace
-			? FString::Printf(TEXT("+%d %s"), Crop->HarvestCount, *Crop->HarvestItem->GetName())
+			? FString::Printf(TEXT("+%d %s"), HarvestCount, *Crop->HarvestItem->GetName())
 			: FString(TEXT("Inventory full"));
 		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 3.0f, FColor::Green, Message);
 	}
@@ -171,10 +191,9 @@ void ARootFarmTile::Harvest(APawn* Interactor)
 		return;
 	}
 
-	Inventory->AddItem(Crop->HarvestItem, Crop->HarvestCount);
+	Inventory->AddItem(Crop->HarvestItem, HarvestCount);
 	Crop = nullptr;
 	GrownDays = 0;
-	SetWatered(false);
 	UpdateCropVisual();
 }
 
@@ -190,13 +209,21 @@ void ARootFarmTile::SetWatered(bool bNewWatered)
 
 void ARootFarmTile::HandleDayChanged(int32 NewDay)
 {
-	if (Crop && bWatered && !IsMature())
+	if (Crop && bWatered && !IsMature() && !IsGrowthStopped())
 	{
 		++GrownDays;
 		UpdateCropVisual();
 	}
 
 	SetWatered(false);
+}
+
+void ARootFarmTile::HandleWeatherChanged(URootWeatherData* NewWeather)
+{
+	if (NewWeather && NewWeather->bWatersCrops)
+	{
+		SetWatered(true);
+	}
 }
 
 void ARootFarmTile::UpdateCropVisual()

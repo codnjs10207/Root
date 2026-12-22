@@ -8,8 +8,10 @@
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class URootCropData;
+class URootWeatherData;
 class UStaticMesh;
 class UStaticMeshComponent;
+struct FRootWeatherCropEffect;
 
 // 회로 기판 한 칸. E키로 심기, 물 주기, 수확을 상황에 맞게 실행
 UCLASS()
@@ -56,6 +58,10 @@ private:
 	ETileAction GetAvailableAction(const APawn* Interactor) const;
 	bool IsMature() const;
 
+	// 오늘 날씨가 심은 작물에 주는 영향. 없으면 nullptr
+	const FRootWeatherCropEffect* GetWeatherEffect() const;
+	bool IsGrowthStopped() const;
+
 	void Plant(APawn* Interactor);
 	void Harvest(APawn* Interactor);
 	void SetWatered(bool bNewWatered);
@@ -63,6 +69,9 @@ private:
 
 	UFUNCTION()
 	void HandleDayChanged(int32 NewDay);
+
+	UFUNCTION()
+	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootCropData> Crop;

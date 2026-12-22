@@ -1,9 +1,8 @@
 #include "Player/RootPlayerController.h"
 
-#include "Core/RootGameState.h"
+#include "Core/RootGameMode.h"
 #include "DayCycle/RootSleepComponent.h"
 #include "EnhancedInputSubsystems.h"
-#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "InputMappingContext.h"
@@ -36,18 +35,19 @@ void ARootPlayerController::BeginPlay()
 void ARootPlayerController::NextDay()
 {
 #if !UE_BUILD_SHIPPING
-	ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-	if (!RootGameState)
+	if (ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
 	{
-		return;
+		RootGameMode->AdvanceDay();
 	}
+#endif
+}
 
-	RootGameState->AdvanceDay();
-
-	if (GEngine)
+void ARootPlayerController::NextWeather()
+{
+#if !UE_BUILD_SHIPPING
+	if (ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
 	{
-		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 3.0f, FColor::Yellow,
-			FString::Printf(TEXT("Day %d"), RootGameState->GetCurrentDay()));
+		RootGameMode->CycleWeather();
 	}
 #endif
 }
