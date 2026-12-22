@@ -171,3 +171,67 @@ TArray<URootItemData*> URootInventoryComponent::GetPlantableSeeds() const
 
 	return Seeds;
 }
+
+void URootInventoryComponent::RestoreSlots(const TArray<FRootItemStack>& SavedSlots)
+{
+	Slots = SavedSlots;
+
+	// 저장한 뒤 SlotCount를 줄였더라도 아이템은 버리지 않음
+	Slots.SetNum(FMath::Max(SlotCount, SavedSlots.Num()));
+	OnInventoryChanged.Broadcast();
+}
+
+bool URootInventoryComponent::HasItems(const TArray<FRootItemStack>& Items) const
+{
+	// 같은 아이템을 여러 줄로 나눠 적었을 수 있으므로 먼저 합침
+	TMap<const URootItemData*, int32> RequiredCounts;
+	for (const FRootItemStack& Stack : Items)
+	{
+		if (!Stack.IsEmpty())
+		{
+			RequiredCounts.FindOrAdd(Stack.Item.Get()) += Stack.Count;
+		}
+	}
+
+	for (const TPair<const URootItemData*, int32>& Required : RequiredCounts)
+	{
+		if (GetItemCount(Required.Key) < Required.Value)
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool URootInventoryComponent::RemoveItems(const TArray<FRootItemStack>& Items)
+{
+	if (!HasItems(Items))
+	{
+		return false;
+	}
+
+	for (const FRootItemStack& Stack : Items)
+	{
+		if (!Stack.IsEmpty())
+		{
+			RemoveItem(Stack.Item, Stack.Count);
+		}
+	}
+
+	return true;
+}
+
+FText URootInventoryComponent::DescribeItems(const TArray<FRootItemStack>& Items)
+{
+	TArray<FText> Lines;
+	for (const FRootItemStack& Stack : Items)
+	{
+		if (!Stack.IsEmpty())
+		{
+			Lines.Add(FText::Format(INVTEXT("{0} {1}"), Stack.Item->DisplayName, FText::AsNumber(Stack.Count)));
+		}
+	}
+
+	return FText::Join(INVTEXT(", "), Lines);
+}

@@ -13,3 +13,15 @@ void ARootGameState::SetWeather(URootWeatherData* NewWeather)
 	CurrentWeather = NewWeather;
 	OnWeatherChanged.Broadcast(CurrentWeather);
 }
+
+bool ARootGameState::RestorePower(FName PowerId)
+{
+	if (PowerId.IsNone() || RestoredPowerIds.Contains(PowerId))
+	{
+		return false;
+	}
+
+	RestoredPowerIds.Add(PowerId);
+	OnPowerRestored.Broadcast(PowerId);
+	return true;
+}

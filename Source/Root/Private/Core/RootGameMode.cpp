@@ -1,11 +1,17 @@
 #include "Core/RootGameMode.h"
 
+#include "Combat/RootHealthComponent.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
-#include "Engine/Engine.h"
+#include "Dungeon/RootPowerLine.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Save/RootSaveSubsystem.h"
 #include "Weather/RootWeatherData.h"
+
+#define LOCTEXT_NAMESPACE "RootGameMode"
 
 ARootGameMode::ARootGameMode()
 {
@@ -13,6 +19,13 @@ ARootGameMode::ARootGameMode()
 	PlayerControllerClass = ARootPlayerController::StaticClass();
 	PlayerStateClass = ARootPlayerState::StaticClass();
 	GameStateClass = ARootGameState::StaticClass();
+}
+
+void ARootGameMode::StartPlay()
+{
+	Super::StartPlay();
+
+	GetWorld()->GetSubsystem<URootSaveSubsystem>()->LoadProgress();
 }
 
 void ARootGameMode::AdvanceDay()
@@ -26,6 +39,70 @@ void ARootGameMode::AdvanceDay()
 	// 작물은 지난 날의 날씨로 자라야 하므로 날짜를 먼저 넘긴 뒤 날씨를 바꿈
 	RootGameState->AdvanceDay();
 	ApplyWeather(PickRandomWeather());
+}
+
+void ARootGameMode::ReturnToBase(AController* Player)
+{
+	APawn* PlayerPawn = Player ? Player->GetPawn() : nullptr;
+	const AActor* Start = Player ? FindPlayerStart(Player) : nullptr;
+	if (!PlayerPawn || !Start)
+	{
+		return;
+	}
+
+	PlayerPawn->TeleportTo(Start->GetActorLocation(), Start->GetActorRotation());
+	Player->SetControlRotation(Start->GetActorRotation());
+}
+
+void ARootGameMode::HandlePlayerDefeated(AController* Player)
+{
+	ARootCharacter* RootCharacter = Player ? Cast<ARootCharacter>(Player->GetPawn()) : nullptr;
+	ARootPlayerState* RootPlayerState = Player ? Player->GetPlayerState<ARootPlayerState>() : nullptr;
+	if (!RootCharacter || !RootPlayerState)
+	{
+		return;
+	}
+
+	const int32 LostCoins = FMath::FloorToInt32(RootPlayerState->GetCoins() * DefeatCoinLossRatio);
+	RootPlayerState->SpendCoins(LostCoins);
+
+	ReturnToBase(Player);
+	RootCharacter->GetHealth()->RestoreFull();
+	ARootPlayerController::ShowMessageTo(RootCharacter,
+		FText::Format(LOCTEXT("Defeated", "재부팅했습니다. {0} 코인을 잃었습니다"), FText::AsNumber(LostCoins)));
+}
+
+void ARootGameMode::RestorePower(FName PowerId)
+{
+	ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	if (!RootGameState || !RootGameState->RestorePower(PowerId))
+	{
+		return;
+	}
+
+	// 회로 퍼즐은 엔딩 조건에 들어가지 않음
+	bool bIsPowerLine = false;
+	for (const ARootPowerLine* PowerLine : TActorRange<ARootPowerLine>(GetWorld()))
+	{
+		if (!RootGameState->IsPowerRestored(PowerLine->GetPowerId()))
+		{
+			return;
+		}
+		bIsPowerLine |= PowerLine->GetPowerId() == PowerId;
+	}
+
+	if (!bIsPowerLine)
+	{
+		return;
+	}
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(It->Get()))
+		{
+			PlayerController->ShowEnding();
+		}
+	}
 }
 
 void ARootGameMode::CycleWeather()
@@ -53,19 +130,10 @@ URootWeatherData* ARootGameMode::PickRandomWeather() const
 
 void ARootGameMode::ApplyWeather(URootWeatherData* NewWeather)
 {
-	ARootGameState* RootGameState = GetGameState<ARootGameState>();
-	if (!RootGameState)
+	if (ARootGameState* RootGameState = GetGameState<ARootGameState>())
 	{
-		return;
-	}
-
-	RootGameState->SetWeather(NewWeather);
-
-	// 날씨 UI를 만들기 전까지 쓰는 화면 표시
-	if (GEngine)
-	{
-		const FString WeatherName = NewWeather ? NewWeather->DisplayName.ToString() : FString(TEXT("맑음"));
-		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 8.0f, FColor::Yellow,
-			FString::Printf(TEXT("Day %d - %s"), RootGameState->GetCurrentDay(), *WeatherName));
+		RootGameState->SetWeather(NewWeather);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

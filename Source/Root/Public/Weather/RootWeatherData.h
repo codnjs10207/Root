@@ -7,6 +7,7 @@
 
 class AActor;
 class URootCropData;
+class URootItemData;
 
 // 날씨가 특정 작물 하나에 주는 영향
 USTRUCT(BlueprintType)
@@ -20,6 +21,10 @@ struct FRootWeatherCropEffect
 	// 체크하면 이 날씨인 날에는 물을 줘도 자라지 않음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	bool bStopsGrowth = false;
+
+	// 작물에 쓰면 그날 하루 성장 정지를 막는 소모품 (예: 냉각수). 비워 두면 막을 수 없음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
+	TObjectPtr<URootItemData> ProtectionItem;
 
 	// 이 날씨에 수확하면 더 얻는 개수
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather", meta = (ClampMin = "0"))

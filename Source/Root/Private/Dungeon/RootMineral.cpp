@@ -1,0 +1,91 @@
+#include "Dungeon/RootMineral.h"
+
+#include "Combat/RootHealthComponent.h"
+#include "Combat/RootLaserDamageType.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RootGameState.h"
+#include "Core/RootPlayerState.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Controller.h"
+#include "Inventory/RootItemPickup.h"
+#include "Player/RootPlayerController.h"
+#include "Skill/RootSkillComponent.h"
+#include "UObject/ConstructorHelpers.h"
+#include "Weather/RootWeatherData.h"
+
+#define LOCTEXT_NAMESPACE "RootMineral"
+
+ARootMineral::ARootMineral()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	// 광석 메시를 정하기 전까지 원뿔로 표시. 공격 판정에 잡히도록 WorldDynamic 사용
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	SetRootComponent(Mesh);
+	Mesh->SetStaticMesh(ConeMesh.Object);
+	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
+	Health->SetMaxHealth(60.0f);
+}
+
+void ARootMineral::BeginPlay()
+{
+	Super::BeginPlay();
+
+	Health->OnDepleted.AddUObject(this, &ARootMineral::HandleDepleted);
+
+	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
+	{
+		RootGameState->OnWeatherChanged.AddDynamic(this, &ARootMineral::HandleWeatherChanged);
+		HandleWeatherChanged(RootGameState->GetCurrentWeather());
+	}
+}
+
+float ARootMineral::TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator,
+	AActor* DamageCauser)
+{
+	const bool bIsLaser =
+		DamageEvent.DamageTypeClass && DamageEvent.DamageTypeClass->IsChildOf(URootLaserDamageType::StaticClass());
+	if (bRequiresLaser && !bIsLaser)
+	{
+		ARootPlayerController::ShowMessageTo(EventInstigator ? EventInstigator->GetPawn() : nullptr,
+			LOCTEXT("TooHard", "너무 단단합니다. 레이저 펫이 필요합니다"));
+		return 0.0f;
+	}
+
+	return Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+}
+
+void ARootMineral::HandleDepleted(AController* Miner)
+{
+	if (const ARootPlayerState* RootPlayerState = Miner ? Miner->GetPlayerState<ARootPlayerState>() : nullptr)
+	{
+		RootPlayerState->GetSkills()->AddExperience(Experience);
+	}
+
+	for (const FRootItemStack& Stack : Drops)
+	{
+		ARootItemPickup::SpawnDrop(this, Stack);
+	}
+
+	SetMined(true);
+}
+
+void ARootMineral::HandleWeatherChanged(URootWeatherData* NewWeather)
+{
+	Health->RestoreFull();
+	SetMined(RequiredWeather && RequiredWeather != NewWeather);
+}
+
+void ARootMineral::SetMined(bool bNewMined)
+{
+	bMined = bNewMined;
+	SetActorHiddenInGame(bMined);
+	SetActorEnableCollision(!bMined);
+}
+
+#undef LOCTEXT_NAMESPACE

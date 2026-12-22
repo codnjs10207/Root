@@ -5,7 +5,9 @@
 #include "Interaction/RootInteractable.h"
 #include "RootItemPickup.generated.h"
 
+class URootInventoryComponent;
 class URootItemData;
+struct FRootItemStack;
 class UStaticMesh;
 class UStaticMeshComponent;
 
@@ -18,9 +20,22 @@ class ROOT_API ARootItemPickup : public AActor, public IRootInteractable
 public:
 	ARootItemPickup();
 
+	// 적이나 광석이 있던 자리에 아이템을 떨어뜨림
+	static void SpawnDrop(const AActor* Source, const FRootItemStack& Stack);
+	static void SpawnDropAt(UWorld* World, const FRootItemStack& Stack, const FVector& Location);
+
+	bool IsDropped() const { return bDropped; }
+	FRootItemStack GetStack() const;
+
+	// 들어가는 만큼 옮기고, 다 옮겼으면 액터를 없앰. 옮긴 개수를 반환
+	int32 TransferTo(URootInventoryComponent& Inventory);
+
 	virtual bool CanInteract(const APawn* Interactor) const override;
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
+
+	// 남은 개수가 0이면 액터를 없앰
+	void RestoreCount(int32 SavedCount);
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -40,4 +55,7 @@ protected:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> PlaceholderMesh;
+
+	// 맵에 놓은 것이 아니라 게임 중에 떨어진 아이템인지 여부
+	bool bDropped = false;
 };

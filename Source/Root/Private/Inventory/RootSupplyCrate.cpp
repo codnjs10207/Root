@@ -1,0 +1,68 @@
+#include "Inventory/RootSupplyCrate.h"
+
+#include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RootPlayerState.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "Inventory/RootItemData.h"
+#include "Player/RootPlayerController.h"
+#include "Save/RootSaveSubsystem.h"
+#include "UObject/ConstructorHelpers.h"
+
+#define LOCTEXT_NAMESPACE "RootSupplyCrate"
+
+ARootSupplyCrate::ARootSupplyCrate()
+{
+	PrimaryActorTick.bCanEverTick = false;
+
+	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
+	SetRootComponent(SceneRoot);
+
+	// 상자 메시를 정하기 전까지 80cm 큐브로 표시
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
+	Mesh->SetupAttachment(SceneRoot);
+	Mesh->SetStaticMesh(CubeMesh.Object);
+	Mesh->SetRelativeScale3D(FVector(0.8f));
+	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 40.0f));
+	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+}
+
+void ARootSupplyCrate::Interact(APawn* Interactor)
+{
+	const ARootPlayerState* RootPlayerState = Interactor ? Interactor->GetPlayerState<ARootPlayerState>() : nullptr;
+	if (!RootPlayerState)
+	{
+		return;
+	}
+
+	// 가방이 가득 차면 못 넣은 만큼 상자에 남겨 둠
+	URootInventoryComponent* Inventory = RootPlayerState->GetInventory();
+	for (FRootItemStack& Stack : Contents)
+	{
+		if (!Stack.IsEmpty())
+		{
+			Stack.Count -= Inventory->AddItem(Stack.Item, Stack.Count);
+		}
+	}
+	Contents.RemoveAll([](const FRootItemStack& Stack) { return Stack.IsEmpty(); });
+
+	if (!Contents.IsEmpty())
+	{
+		ARootPlayerController::ShowMessageTo(Interactor, LOCTEXT("InventoryFull", "가방이 가득 찼습니다"));
+		return;
+	}
+
+	ARootPlayerController::ShowMessageTo(Interactor, LOCTEXT("Opened", "보급품을 챙겼습니다"));
+	GetWorld()->GetSubsystem<URootSaveSubsystem>()->RecordRemaining(this, 0);
+	Destroy();
+}
+
+FText ARootSupplyCrate::GetInteractionText(const APawn* Interactor) const
+{
+	return LOCTEXT("Open", "보급 상자 열기");
+}
+
+#undef LOCTEXT_NAMESPACE

@@ -1,0 +1,80 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "Inventory/RootInventoryComponent.h"
+#include "RootEnemy.generated.h"
+
+class UAnimMontage;
+class URootHealthComponent;
+class UStaticMeshComponent;
+
+// 생체-기계 기생충. 가까이 온 플레이어를 쫓아가 근접 공격하고, 멀어지면 제자리로 돌아감
+UCLASS()
+class ROOT_API ARootEnemy : public ACharacter
+{
+	GENERATED_BODY()
+
+public:
+	ARootEnemy();
+
+protected:
+	virtual void BeginPlay() override;
+
+	// 준비 동작이 끝난 순간 호출. 기본은 사거리 안의 대상에게 바로 피해를 줌
+	virtual void PerformAttack(APawn* Target);
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy")
+	TObjectPtr<URootHealthComponent> Health;
+
+	// 스켈레탈 메시를 정하기 전까지 보이는 구체
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy")
+	TObjectPtr<UStaticMeshComponent> PlaceholderBody;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy", meta = (ClampMin = "0", Units = "cm"))
+	float SightRadius = 900.0f;
+
+	// 태어난 자리에서 이보다 멀리 있는 플레이어는 쫓지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy", meta = (ClampMin = "0", Units = "cm"))
+	float LeashRadius = 1800.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0"))
+	float AttackDamage = 10.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "1", Units = "cm"))
+	float AttackRange = 170.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0.1", Units = "s"))
+	float AttackInterval = 1.5f;
+
+	// 공격 전 준비 동작 시간. 이 사이에 피하거나 방어할 수 있음
+	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0.01", Units = "s"))
+	float AttackWindup = 0.5f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Attack")
+	TObjectPtr<UAnimMontage> AttackMontage;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Loot")
+	TArray<FRootItemStack> Loot;
+
+	// 플레이어가 적을 쓰러뜨렸을 때 얻는 경험치
+	UPROPERTY(EditAnywhere, Category = "Enemy", meta = (ClampMin = "0"))
+	int32 Experience = 15;
+
+private:
+	void Think();
+	APawn* FindTarget() const;
+	void MoveTowards(AActor* Target);
+	void ReturnHome();
+	void StartAttack(APawn* Target);
+	void FinishWindup();
+	void HandleDepleted(AController* Killer);
+
+	FVector HomeLocation = FVector::ZeroVector;
+	TWeakObjectPtr<APawn> AttackTarget;
+	FTimerHandle ThinkTimerHandle;
+	FTimerHandle WindupTimerHandle;
+	double NextAttackTime = 0.0;
+	bool bChasing = false;
+	bool bPathWarningLogged = false;
+};

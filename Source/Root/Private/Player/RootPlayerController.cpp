@@ -5,7 +5,21 @@
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "GameFramework/Pawn.h"
 #include "InputMappingContext.h"
+#include "Save/RootSaveSubsystem.h"
+#include "UI/RootEndingWidget.h"
+#include "UI/RootHudWidget.h"
+#include "UI/RootInventoryWidget.h"
+#include "UI/RootMenuWidget.h"
+
+namespace
+{
+	// 모두 수면 화면(100)보다 아래
+	constexpr int32 RootHudZOrder = 0;
+	constexpr int32 RootInventoryZOrder = 10;
+	constexpr int32 RootModalZOrder = 20;
+}
 
 ARootPlayerController::ARootPlayerController()
 {
@@ -30,6 +44,101 @@ void ARootPlayerController::BeginPlay()
 			Subsystem->AddMappingContext(MouseLookMappingContext, 0);
 		}
 	}
+
+	if (IsLocalController())
+	{
+		CreateWidgets();
+	}
+}
+
+void ARootPlayerController::CreateWidgets()
+{
+	if (HudWidgetClass)
+	{
+		HudWidget = CreateWidget<URootHudWidget>(this, HudWidgetClass);
+		HudWidget->AddToViewport(RootHudZOrder);
+	}
+
+	if (InventoryWidgetClass)
+	{
+		InventoryWidget = CreateWidget<URootInventoryWidget>(this, InventoryWidgetClass);
+		InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
+		InventoryWidget->AddToViewport(RootInventoryZOrder);
+	}
+}
+
+void ARootPlayerController::ToggleInventory()
+{
+	if (InventoryWidget)
+	{
+		const bool bOpen = InventoryWidget->GetVisibility() == ESlateVisibility::Collapsed;
+		InventoryWidget->SetVisibility(bOpen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+}
+
+void ARootPlayerController::OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent)
+{
+	if (MenuWidgetClass && !IsModalOpen())
+	{
+		URootMenuWidget* MenuWidget = CreateWidget<URootMenuWidget>(this, MenuWidgetClass);
+		MenuWidget->SetContent(Title, MoveTemp(BuildContent));
+		OpenModal(MenuWidget);
+	}
+}
+
+void ARootPlayerController::ShowEnding()
+{
+	if (EndingWidgetClass)
+	{
+		CloseModal();
+		OpenModal(CreateWidget<URootEndingWidget>(this, EndingWidgetClass));
+	}
+}
+
+void ARootPlayerController::OpenModal(UUserWidget* Widget)
+{
+	if (!Widget || IsModalOpen())
+	{
+		return;
+	}
+
+	ModalWidget = Widget;
+	ModalWidget->AddToViewport(RootModalZOrder);
+
+	SetShowMouseCursor(true);
+	SetInputMode(FInputModeGameAndUI());
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->DisableInput(this);
+	}
+}
+
+void ARootPlayerController::CloseModal()
+{
+	if (!IsModalOpen())
+	{
+		return;
+	}
+
+	ModalWidget->RemoveFromParent();
+	ModalWidget = nullptr;
+
+	SetShowMouseCursor(false);
+	SetInputMode(FInputModeGameOnly());
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->EnableInput(this);
+	}
+}
+
+void ARootPlayerController::ShowMessageTo(const APawn* TargetPawn, const FText& Message)
+{
+	const ARootPlayerController* PlayerController =
+		TargetPawn ? Cast<ARootPlayerController>(TargetPawn->GetController()) : nullptr;
+	if (PlayerController && PlayerController->HudWidget)
+	{
+		PlayerController->HudWidget->ShowMessage(Message);
+	}
 }
 
 void ARootPlayerController::NextDay()
@@ -49,5 +158,13 @@ void ARootPlayerController::NextWeather()
 	{
 		RootGameMode->CycleWeather();
 	}
+#endif
+}
+
+void ARootPlayerController::ResetSave()
+{
+#if !UE_BUILD_SHIPPING
+	GetWorld()->GetSubsystem<URootSaveSubsystem>()->DeleteProgress();
+	RestartLevel();
 #endif
 }

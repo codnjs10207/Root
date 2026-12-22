@@ -16,7 +16,8 @@ class ROOT_API URootSleepComponent : public UActorComponent
 public:
 	URootSleepComponent();
 
-	void StartSleep();
+	// bForced는 침대가 아닌 곳에서 방전된 경우. 자는 동안 베이스캠프로 옮겨짐
+	void StartSleep(bool bForced = false);
 
 	UFUNCTION(BlueprintPure, Category = "Sleep")
 	bool IsSleeping() const { return bSleeping; }
@@ -51,4 +52,5 @@ private:
 	float ElapsedTime = 0.0f;
 	bool bSleeping = false;
 	bool bDayAdvanced = false;
+	bool bReturnToBase = false;
 };

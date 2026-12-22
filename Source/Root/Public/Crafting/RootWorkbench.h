@@ -1,0 +1,29 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Building/RootBuilding.h"
+#include "Interaction/RootInteractable.h"
+#include "RootWorkbench.generated.h"
+
+class ARootCharacter;
+class URootMenuWidget;
+class URootRecipeData;
+
+// 아이템을 만들고 무기를 강화하는 작업대. 맵에 놓거나 건축으로 지음
+UCLASS()
+class ROOT_API ARootWorkbench : public ARootBuilding, public IRootInteractable
+{
+	GENERATED_BODY()
+
+public:
+	virtual void Interact(APawn* Interactor) override;
+	virtual FText GetInteractionText(const APawn* Interactor) const override;
+
+protected:
+	UPROPERTY(EditDefaultsOnly, Category = "Crafting")
+	TArray<TObjectPtr<URootRecipeData>> Recipes;
+
+private:
+	void BuildMenu(URootMenuWidget& Menu, ARootCharacter* User) const;
+	static void Craft(const URootRecipeData& Recipe, const ARootCharacter& User);
+};

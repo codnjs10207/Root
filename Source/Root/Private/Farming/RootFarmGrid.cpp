@@ -4,7 +4,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Farming/RootFarmTile.h"
+#include "Save/RootSaveGame.h"
 #include "UObject/ConstructorHelpers.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogRootFarm, Log, All);
 
 ARootFarmGrid::ARootFarmGrid()
 {
@@ -56,7 +59,7 @@ void ARootFarmGrid::BeginPlay()
 		{
 			const FTransform TileTransform(GridTransform.GetRotation(),
 				GridTransform.TransformPosition(GetTileOffset(Column, Row)));
-			GetWorld()->SpawnActor<ARootFarmTile>(TileClass, TileTransform, SpawnParameters);
+			Tiles.Add(GetWorld()->SpawnActor<ARootFarmTile>(TileClass, TileTransform, SpawnParameters));
 		}
 	}
 }
@@ -67,4 +70,34 @@ FVector ARootFarmGrid::GetTileOffset(int32 Column, int32 Row) const
 		(Row - (Rows - 1) * 0.5f) * ARootFarmTile::TileSize,
 		(Column - (Columns - 1) * 0.5f) * ARootFarmTile::TileSize,
 		0.0f);
+}
+
+FRootFarmGridSave ARootFarmGrid::GetState() const
+{
+	FRootFarmGridSave State;
+	State.Columns = Columns;
+	State.Rows = Rows;
+	for (const ARootFarmTile* Tile : Tiles)
+	{
+		State.Tiles.Add(Tile ? Tile->GetState() : FRootFarmTileState());
+	}
+
+	return State;
+}
+
+void ARootFarmGrid::RestoreState(const FRootFarmGridSave& State)
+{
+	if (State.Columns != Columns || State.Rows != Rows || State.Tiles.Num() != Tiles.Num())
+	{
+		UE_LOG(LogRootFarm, Warning, TEXT("%s was resized after saving. Its crops are not restored."), *GetName());
+		return;
+	}
+
+	for (int32 Index = 0; Index < Tiles.Num(); ++Index)
+	{
+		if (Tiles[Index])
+		{
+			Tiles[Index]->RestoreState(State.Tiles[Index]);
+		}
+	}
 }

@@ -27,6 +27,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "1"))
 	int32 HarvestCount = 1;
 
+	// 수확할 때 낮은 확률로 하나 더 얻는 희귀 아이템. 비워 두면 나오지 않음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop")
+	TObjectPtr<URootItemData> RareHarvestItem;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "0", ClampMax = "1"))
+	float RareHarvestChance = 0.03f;
+
+	// 플레이어가 직접 수확할 때 얻는 경험치
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "0"))
+	int32 HarvestExperience = 10;
+
 	// 심은 직후부터 다 자란 모습까지의 메시. 비어 있으면 임시 구체로 표시
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop")
 	TArray<TObjectPtr<UStaticMesh>> StageMeshes;

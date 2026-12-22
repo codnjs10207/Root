@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Interaction/RootInteractable.h"
+#include "Inventory/RootInventoryComponent.h"
 #include "RootFarmTile.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -12,6 +13,25 @@ class URootWeatherData;
 class UStaticMesh;
 class UStaticMeshComponent;
 struct FRootWeatherCropEffect;
+
+// 타일 하나의 저장용 상태
+USTRUCT()
+struct FRootFarmTileState
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TObjectPtr<URootCropData> Crop;
+
+	UPROPERTY()
+	int32 GrownDays = 0;
+
+	UPROPERTY()
+	bool bWatered = false;
+
+	UPROPERTY()
+	bool bProtected = false;
+};
 
 // 회로 기판 한 칸. E키로 심기, 물 주기, 수확을 상황에 맞게 실행
 UCLASS()
@@ -27,6 +47,18 @@ public:
 	virtual bool CanInteract(const APawn* Interactor) const override;
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
+
+	bool IsMature() const;
+
+	// 자동화 시설이 사용
+	void WaterIfNeeded();
+	void ProtectToday();
+
+	// 거둔 아이템을 반환하고 타일을 비움. 다 자라지 않았으면 빈 묶음 반환
+	FRootItemStack TakeHarvest();
+
+	FRootFarmTileState GetState() const;
+	void RestoreState(const FRootFarmTileState& State);
 
 protected:
 	virtual void BeginPlay() override;
@@ -52,11 +84,12 @@ private:
 		None,
 		Plant,
 		Water,
+		Protect,
 		Harvest
 	};
 
 	ETileAction GetAvailableAction(const APawn* Interactor) const;
-	bool IsMature() const;
+	FRootItemStack GetHarvest() const;
 
 	// 오늘 날씨가 심은 작물에 주는 영향. 없으면 nullptr
 	const FRootWeatherCropEffect* GetWeatherEffect() const;
@@ -64,6 +97,7 @@ private:
 
 	void Plant(APawn* Interactor);
 	void Harvest(APawn* Interactor);
+	void Protect(APawn* Interactor);
 	void SetWatered(bool bNewWatered);
 	void UpdateCropVisual();
 
@@ -80,6 +114,9 @@ private:
 	int32 GrownDays = 0;
 
 	bool bWatered = false;
+
+	// 오늘 날씨의 성장 정지를 소모품으로 막았는지 여부
+	bool bProtected = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> PlaceholderCropMesh;

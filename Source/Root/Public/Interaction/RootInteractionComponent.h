@@ -6,6 +6,7 @@
 #include "RootInteractionComponent.generated.h"
 
 class APawn;
+class UMaterialInterface;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootFocusChangedSignature, AActor*, NewFocus);
 
@@ -23,6 +24,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	AActor* GetFocusedActor() const { return FocusedActor.Get(); }
 
+	// 지금 E키로 할 수 있는 행동. 대상이 없으면 빈 문구
+	FText GetPromptText() const;
+
 	UPROPERTY(BlueprintAssignable, Category = "Interaction")
 	FRootFocusChangedSignature OnFocusChanged;
 
@@ -39,8 +43,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Interaction", meta = (ClampMin = "0.01", Units = "s"))
 	float FocusUpdateInterval = 0.1f;
 
+	// 고른 대상 위에 덧씌우는 반투명 머티리얼
+	UPROPERTY(EditDefaultsOnly, Category = "Interaction")
+	TObjectPtr<UMaterialInterface> HighlightMaterial;
+
 private:
 	void UpdateFocus();
+	void SetHighlighted(const AActor* Target, bool bHighlighted) const;
 	AActor* FindBestTarget(const APawn* Pawn) const;
 
 	TWeakObjectPtr<AActor> FocusedActor;

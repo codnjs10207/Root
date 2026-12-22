@@ -18,6 +18,8 @@ public class Root : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
+			"AIModule",
+			"NavigationSystem",
 			"Slate",
 			"SlateCore"
 		});

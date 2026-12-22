@@ -2,6 +2,7 @@
 
 #include "Farming/RootCropData.h"
 #include "GameFramework/Actor.h"
+#include "Inventory/RootItemData.h"
 
 const FRootWeatherCropEffect* URootWeatherData::FindCropEffect(const URootCropData* Crop) const
 {

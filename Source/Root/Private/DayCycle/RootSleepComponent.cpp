@@ -5,8 +5,9 @@
 #include "Core/RootGameState.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Player/RootPlayerController.h"
+#include "Save/RootSaveSubsystem.h"
 #include "Sound/SoundBase.h"
 #include "UI/RootSleepWidget.h"
 
@@ -25,16 +26,20 @@ URootSleepComponent::URootSleepComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
-void URootSleepComponent::StartSleep()
+void URootSleepComponent::StartSleep(bool bForced)
 {
-	APlayerController* PlayerController = Cast<APlayerController>(GetOwner());
+	ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwner());
 	if (bSleeping || !PlayerController || !PlayerController->IsLocalController())
 	{
 		return;
 	}
 
+	// 창을 연 채로 방전되면 창을 닫고 잠듦
+	PlayerController->CloseModal();
+
 	bSleeping = true;
 	bDayAdvanced = false;
+	bReturnToBase = bForced;
 	ElapsedTime = 0.0f;
 	SetPawnInputEnabled(false);
 	SetComponentTickEnabled(true);
@@ -98,7 +103,13 @@ void URootSleepComponent::AdvanceDay()
 
 	if (ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
 	{
+		if (bReturnToBase)
+		{
+			RootGameMode->ReturnToBase(Cast<AController>(GetOwner()));
+		}
+
 		RootGameMode->AdvanceDay();
+		GetWorld()->GetSubsystem<URootSaveSubsystem>()->SaveProgress();
 	}
 
 	if (SleepWidget)

@@ -1,0 +1,37 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Interaction/RootInteractable.h"
+#include "RootPortal.generated.h"
+
+class UStaticMeshComponent;
+
+// 거신 머리와 내부 던전을 잇는 출입구
+UCLASS()
+class ROOT_API ARootPortal : public AActor, public IRootInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ARootPortal();
+
+	virtual bool CanInteract(const APawn* Interactor) const override;
+	virtual void Interact(APawn* Interactor) override;
+	virtual FText GetInteractionText(const APawn* Interactor) const override;
+
+protected:
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<USceneComponent> SceneRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	// 도착할 자리에 놓은 액터 (예: TargetPoint). 이 액터의 방향을 바라보며 도착
+	UPROPERTY(EditInstanceOnly, Category = "Portal")
+	TObjectPtr<AActor> Destination;
+
+	// 안내 문구에 쓰는 이름 (예: "거신 내부")
+	UPROPERTY(EditAnywhere, Category = "Portal")
+	FText DestinationName;
+};

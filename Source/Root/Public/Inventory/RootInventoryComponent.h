@@ -11,10 +11,10 @@ struct FRootItemStack
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory")
 	TObjectPtr<URootItemData> Item;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory")
 	int32 Count = 0;
 
 	bool IsEmpty() const { return !Item || Count <= 0; }
@@ -38,6 +38,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool RemoveItem(const URootItemData* Item, int32 Count);
 
+	bool HasItems(const TArray<FRootItemStack>& Items) const;
+
+	// 하나라도 모자라면 아무것도 빼지 않고 false 반환
+	bool RemoveItems(const TArray<FRootItemStack>& Items);
+
+	// 재료 목록을 "구리 5, 석영 2" 모양으로 표시
+	static FText DescribeItems(const TArray<FRootItemStack>& Items);
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetItemCount(const URootItemData* Item) const;
 
@@ -54,6 +62,8 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	const TArray<FRootItemStack>& GetSlots() const { return Slots; }
+
+	void RestoreSlots(const TArray<FRootItemStack>& SavedSlots);
 
 	UPROPERTY(BlueprintAssignable, Category = "Inventory")
 	FRootInventoryChangedSignature OnInventoryChanged;

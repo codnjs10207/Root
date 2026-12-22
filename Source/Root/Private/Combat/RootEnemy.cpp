@@ -1,0 +1,196 @@
+#include "Combat/RootEnemy.h"
+
+#include "AIController.h"
+#include "Animation/AnimMontage.h"
+#include "Combat/RootHealthComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RootPlayerState.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/CharacterMovementComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Inventory/RootItemPickup.h"
+#include "Kismet/GameplayStatics.h"
+#include "Navigation/PathFollowingComponent.h"
+#include "Skill/RootSkillComponent.h"
+#include "TimerManager.h"
+#include "UObject/ConstructorHelpers.h"
+
+DEFINE_LOG_CATEGORY_STATIC(LogRootEnemy, Log, All);
+
+namespace
+{
+	constexpr float RootEnemyThinkInterval = 0.2f;
+	constexpr float RootEnemyHomeTolerance = 100.0f;
+}
+
+ARootEnemy::ARootEnemy()
+{
+	PrimaryActorTick.bCanEverTick = false;
+	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
+	AIControllerClass = AAIController::StaticClass();
+
+	GetCapsuleComponent()->InitCapsuleSize(45.0f, 50.0f);
+	GetCharacterMovement()->MaxWalkSpeed = 320.0f;
+	GetCharacterMovement()->bOrientRotationToMovement = true;
+	bUseControllerRotationYaw = false;
+
+	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
+	Health->SetMaxHealth(60.0f);
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	PlaceholderBody = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PlaceholderBody"));
+	PlaceholderBody->SetupAttachment(RootComponent);
+	PlaceholderBody->SetStaticMesh(SphereMesh.Object);
+	PlaceholderBody->SetRelativeScale3D(FVector(0.9f));
+	PlaceholderBody->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+}
+
+void ARootEnemy::BeginPlay()
+{
+	Super::BeginPlay();
+
+	HomeLocation = GetActorLocation();
+	PlaceholderBody->SetVisibility(GetMesh()->GetSkeletalMeshAsset() == nullptr);
+	Health->OnDepleted.AddUObject(this, &ARootEnemy::HandleDepleted);
+	GetWorldTimerManager().SetTimer(ThinkTimerHandle, this, &ARootEnemy::Think, RootEnemyThinkInterval, true);
+}
+
+void ARootEnemy::Think()
+{
+	// 준비 동작 중에는 제자리에 멈춤
+	if (GetWorldTimerManager().IsTimerActive(WindupTimerHandle))
+	{
+		return;
+	}
+
+	APawn* Target = FindTarget();
+	if (!Target)
+	{
+		ReturnHome();
+		return;
+	}
+
+	if (GetDistanceTo(Target) > AttackRange)
+	{
+		MoveTowards(Target);
+	}
+	else if (GetWorld()->GetTimeSeconds() >= NextAttackTime)
+	{
+		StartAttack(Target);
+	}
+}
+
+APawn* ARootEnemy::FindTarget() const
+{
+	const AAIController* AIController = Cast<AAIController>(GetController());
+	APawn* NearestPawn = nullptr;
+	float NearestDistance = SightRadius;
+
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const APlayerController* PlayerController = It->Get();
+		APawn* PlayerPawn = PlayerController ? PlayerController->GetPawn() : nullptr;
+		if (!PlayerPawn || !AIController || FVector::Dist(PlayerPawn->GetActorLocation(), HomeLocation) > LeashRadius)
+		{
+			continue;
+		}
+
+		const float Distance = GetDistanceTo(PlayerPawn);
+		if (Distance <= NearestDistance && AIController->LineOfSightTo(PlayerPawn))
+		{
+			NearestDistance = Distance;
+			NearestPawn = PlayerPawn;
+		}
+	}
+
+	return NearestPawn;
+}
+
+void ARootEnemy::MoveTowards(AActor* Target)
+{
+	AAIController* AIController = Cast<AAIController>(GetController());
+	if (!AIController || GetCharacterMovement()->MaxWalkSpeed <= 0.0f)
+	{
+		return;
+	}
+
+	// 이미 쫓는 중이면 경로가 대상을 따라 알아서 갱신됨
+	if (bChasing && AIController->GetMoveStatus() == EPathFollowingStatus::Moving)
+	{
+		return;
+	}
+
+	bChasing = true;
+	const EPathFollowingRequestResult::Type Result = AIController->MoveToActor(Target, AttackRange * 0.5f);
+	if (Result == EPathFollowingRequestResult::Failed && !bPathWarningLogged)
+	{
+		bPathWarningLogged = true;
+		UE_LOG(LogRootEnemy, Warning, TEXT("%s cannot find a path. Is there a NavMeshBoundsVolume here?"), *GetName());
+	}
+}
+
+void ARootEnemy::ReturnHome()
+{
+	AAIController* AIController = Cast<AAIController>(GetController());
+	if (bChasing && AIController)
+	{
+		bChasing = false;
+		AIController->MoveToLocation(HomeLocation, RootEnemyHomeTolerance);
+	}
+}
+
+void ARootEnemy::StartAttack(APawn* Target)
+{
+	NextAttackTime = GetWorld()->GetTimeSeconds() + AttackInterval;
+	AttackTarget = Target;
+
+	if (AAIController* AIController = Cast<AAIController>(GetController()))
+	{
+		AIController->StopMovement();
+	}
+
+	const FVector ToTarget = Target->GetActorLocation() - GetActorLocation();
+	SetActorRotation(FRotator(0.0f, ToTarget.Rotation().Yaw, 0.0f));
+
+	if (AttackMontage)
+	{
+		PlayAnimMontage(AttackMontage);
+	}
+
+	GetWorldTimerManager().SetTimer(WindupTimerHandle, this, &ARootEnemy::FinishWindup, AttackWindup, false);
+}
+
+void ARootEnemy::FinishWindup()
+{
+	if (APawn* Target = AttackTarget.Get())
+	{
+		PerformAttack(Target);
+	}
+}
+
+void ARootEnemy::PerformAttack(APawn* Target)
+{
+	// 준비 동작을 보고 물러난 플레이어는 맞지 않음
+	if (GetDistanceTo(Target) <= AttackRange)
+	{
+		UGameplayStatics::ApplyDamage(Target, AttackDamage, GetController(), this, nullptr);
+	}
+}
+
+void ARootEnemy::HandleDepleted(AController* Killer)
+{
+	if (const ARootPlayerState* RootPlayerState = Killer ? Killer->GetPlayerState<ARootPlayerState>() : nullptr)
+	{
+		RootPlayerState->GetSkills()->AddExperience(Experience);
+	}
+
+	for (const FRootItemStack& Stack : Loot)
+	{
+		ARootItemPickup::SpawnDrop(this, Stack);
+	}
+
+	Destroy();
+}

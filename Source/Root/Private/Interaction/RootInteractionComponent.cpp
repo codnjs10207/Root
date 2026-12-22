@@ -2,12 +2,12 @@
 
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
-#include "DrawDebugHelpers.h"
-#include "Engine/Engine.h"
+#include "Components/MeshComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Interaction/RootInteractable.h"
+#include "Materials/MaterialInterface.h"
 #include "TimerManager.h"
 
 namespace
@@ -17,8 +17,6 @@ namespace
 
 	// 점수에서 거리가 차지하는 비중
 	constexpr float RootDistanceWeight = 0.5f;
-
-	constexpr int32 RootFocusDebugKey = 1001;
 }
 
 URootInteractionComponent::URootInteractionComponent()
@@ -61,25 +59,32 @@ void URootInteractionComponent::UpdateFocus()
 
 	AActor* NewFocus = FindBestTarget(Pawn);
 
-	// 상호작용 UI를 만들기 전까지 쓰는 화면 표시
-	if (const IRootInteractable* Interactable = Cast<IRootInteractable>(NewFocus))
-	{
-		if (GEngine)
-		{
-			GEngine->AddOnScreenDebugMessage(RootFocusDebugKey, FocusUpdateInterval * 2.0f, FColor::Cyan,
-				FString::Printf(TEXT("[E] %s"), *Interactable->GetInteractionText(Pawn).ToString()));
-		}
-
-		FVector BoundsOrigin;
-		FVector BoundsExtent;
-		NewFocus->GetActorBounds(true, BoundsOrigin, BoundsExtent);
-		DrawDebugBox(GetWorld(), BoundsOrigin, BoundsExtent, FColor::Cyan, false, FocusUpdateInterval * 1.5f);
-	}
-
 	if (FocusedActor.Get() != NewFocus)
 	{
+		SetHighlighted(FocusedActor.Get(), false);
+		SetHighlighted(NewFocus, true);
 		FocusedActor = NewFocus;
 		OnFocusChanged.Broadcast(NewFocus);
+	}
+}
+
+FText URootInteractionComponent::GetPromptText() const
+{
+	const IRootInteractable* Interactable = Cast<IRootInteractable>(FocusedActor.Get());
+	return Interactable ? Interactable->GetInteractionText(Cast<APawn>(GetOwner())) : FText::GetEmpty();
+}
+
+void URootInteractionComponent::SetHighlighted(const AActor* Target, bool bHighlighted) const
+{
+	if (!Target)
+	{
+		return;
+	}
+
+	TInlineComponentArray<UMeshComponent*> MeshComponents(Target);
+	for (UMeshComponent* MeshComponent : MeshComponents)
+	{
+		MeshComponent->SetOverlayMaterial(bHighlighted ? HighlightMaterial.Get() : nullptr);
 	}
 }
 

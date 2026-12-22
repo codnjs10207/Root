@@ -14,7 +14,8 @@ enum class ERootItemType : uint8
 	Seed,
 	Crop,
 	Material,
-	Tool
+	Tool,
+	Consumable
 };
 
 // 아이템 종류 하나의 고정 정보. 에디터에서 종류마다 데이터 에셋(DA_)으로 생성
@@ -38,9 +39,27 @@ public:
 		meta = (EditCondition = "ItemType == ERootItemType::Seed", EditConditionHides))
 	TObjectPtr<URootCropData> CropToPlant;
 
+	// 쓰면 회복하는 내구도 (예: 나노 수리 키트)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (ClampMin = "0", EditCondition = "ItemType == ERootItemType::Consumable", EditConditionHides))
+	float HealAmount = 0.0f;
+
+	// 쓰면 충전되는 배터리. 1이면 완전 충전 (예: 비상용 배터리 팩)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (ClampMin = "0", ClampMax = "1", EditCondition = "ItemType == ERootItemType::Consumable", EditConditionHides))
+	float BatteryCharge = 0.0f;
+
 	// 한 칸에 쌓을 수 있는 최대 개수
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "1"))
 	int32 MaxStack = 99;
+
+	// 상인에게 한 개를 살 때의 코인. 0이면 살 수 없음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Price", meta = (ClampMin = "0"))
+	int32 BuyPrice = 0;
+
+	// 상인에게 한 개를 팔 때의 코인. 0이면 팔 수 없음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Price", meta = (ClampMin = "0"))
+	int32 SellPrice = 0;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
 	TObjectPtr<UTexture2D> Icon;

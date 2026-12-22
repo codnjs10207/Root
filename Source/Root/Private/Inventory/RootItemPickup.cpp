@@ -1,16 +1,26 @@
 #include "Inventory/RootItemPickup.h"
 
+#include "CollisionQueryParams.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootPlayerState.h"
-#include "Engine/Engine.h"
+#include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Player/RootPlayerController.h"
+#include "Save/RootSaveSubsystem.h"
 #include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootItemPickup"
+
+namespace
+{
+	constexpr float RootDropScatterRadius = 60.0f;
+	constexpr float RootDropTraceDistance = 500.0f;
+}
 
 ARootItemPickup::ARootItemPickup()
 {
@@ -23,6 +33,7 @@ ARootItemPickup::ARootItemPickup()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(SceneRoot);
 	Mesh->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
+	Mesh->SetGenerateOverlapEvents(true);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	PlaceholderMesh = CubeMesh.Object;
@@ -61,19 +72,83 @@ void ARootItemPickup::Interact(APawn* Interactor)
 		return;
 	}
 
-	URootInventoryComponent* Inventory = RootPlayerState->GetInventory();
-	const int32 Added = Inventory->AddItem(Item, Count);
+	// 다 옮기면 이 액터가 없어지므로 문구에 쓸 이름을 먼저 보관
+	const FText ItemName = Item->DisplayName;
+	const int32 Added = TransferTo(*RootPlayerState->GetInventory());
 
-	// 인벤토리 UI를 만들기 전까지 쓰는 화면 표시
-	if (GEngine)
+	ARootPlayerController::ShowMessageTo(Interactor, Added > 0
+		? FText::Format(LOCTEXT("PickedUp", "+{0} {1}"), FText::AsNumber(Added), ItemName)
+		: LOCTEXT("InventoryFull", "가방이 가득 찼습니다"));
+}
+
+FRootItemStack ARootItemPickup::GetStack() const
+{
+	FRootItemStack Stack;
+	Stack.Item = Item;
+	Stack.Count = Count;
+	return Stack;
+}
+
+int32 ARootItemPickup::TransferTo(URootInventoryComponent& Inventory)
+{
+	const int32 Added = Inventory.AddItem(Item, Count);
+	Count -= Added;
+
+	if (!bDropped)
 	{
-		const FString Message = Added > 0
-			? FString::Printf(TEXT("+%d %s (total %d)"), Added, *Item->GetName(), Inventory->GetItemCount(Item))
-			: FString(TEXT("Inventory full"));
-		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 3.0f, FColor::Green, Message);
+		GetWorld()->GetSubsystem<URootSaveSubsystem>()->RecordRemaining(this, Count);
 	}
 
-	Count -= Added;
+	if (Count <= 0)
+	{
+		Destroy();
+	}
+
+	return Added;
+}
+
+void ARootItemPickup::SpawnDrop(const AActor* Source, const FRootItemStack& Stack)
+{
+	if (!Source || Stack.IsEmpty())
+	{
+		return;
+	}
+
+	// 여러 개가 겹치지 않도록 흩뿌린 뒤 바닥에 붙임
+	UWorld* World = Source->GetWorld();
+	const FVector2D Offset = FMath::RandPointInCircle(RootDropScatterRadius);
+	FVector Location = Source->GetActorLocation() + FVector(Offset, 0.0f);
+
+	FHitResult GroundHit;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootDrop), false, Source);
+	if (World->LineTraceSingleByChannel(GroundHit, Location, Location - FVector(0.0f, 0.0f, RootDropTraceDistance),
+		ECC_WorldStatic, QueryParams))
+	{
+		Location = GroundHit.ImpactPoint;
+	}
+
+	SpawnDropAt(World, Stack, Location);
+}
+
+void ARootItemPickup::SpawnDropAt(UWorld* World, const FRootItemStack& Stack, const FVector& Location)
+{
+	if (!World || Stack.IsEmpty())
+	{
+		return;
+	}
+
+	const FTransform Transform(Location);
+	ARootItemPickup* Pickup = World->SpawnActorDeferred<ARootItemPickup>(StaticClass(), Transform, nullptr, nullptr,
+		ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+	Pickup->Item = Stack.Item;
+	Pickup->Count = Stack.Count;
+	Pickup->bDropped = true;
+	Pickup->FinishSpawning(Transform);
+}
+
+void ARootItemPickup::RestoreCount(int32 SavedCount)
+{
+	Count = SavedCount;
 	if (Count <= 0)
 	{
 		Destroy();

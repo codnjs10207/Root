@@ -1,0 +1,34 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Building/RootBuilding.h"
+#include "TimerManager.h"
+#include "RootFieldMachine.generated.h"
+
+class ARootFarmTile;
+
+// 전력이 있는 동안 주변 농사 타일에 주기적으로 일하는 시설의 공통 부분
+UCLASS(Abstract)
+class ROOT_API ARootFieldMachine : public ARootBuilding
+{
+	GENERATED_BODY()
+
+public:
+	ARootFieldMachine();
+
+protected:
+	virtual void BeginPlay() override;
+
+	virtual void WorkOnTile(ARootFarmTile& Tile) PURE_VIRTUAL(ARootFieldMachine::WorkOnTile, );
+
+	UPROPERTY(EditDefaultsOnly, Category = "Machine", meta = (ClampMin = "0", Units = "cm"))
+	float WorkRadius = 250.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Machine", meta = (ClampMin = "0.5", Units = "s"))
+	float WorkInterval = 5.0f;
+
+private:
+	void Work();
+
+	FTimerHandle WorkTimerHandle;
+};

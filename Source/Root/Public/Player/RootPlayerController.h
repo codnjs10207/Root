@@ -6,7 +6,12 @@
 
 class UInputAction;
 class UInputMappingContext;
+class URootEndingWidget;
+class URootHudWidget;
+class URootInventoryWidget;
+class URootMenuWidget;
 class URootSleepComponent;
+class UUserWidget;
 
 UCLASS()
 class ROOT_API ARootPlayerController : public APlayerController
@@ -21,8 +26,30 @@ public:
 	UInputAction* GetMouseLookAction() const { return MouseLookAction; }
 	UInputAction* GetInteractAction() const { return InteractAction; }
 	UInputAction* GetQuickSwitchAction() const { return QuickSwitchAction; }
+	UInputAction* GetInventoryAction() const { return InventoryAction; }
+	UInputAction* GetAttackAction() const { return AttackAction; }
+	UInputAction* GetGuardAction() const { return GuardAction; }
+	UInputAction* GetDashAction() const { return DashAction; }
+	UInputAction* GetUseItemAction() const { return UseItemAction; }
+	UInputAction* GetCallPetAction() const { return CallPetAction; }
+	UInputAction* GetBuildAction() const { return BuildAction; }
+	UInputAction* GetSkillAction() const { return SkillAction; }
 
 	URootSleepComponent* GetSleepComponent() const { return SleepComponent; }
+
+	void ToggleInventory();
+
+	// 목록 창을 엶. BuildContent는 항목을 누를 때마다 다시 불림
+	void OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent);
+	void ShowEnding();
+
+	// 마우스로 조작하는 창. 하나만 열 수 있고, 열린 동안 캐릭터 조작을 멈춤
+	void OpenModal(UUserWidget* Widget);
+	void CloseModal();
+	bool IsModalOpen() const { return ModalWidget != nullptr; }
+
+	// TargetPawn을 조종하는 플레이어의 화면에 알림을 표시
+	static void ShowMessageTo(const APawn* TargetPawn, const FText& Message);
 
 	// 콘솔 명령. 연출 없이 하루를 넘기는 테스트용
 	UFUNCTION(Exec)
@@ -31,6 +58,10 @@ public:
 	// 콘솔 명령. 날짜는 그대로 두고 날씨만 바꾸는 테스트용
 	UFUNCTION(Exec)
 	void NextWeather();
+
+	// 콘솔 명령. 이 맵의 저장을 지우고 처음부터 다시 시작
+	UFUNCTION(Exec)
+	void ResetSave();
 
 protected:
 	virtual void BeginPlay() override;
@@ -58,4 +89,52 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> QuickSwitchAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> InventoryAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> AttackAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> GuardAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> DashAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> UseItemAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> CallPetAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> BuildAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> SkillAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<URootHudWidget> HudWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<URootInventoryWidget> InventoryWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<URootMenuWidget> MenuWidgetClass;
+
+	UPROPERTY(EditDefaultsOnly, Category = "UI")
+	TSubclassOf<URootEndingWidget> EndingWidgetClass;
+
+private:
+	void CreateWidgets();
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootHudWidget> HudWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootInventoryWidget> InventoryWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UUserWidget> ModalWidget;
 };

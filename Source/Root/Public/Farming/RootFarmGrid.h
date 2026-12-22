@@ -6,6 +6,7 @@
 
 class ARootFarmTile;
 class UInstancedStaticMeshComponent;
+struct FRootFarmGridSave;
 
 // 맵에 하나 놓으면 게임 시작 시 Columns x Rows 만큼 농사 타일을 생성
 UCLASS()
@@ -15,6 +16,9 @@ class ROOT_API ARootFarmGrid : public AActor
 
 public:
 	ARootFarmGrid();
+
+	FRootFarmGridSave GetState() const;
+	void RestoreState(const FRootFarmGridSave& State);
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -36,4 +40,8 @@ protected:
 private:
 	// 액터 위치를 농장 중앙으로 하는 타일의 상대 위치
 	FVector GetTileOffset(int32 Column, int32 Row) const;
+
+	// 행 우선 순서. Row * Columns + Column
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ARootFarmTile>> Tiles;
 };
