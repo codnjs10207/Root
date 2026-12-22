@@ -22,5 +22,5 @@ public:
 	virtual void Interact(APawn* Interactor) = 0;
 
 	// UI에 표시할 문구 (예: "태엽 뭉치 줍기")
-	virtual FText GetInteractionText() const = 0;
+	virtual FText GetInteractionText(const APawn* Interactor) const = 0;
 };

@@ -1,11 +1,15 @@
 #include "Player/RootCharacter.h"
 
 #include "Camera/CameraComponent.h"
+#include "Core/RootPlayerState.h"
 #include "EnhancedInputComponent.h"
+#include "Engine/Engine.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputActionValue.h"
 #include "Interaction/RootInteractionComponent.h"
+#include "Inventory/RootInventoryComponent.h"
+#include "Inventory/RootItemData.h"
 #include "Player/RootPlayerController.h"
 
 ARootCharacter::ARootCharacter()
@@ -61,6 +65,11 @@ void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	{
 		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &ARootCharacter::Interact);
 	}
+
+	if (UInputAction* QuickSwitchAction = PlayerController->GetQuickSwitchAction())
+	{
+		EnhancedInput->BindAction(QuickSwitchAction, ETriggerEvent::Started, this, &ARootCharacter::QuickSwitch);
+	}
 }
 
 void ARootCharacter::Move(const FInputActionValue& Value)
@@ -89,4 +98,23 @@ void ARootCharacter::Look(const FInputActionValue& Value)
 void ARootCharacter::Interact()
 {
 	Interaction->TryInteract();
+}
+
+void ARootCharacter::QuickSwitch()
+{
+	const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
+	if (!RootPlayerState)
+	{
+		return;
+	}
+
+	URootInventoryComponent* Inventory = RootPlayerState->GetInventory();
+	Inventory->SelectNextSeed();
+
+	// 인벤토리 UI를 만들기 전까지 쓰는 화면 표시
+	if (const URootItemData* Seed = Inventory->GetSelectedSeed(); Seed && GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 2.0f, FColor::White,
+			FString::Printf(TEXT("[R] %s x%d"), *Seed->DisplayName.ToString(), Inventory->GetItemCount(Seed)));
+	}
 }

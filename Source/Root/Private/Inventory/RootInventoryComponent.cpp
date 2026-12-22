@@ -109,3 +109,65 @@ int32 URootInventoryComponent::GetItemCount(const URootItemData* Item) const
 
 	return Total;
 }
+
+bool URootInventoryComponent::HasSpaceFor(const URootItemData* Item, int32 Count) const
+{
+	if (!Item)
+	{
+		return false;
+	}
+
+	const int32 MaxStack = FMath::Max(Item->MaxStack, 1);
+	int32 Space = 0;
+	for (const FRootItemStack& Slot : Slots)
+	{
+		if (Slot.IsEmpty())
+		{
+			Space += MaxStack;
+		}
+		else if (Slot.Item.Get() == Item)
+		{
+			Space += FMath::Max(MaxStack - Slot.Count, 0);
+		}
+	}
+
+	return Space >= Count;
+}
+
+URootItemData* URootInventoryComponent::GetSelectedSeed() const
+{
+	const TArray<URootItemData*> Seeds = GetPlantableSeeds();
+	if (Seeds.Contains(SelectedSeed.Get()))
+	{
+		return SelectedSeed;
+	}
+
+	return Seeds.IsEmpty() ? nullptr : Seeds[0];
+}
+
+void URootInventoryComponent::SelectNextSeed()
+{
+	const TArray<URootItemData*> Seeds = GetPlantableSeeds();
+	if (Seeds.IsEmpty())
+	{
+		return;
+	}
+
+	const int32 CurrentIndex = Seeds.IndexOfByKey(GetSelectedSeed());
+	SelectedSeed = Seeds[(CurrentIndex + 1) % Seeds.Num()];
+	OnInventoryChanged.Broadcast();
+}
+
+TArray<URootItemData*> URootInventoryComponent::GetPlantableSeeds() const
+{
+	TArray<URootItemData*> Seeds;
+	for (const FRootItemStack& Slot : Slots)
+	{
+		if (!Slot.IsEmpty() && Slot.Item->ItemType == ERootItemType::Seed && Slot.Item->CropToPlant)
+		{
+			Seeds.AddUnique(Slot.Item.Get());
+		}
+	}
+
+	return Seeds;
+}

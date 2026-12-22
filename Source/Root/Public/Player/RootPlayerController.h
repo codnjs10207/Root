@@ -17,6 +17,11 @@ public:
 	UInputAction* GetLookAction() const { return LookAction; }
 	UInputAction* GetMouseLookAction() const { return MouseLookAction; }
 	UInputAction* GetInteractAction() const { return InteractAction; }
+	UInputAction* GetQuickSwitchAction() const { return QuickSwitchAction; }
+
+	// 콘솔 명령. 침대를 만들기 전까지 하루를 넘기는 테스트용
+	UFUNCTION(Exec)
+	void NextDay();
 
 protected:
 	virtual void BeginPlay() override;
@@ -38,4 +43,7 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> InteractAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> QuickSwitchAction;
 };

@@ -80,7 +80,7 @@ void ARootItemPickup::Interact(APawn* Interactor)
 	}
 }
 
-FText ARootItemPickup::GetInteractionText() const
+FText ARootItemPickup::GetInteractionText(const APawn* Interactor) const
 {
 	return Item
 		? FText::Format(LOCTEXT("PickUp", "{0} 줍기"), Item->DisplayName)

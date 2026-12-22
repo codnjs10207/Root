@@ -2,6 +2,7 @@
 
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "DrawDebugHelpers.h"
 #include "Engine/Engine.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
@@ -61,10 +62,18 @@ void URootInteractionComponent::UpdateFocus()
 	AActor* NewFocus = FindBestTarget(Pawn);
 
 	// 상호작용 UI를 만들기 전까지 쓰는 화면 표시
-	if (NewFocus && GEngine)
+	if (const IRootInteractable* Interactable = Cast<IRootInteractable>(NewFocus))
 	{
-		GEngine->AddOnScreenDebugMessage(RootFocusDebugKey, FocusUpdateInterval * 2.0f, FColor::Cyan,
-			FString::Printf(TEXT("[E] %s"), *NewFocus->GetActorNameOrLabel()));
+		if (GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(RootFocusDebugKey, FocusUpdateInterval * 2.0f, FColor::Cyan,
+				FString::Printf(TEXT("[E] %s"), *Interactable->GetInteractionText(Pawn).ToString()));
+		}
+
+		FVector BoundsOrigin;
+		FVector BoundsExtent;
+		NewFocus->GetActorBounds(true, BoundsOrigin, BoundsExtent);
+		DrawDebugBox(GetWorld(), BoundsOrigin, BoundsExtent, FColor::Cyan, false, FocusUpdateInterval * 1.5f);
 	}
 
 	if (FocusedActor.Get() != NewFocus)

@@ -1,7 +1,10 @@
 #include "Player/RootPlayerController.h"
 
+#include "Core/RootGameState.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
 #include "InputMappingContext.h"
 
 void ARootPlayerController::BeginPlay()
@@ -22,4 +25,23 @@ void ARootPlayerController::BeginPlay()
 			Subsystem->AddMappingContext(MouseLookMappingContext, 0);
 		}
 	}
+}
+
+void ARootPlayerController::NextDay()
+{
+#if !UE_BUILD_SHIPPING
+	ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (!RootGameState)
+	{
+		return;
+	}
+
+	RootGameState->AdvanceDay();
+
+	if (GEngine)
+	{
+		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 3.0f, FColor::Yellow,
+			FString::Printf(TEXT("Day %d"), RootGameState->GetCurrentDay()));
+	}
+#endif
 }

@@ -41,6 +41,17 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	int32 GetItemCount(const URootItemData* Item) const;
 
+	// 요청한 개수가 전부 들어갈 수 있는지 확인
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool HasSpaceFor(const URootItemData* Item, int32 Count) const;
+
+	// 고른 씨앗. 고른 적이 없거나 다 썼으면 첫 번째 씨앗, 씨앗이 없으면 nullptr
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	URootItemData* GetSelectedSeed() const;
+
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void SelectNextSeed();
+
 	UFUNCTION(BlueprintPure, Category = "Inventory")
 	const TArray<FRootItemStack>& GetSlots() const { return Slots; }
 
@@ -54,7 +65,13 @@ protected:
 	int32 SlotCount = 20;
 
 private:
+	// 가방에 있는 심을 수 있는 씨앗을 종류별로 하나씩, 칸 순서대로 반환
+	TArray<URootItemData*> GetPlantableSeeds() const;
+
 	// 빈 칸도 포함하는 고정 길이 배열. 인덱스가 UI의 칸 번호
 	UPROPERTY(Transient)
 	TArray<FRootItemStack> Slots;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootItemData> SelectedSeed;
 };

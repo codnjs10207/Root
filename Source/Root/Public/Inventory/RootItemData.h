@@ -4,6 +4,7 @@
 #include "Engine/DataAsset.h"
 #include "RootItemData.generated.h"
 
+class URootCropData;
 class UStaticMesh;
 class UTexture2D;
 
@@ -31,6 +32,11 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
 	ERootItemType ItemType = ERootItemType::Material;
+
+	// 심으면 자라는 작물. 비어 있으면 심을 수 없음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Seed", EditConditionHides))
+	TObjectPtr<URootCropData> CropToPlant;
 
 	// 한 칸에 쌓을 수 있는 최대 개수
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item", meta = (ClampMin = "1"))

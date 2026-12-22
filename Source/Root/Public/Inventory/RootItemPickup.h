@@ -20,7 +20,7 @@ public:
 
 	virtual bool CanInteract(const APawn* Interactor) const override;
 	virtual void Interact(APawn* Interactor) override;
-	virtual FText GetInteractionText() const override;
+	virtual FText GetInteractionText(const APawn* Interactor) const override;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
