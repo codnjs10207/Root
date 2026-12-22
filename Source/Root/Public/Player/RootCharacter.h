@@ -5,6 +5,7 @@
 #include "RootCharacter.generated.h"
 
 class UCameraComponent;
+class URootInteractionComponent;
 class USpringArmComponent;
 struct FInputActionValue;
 
@@ -25,7 +26,11 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> Camera;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
+	TObjectPtr<URootInteractionComponent> Interaction;
+
 private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
+	void Interact();
 };

@@ -5,6 +5,7 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "InputActionValue.h"
+#include "Interaction/RootInteractionComponent.h"
 #include "Player/RootPlayerController.h"
 
 ARootCharacter::ARootCharacter()
@@ -19,6 +20,8 @@ ARootCharacter::ARootCharacter()
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
 	Camera->bUsePawnControlRotation = false;
+
+	Interaction = CreateDefaultSubobject<URootInteractionComponent>(TEXT("Interaction"));
 
 	// 카메라는 마우스를 따라가고, 캐릭터는 이동 방향을 바라봄
 	bUseControllerRotationPitch = false;
@@ -53,6 +56,11 @@ void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	{
 		EnhancedInput->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &ARootCharacter::Look);
 	}
+
+	if (UInputAction* InteractAction = PlayerController->GetInteractAction())
+	{
+		EnhancedInput->BindAction(InteractAction, ETriggerEvent::Started, this, &ARootCharacter::Interact);
+	}
 }
 
 void ARootCharacter::Move(const FInputActionValue& Value)
@@ -76,4 +84,9 @@ void ARootCharacter::Look(const FInputActionValue& Value)
 
 	AddControllerYawInput(Input.X);
 	AddControllerPitchInput(Input.Y);
+}
+
+void ARootCharacter::Interact()
+{
+	Interaction->TryInteract();
 }

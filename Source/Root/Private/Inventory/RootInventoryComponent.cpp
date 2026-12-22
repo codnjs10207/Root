@@ -1,0 +1,111 @@
+#include "Inventory/RootInventoryComponent.h"
+
+#include "Inventory/RootItemData.h"
+
+URootInventoryComponent::URootInventoryComponent()
+{
+	PrimaryComponentTick.bCanEverTick = false;
+}
+
+void URootInventoryComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	Slots.SetNum(SlotCount);
+}
+
+int32 URootInventoryComponent::AddItem(URootItemData* Item, int32 Count)
+{
+	if (!Item || Count <= 0)
+	{
+		return 0;
+	}
+
+	const int32 MaxStack = FMath::Max(Item->MaxStack, 1);
+	int32 Remaining = Count;
+
+	// 이미 있는 묶음부터 채움
+	for (FRootItemStack& Slot : Slots)
+	{
+		if (Remaining == 0)
+		{
+			break;
+		}
+
+		if (!Slot.IsEmpty() && Slot.Item.Get() == Item && Slot.Count < MaxStack)
+		{
+			const int32 Added = FMath::Min(Remaining, MaxStack - Slot.Count);
+			Slot.Count += Added;
+			Remaining -= Added;
+		}
+	}
+
+	for (FRootItemStack& Slot : Slots)
+	{
+		if (Remaining == 0)
+		{
+			break;
+		}
+
+		if (Slot.IsEmpty())
+		{
+			Slot.Item = Item;
+			Slot.Count = FMath::Min(Remaining, MaxStack);
+			Remaining -= Slot.Count;
+		}
+	}
+
+	const int32 TotalAdded = Count - Remaining;
+	if (TotalAdded > 0)
+	{
+		OnInventoryChanged.Broadcast();
+	}
+
+	return TotalAdded;
+}
+
+bool URootInventoryComponent::RemoveItem(const URootItemData* Item, int32 Count)
+{
+	if (!Item || Count <= 0 || GetItemCount(Item) < Count)
+	{
+		return false;
+	}
+
+	int32 Remaining = Count;
+
+	// 뒤쪽 칸부터 빼서 앞쪽 묶음을 유지
+	for (int32 Index = Slots.Num() - 1; Index >= 0 && Remaining > 0; --Index)
+	{
+		FRootItemStack& Slot = Slots[Index];
+		if (Slot.IsEmpty() || Slot.Item.Get() != Item)
+		{
+			continue;
+		}
+
+		const int32 Removed = FMath::Min(Remaining, Slot.Count);
+		Slot.Count -= Removed;
+		Remaining -= Removed;
+
+		if (Slot.Count == 0)
+		{
+			Slot.Item = nullptr;
+		}
+	}
+
+	OnInventoryChanged.Broadcast();
+	return true;
+}
+
+int32 URootInventoryComponent::GetItemCount(const URootItemData* Item) const
+{
+	int32 Total = 0;
+	for (const FRootItemStack& Slot : Slots)
+	{
+		if (!Slot.IsEmpty() && Slot.Item.Get() == Item)
+		{
+			Total += Slot.Count;
+		}
+	}
+
+	return Total;
+}

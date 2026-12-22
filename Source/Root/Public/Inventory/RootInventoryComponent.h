@@ -1,0 +1,60 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "RootInventoryComponent.generated.h"
+
+class URootItemData;
+
+USTRUCT(BlueprintType)
+struct FRootItemStack
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	TObjectPtr<URootItemData> Item;
+
+	UPROPERTY(BlueprintReadOnly, Category = "Inventory")
+	int32 Count = 0;
+
+	bool IsEmpty() const { return !Item || Count <= 0; }
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FRootInventoryChangedSignature);
+
+UCLASS(ClassGroup = (Root), meta = (BlueprintSpawnableComponent))
+class ROOT_API URootInventoryComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	URootInventoryComponent();
+
+	// 실제로 들어간 개수를 반환. 가방이 가득 차면 요청한 개수보다 적을 수 있음
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	int32 AddItem(URootItemData* Item, int32 Count);
+
+	// 개수가 모자라면 하나도 빼지 않고 false 반환
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool RemoveItem(const URootItemData* Item, int32 Count);
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetItemCount(const URootItemData* Item) const;
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	const TArray<FRootItemStack>& GetSlots() const { return Slots; }
+
+	UPROPERTY(BlueprintAssignable, Category = "Inventory")
+	FRootInventoryChangedSignature OnInventoryChanged;
+
+protected:
+	virtual void BeginPlay() override;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Inventory", meta = (ClampMin = "1"))
+	int32 SlotCount = 20;
+
+private:
+	// 빈 칸도 포함하는 고정 길이 배열. 인덱스가 UI의 칸 번호
+	UPROPERTY(Transient)
+	TArray<FRootItemStack> Slots;
+};
