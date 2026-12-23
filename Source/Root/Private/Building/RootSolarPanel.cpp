@@ -2,14 +2,17 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
 
 ARootSolarPanel::ARootSolarPanel()
 {
-	// 태양을 향해 기울인 얇은 판
-	Mesh->SetRelativeScale3D(FVector(0.95f, 0.95f, 0.08f));
-	Mesh->SetRelativeLocationAndRotation(FVector(0.0f, 0.0f, 40.0f), FRotator(25.0f, 0.0f, 0.0f));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PanelMesh(TEXT("/Game/Root/Art/Props/SM_SolarPanel.SM_SolarPanel"));
+	Mesh->SetStaticMesh(PanelMesh.Object);
+	Mesh->SetRelativeScale3D(FVector::OneVector);
+	Mesh->SetRelativeLocation(FVector::ZeroVector);
 }
 
 float ARootSolarPanel::GetPowerSupply() const

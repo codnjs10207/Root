@@ -1,12 +1,16 @@
 #include "Building/RootSprinkler.h"
 
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Farming/RootFarmTile.h"
+#include "UObject/ConstructorHelpers.h"
 
 ARootSprinkler::ARootSprinkler()
 {
-	Mesh->SetRelativeScale3D(FVector(0.3f, 0.3f, 0.8f));
-	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 40.0f));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> SprinklerMesh(TEXT("/Game/Root/Art/Props/SM_Sprinkler.SM_Sprinkler"));
+	Mesh->SetStaticMesh(SprinklerMesh.Object);
+	Mesh->SetRelativeScale3D(FVector::OneVector);
+	Mesh->SetRelativeLocation(FVector::ZeroVector);
 }
 
 void ARootSprinkler::WorkOnTile(ARootFarmTile& Tile)
