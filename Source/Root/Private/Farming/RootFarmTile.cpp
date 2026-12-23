@@ -27,6 +27,9 @@ namespace
 {
 	const FName RootTileColorParameter(TEXT("Color"));
 
+	// 윤활유를 준 타일은 1, 아니면 0. 타일 머티리얼이 회로에 불을 켜는 데 사용
+	const FName RootTileWateredParameter(TEXT("Watered"));
+
 	URootInventoryComponent* GetInteractorInventory(const APawn* Interactor)
 	{
 		const ARootPlayerState* RootPlayerState = Interactor ? Interactor->GetPlayerState<ARootPlayerState>() : nullptr;
@@ -65,6 +68,9 @@ ARootFarmTile::ARootFarmTile()
 void ARootFarmTile::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 같은 무늬가 반복되어 보이지 않도록 바닥만 90도 단위로 돌림
+	Ground->SetRelativeRotation(FRotator(0.0f, 90.0f * FMath::RandRange(0, 3), 0.0f));
 
 	GroundMaterial = Ground->CreateDynamicMaterialInstance(0);
 	SetWatered(false);
@@ -357,6 +363,7 @@ void ARootFarmTile::SetWatered(bool bNewWatered)
 	if (GroundMaterial)
 	{
 		GroundMaterial->SetVectorParameterValue(RootTileColorParameter, bWatered ? WateredColor : DryColor);
+		GroundMaterial->SetScalarParameterValue(RootTileWateredParameter, bWatered ? 1.0f : 0.0f);
 	}
 }
 
