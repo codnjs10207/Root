@@ -19,13 +19,10 @@ ARootPortal::ARootPortal()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
-	// 해치 메시를 정하기 전까지 지름 150cm의 납작한 원기둥으로 표시
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PortalMesh(TEXT("/Game/Root/Art/Props/SM_Portal.SM_Portal"));
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(SceneRoot);
-	Mesh->SetStaticMesh(CylinderMesh.Object);
-	Mesh->SetRelativeScale3D(FVector(1.5f, 1.5f, 0.1f));
-	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
+	Mesh->SetStaticMesh(PortalMesh.Object);
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 
 	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
