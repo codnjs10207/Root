@@ -6,10 +6,12 @@
 #include "RootMerchant.generated.h"
 
 class ARootPlayerState;
+class UAnimSequenceBase;
 class URootItemData;
 class URootMapMarkerComponent;
 class URootMenuWidget;
 class URootWeatherData;
+class USkeletalMeshComponent;
 class UStaticMeshComponent;
 
 // 정해진 날마다 찾아오는 떠돌이 비행선 상인
@@ -33,6 +35,17 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	// 눈에 보이는 상인. 메시를 지정하면 Mesh는 숨고 충돌만 맡음
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
+	TObjectPtr<USkeletalMeshComponent> Body;
+
+	UPROPERTY(EditAnywhere, Category = "Shop|Animation")
+	TObjectPtr<UAnimSequenceBase> IdleAnimation;
+
+	// 말을 걸었을 때 한 번 재생
+	UPROPERTY(EditAnywhere, Category = "Shop|Animation")
+	TObjectPtr<UAnimSequenceBase> GreetAnimation;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
 	TObjectPtr<URootMapMarkerComponent> MapMarker;
@@ -58,9 +71,12 @@ private:
 
 	bool IsVisitDay(int32 Day) const;
 	void UpdatePresence();
+	void PlayIdle();
+	void PlayGreeting();
 
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
+	FTimerHandle GreetTimerHandle;
 	bool bPresent = false;
 };

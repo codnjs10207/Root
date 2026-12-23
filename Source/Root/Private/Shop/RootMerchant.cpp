@@ -1,6 +1,8 @@
 #include "Shop/RootMerchant.h"
 
+#include "Animation/AnimSequenceBase.h"
 #include "Components/SceneComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
@@ -12,6 +14,7 @@
 #include "Map/RootMapMarkerComponent.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
+#include "TimerManager.h"
 #include "UI/RootMenuWidget.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -30,9 +33,13 @@ ARootMerchant::ARootMerchant()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(SceneRoot);
 	Mesh->SetStaticMesh(CylinderMesh.Object);
-	Mesh->SetRelativeScale3D(FVector(0.6f, 0.6f, 1.8f));
+	Mesh->SetRelativeScale3D(FVector(0.9f, 0.9f, 1.8f));
 	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 90.0f));
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	Body = CreateDefaultSubobject<USkeletalMeshComponent>(TEXT("Body"));
+	Body->SetupAttachment(SceneRoot);
+	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
 	MapMarker->SetMarker(LOCTEXT("MapLabel", "상인"), FLinearColor(1.0f, 0.8f, 0.2f));
@@ -41,6 +48,9 @@ ARootMerchant::ARootMerchant()
 void ARootMerchant::BeginPlay()
 {
 	Super::BeginPlay();
+
+	Mesh->SetVisibility(Body->GetSkeletalMeshAsset() == nullptr);
+	PlayIdle();
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
@@ -68,6 +78,25 @@ void ARootMerchant::HandleWeatherChanged(URootWeatherData* NewWeather)
 	UpdatePresence();
 }
 
+void ARootMerchant::PlayIdle()
+{
+	if (IdleAnimation)
+	{
+		Body->PlayAnimation(IdleAnimation, true);
+	}
+}
+
+void ARootMerchant::PlayGreeting()
+{
+	if (!GreetAnimation)
+	{
+		return;
+	}
+
+	Body->PlayAnimation(GreetAnimation, false);
+	GetWorldTimerManager().SetTimer(GreetTimerHandle, this, &ARootMerchant::PlayIdle, GreetAnimation->GetPlayLength(), false);
+}
+
 bool ARootMerchant::CanInteract(const APawn* Interactor) const
 {
 	return bPresent;
@@ -83,6 +112,7 @@ void ARootMerchant::Interact(APawn* Interactor)
 		return;
 	}
 
+	PlayGreeting();
 	PlayerController->OpenMenu(LOCTEXT("ShopTitle", "떠돌이 비행선 상점"),
 		[WeakThis = TWeakObjectPtr<ARootMerchant>(this), WeakCustomer = TWeakObjectPtr<ARootPlayerState>(Customer)](URootMenuWidget& Menu)
 		{
