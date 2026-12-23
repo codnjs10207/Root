@@ -406,6 +406,14 @@ void ARootFarmTile::UpdateCropVisual()
 		CropMesh->SetStaticMesh(Crop->StageMeshes[StageIndex]);
 		CropMesh->SetRelativeScale3D(FVector::OneVector);
 		CropMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
+
+		if (bRusted)
+		{
+			if (UMaterialInstanceDynamic* CropMaterial = CropMesh->CreateDynamicMaterialInstance(0))
+			{
+				CropMaterial->SetVectorParameterValue(RootTileColorParameter, RustTint);
+			}
+		}
 		return;
 	}
 

@@ -85,6 +85,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Farming")
 	FLinearColor RustColor = FLinearColor(0.35f, 0.1f, 0.02f);
 
+	// 녹슨 작물 메시의 텍스처에 곱하는 색. 머티리얼에 Color 파라미터가 있어야 보임
+	UPROPERTY(EditDefaultsOnly, Category = "Farming")
+	FLinearColor RustTint = FLinearColor(0.8f, 0.3f, 0.12f);
+
 private:
 	enum class ETileAction : uint8
 	{
