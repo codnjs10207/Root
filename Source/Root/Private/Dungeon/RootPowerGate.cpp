@@ -16,12 +16,11 @@ ARootPowerGate::ARootPowerGate()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
-	// 문 메시를 정하기 전까지 폭 300cm, 높이 300cm 판으로 표시
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	// 원점이 문 한가운데인 폭 300cm, 높이 300cm 메시
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DoorMesh(TEXT("/Game/Root/Art/Dungeon/SM_Dungeon_Door.SM_Dungeon_Door"));
 	Door = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Door"));
 	Door->SetupAttachment(SceneRoot);
-	Door->SetStaticMesh(CubeMesh.Object);
-	Door->SetRelativeScale3D(FVector(0.3f, 3.0f, 3.0f));
+	Door->SetStaticMesh(DoorMesh.Object);
 	Door->SetRelativeLocation(FVector(0.0f, 0.0f, 150.0f));
 	Door->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 }
