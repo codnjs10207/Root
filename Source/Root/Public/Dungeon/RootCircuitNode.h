@@ -30,12 +30,17 @@ public:
 	FRootCircuitNodeRotated OnRotated;
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Circuit")
 	TObjectPtr<USceneComponent> SceneRoot;
 
-	// 전선이 이어지는 방향을 보여 주는 막대
+	// 움직이지 않는 받침대. 정답 방향에 빛나는 화살표가 있음
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Circuit")
+	TObjectPtr<UStaticMeshComponent> Base;
+
+	// 전선이 이어지는 방향을 화살표로 보여 주는 회전판
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Circuit")
 	TObjectPtr<UStaticMeshComponent> Wire;
 
@@ -45,6 +50,12 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Circuit", meta = (ClampMin = "0", ClampMax = "3"))
 	int32 CorrectStep = 0;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Circuit")
+	FLinearColor DisconnectedColor = FLinearColor(1.0f, 0.3f, 0.03f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Circuit")
+	FLinearColor ConnectedColor = FLinearColor(0.0f, 0.8f, 1.0f);
 
 private:
 	void SetStep(int32 NewStep);

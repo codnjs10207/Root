@@ -6,6 +6,7 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "RootPowerLine.generated.h"
 
+class UPointLightComponent;
 class URootMapMarkerComponent;
 class UStaticMeshComponent;
 
@@ -18,6 +19,7 @@ class ROOT_API ARootPowerLine : public AActor, public IRootInteractable
 public:
 	ARootPowerLine();
 
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual bool CanInteract(const APawn* Interactor) const override;
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
@@ -34,6 +36,17 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Power")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
+	// 복구하기 전에만 보이는 끊어진 전선
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Power")
+	TObjectPtr<UStaticMeshComponent> BrokenCable;
+
+	// 복구한 뒤에만 보이는 이어진 전선
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Power")
+	TObjectPtr<UStaticMeshComponent> RestoredCable;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Power")
+	TObjectPtr<UPointLightComponent> StatusLight;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
 	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
@@ -44,13 +57,14 @@ protected:
 	TArray<FRootItemStack> RepairCost;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Power")
-	FLinearColor BrokenColor = FLinearColor(0.08f, 0.08f, 0.08f);
+	FLinearColor BrokenColor = FLinearColor(0.6f, 0.03f, 0.01f);
 
 	UPROPERTY(EditDefaultsOnly, Category = "Power")
 	FLinearColor RestoredColor = FLinearColor(0.0f, 0.8f, 1.0f);
 
 private:
 	bool IsRestored() const;
+	void ShowState(bool bRestored);
 	void UpdateVisual();
 
 	UFUNCTION()
