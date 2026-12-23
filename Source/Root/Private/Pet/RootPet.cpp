@@ -65,6 +65,9 @@ ARootPet::ARootPet()
 	Body->SetRelativeScale3D(FVector(0.55f, 0.45f, 0.5f));
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	// 충돌은 캡슐이 맡음
+	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	LaserBeam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LaserBeam"));
 	LaserBeam->SetupAttachment(RootComponent);
 	LaserBeam->SetStaticMesh(CubeMesh.Object);
@@ -286,9 +289,19 @@ void ARootPet::Feed(URootItemData* Food, const APawn* Feeder)
 void ARootPet::ApplyElement()
 {
 	const FLinearColor ElementColor = Element ? Element->BodyColor : NeutralColor;
+	const FLinearColor VisibleColor = bDyed ? DyeColor : ElementColor;
 	if (UMaterialInstanceDynamic* Material = Body->CreateDynamicMaterialInstance(0))
 	{
-		Material->SetVectorParameterValue(TEXT("Color"), bDyed ? DyeColor : ElementColor);
+		Material->SetVectorParameterValue(TEXT("Color"), VisibleColor);
+	}
+
+	// 움직이는 메시를 지정한 펫은 그 메시에도 같은 색을 입힘
+	if (GetMesh()->GetSkeletalMeshAsset())
+	{
+		if (UMaterialInstanceDynamic* Material = GetMesh()->CreateDynamicMaterialInstance(0))
+		{
+			Material->SetVectorParameterValue(TEXT("Color"), VisibleColor);
+		}
 	}
 
 	if (UMaterialInstanceDynamic* Material = LaserBeam->CreateDynamicMaterialInstance(0))
