@@ -78,7 +78,11 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
 	TObjectPtr<UTexture2D> Icon;
 
-	// 바닥에 떨어져 있을 때의 모습. 비어 있으면 임시 큐브로 표시
+	// 바닥에 떨어져 있을 때의 모습. 비어 있으면 부품 상자로 표시
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
 	TObjectPtr<UStaticMesh> WorldMesh;
+
+	// 이 아이템을 떨어뜨리는 광석의 모습. 원점이 바닥에서 50cm 위인 메시를 사용
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	TObjectPtr<UStaticMesh> MineralMesh;
 };

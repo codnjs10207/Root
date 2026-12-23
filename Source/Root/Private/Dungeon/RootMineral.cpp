@@ -25,15 +25,27 @@ ARootMineral::ARootMineral()
 {
 	PrimaryActorTick.bCanEverTick = false;
 
-	// 광석 메시를 정하기 전까지 원뿔로 표시. 공격 판정에 잡히도록 WorldDynamic 사용
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> ConeMesh(TEXT("/Engine/BasicShapes/Cone.Cone"));
+	// 공격 판정에 잡히도록 WorldDynamic 사용
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CrystalMesh(TEXT("/Game/Root/Art/Props/SM_Mineral_Quartz.SM_Mineral_Quartz"));
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	SetRootComponent(Mesh);
-	Mesh->SetStaticMesh(ConeMesh.Object);
+	Mesh->SetStaticMesh(CrystalMesh.Object);
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 
 	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
 	Health->SetMaxHealth(60.0f);
+}
+
+void ARootMineral::OnConstruction(const FTransform& Transform)
+{
+	Super::OnConstruction(Transform);
+
+	// 떨어뜨리는 첫 번째 아이템에 맞는 모습으로 표시
+	const URootItemData* MainDrop = Drops.IsEmpty() ? nullptr : Drops[0].Item.Get();
+	if (MainDrop && MainDrop->MineralMesh)
+	{
+		Mesh->SetStaticMesh(MainDrop->MineralMesh);
+	}
 }
 
 void ARootMineral::BeginPlay()

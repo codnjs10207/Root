@@ -23,6 +23,7 @@ public:
 	bool IsMined() const { return bMined; }
 
 protected:
+	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mineral")
