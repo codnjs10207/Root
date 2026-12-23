@@ -2,10 +2,13 @@
 
 #include "Core/RootGameMode.h"
 #include "DayCycle/RootSleepComponent.h"
+#include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
+#include "InputAction.h"
+#include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Save/RootSaveSubsystem.h"
@@ -24,6 +27,11 @@ namespace
 	constexpr int32 RootHudZOrder = 0;
 	constexpr int32 RootInventoryZOrder = 10;
 	constexpr int32 RootModalZOrder = 20;
+
+	bool IsRootWindowOpen(const UUserWidget* Window)
+	{
+		return Window && Window->GetVisibility() != ESlateVisibility::Collapsed;
+	}
 }
 
 ARootPlayerController::ARootPlayerController()
@@ -53,6 +61,72 @@ void ARootPlayerController::BeginPlay()
 	if (IsLocalController())
 	{
 		CreateWidgets();
+	}
+}
+
+void ARootPlayerController::SetupInputComponent()
+{
+	Super::SetupInputComponent();
+
+	if (UEnhancedInputComponent* EnhancedInput = Cast<UEnhancedInputComponent>(InputComponent))
+	{
+		const UInputAction* ToggleActions[] =
+		{
+			InteractAction, InventoryAction, BuildAction, SkillAction, JournalAction, MapAction, SystemAction
+		};
+		for (const UInputAction* ToggleAction : ToggleActions)
+		{
+			if (ToggleAction)
+			{
+				EnhancedInput->BindAction(ToggleAction, ETriggerEvent::Started, this, &ARootPlayerController::HandleToggleAction);
+			}
+		}
+	}
+
+	// 닫기는 다른 키로 바꿀 일이 없으므로 Input Action 에셋 없이 바로 연결
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleCloseKey);
+}
+
+void ARootPlayerController::HandleToggleAction(const FInputActionInstance& Instance)
+{
+	// 창이 없을 때 여는 것은 캐릭터가 처리
+	if (!IsModalOpen() || ModalOpenedFrame == GFrameCounter)
+	{
+		return;
+	}
+
+	const UInputAction* PressedAction = Instance.GetSourceAction();
+	if (PressedAction == ModalToggleAction)
+	{
+		CloseModal();
+	}
+	else if (PressedAction == InventoryAction && IsRootWindowOpen(InventoryWidget))
+	{
+		ToggleInventory();
+	}
+	else if (PressedAction == MapAction && IsRootWindowOpen(MapWidget))
+	{
+		ToggleMap();
+	}
+}
+
+void ARootPlayerController::HandleCloseKey()
+{
+	// 한 번에 맨 위의 창 하나만 닫음
+	if (IsModalOpen())
+	{
+		if (ModalToggleAction)
+		{
+			CloseModal();
+		}
+	}
+	else if (IsRootWindowOpen(MapWidget))
+	{
+		ToggleMap();
+	}
+	else if (IsRootWindowOpen(InventoryWidget))
+	{
+		ToggleInventory();
 	}
 }
 
@@ -103,13 +177,14 @@ void ARootPlayerController::ToggleMap()
 	}
 }
 
-void ARootPlayerController::OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent)
+void ARootPlayerController::OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent,
+	const UInputAction* ToggleAction)
 {
 	if (MenuWidgetClass && !IsModalOpen())
 	{
 		URootMenuWidget* MenuWidget = CreateWidget<URootMenuWidget>(this, MenuWidgetClass);
 		MenuWidget->SetContent(Title, MoveTemp(BuildContent));
-		OpenModal(MenuWidget);
+		OpenModal(MenuWidget, ToggleAction ? ToggleAction : InteractAction.Get());
 	}
 }
 
@@ -123,7 +198,8 @@ void ARootPlayerController::OpenSystemMenu()
 				"WASD 이동, 마우스 시점\n"
 				"E 상호작용, R 씨앗 바꾸기\n"
 				"왼쪽 클릭 공격, 오른쪽 클릭 방패, 왼쪽 Shift 대시, Q 소모품\n"
-				"I 가방, K 스킬, B 건축, P 펫 부르기, J 일지, M 지도"));
+				"I 가방, K 스킬, B 건축, P 펫 부르기, J 일지, M 지도\n"
+				"창은 ESC나 창을 연 키를 다시 누르면 닫힘"));
 
 			Menu.AddHeader(LOCTEXT("GameHeader", "게임"));
 			Menu.AddEntry(LOCTEXT("Quit", "게임 종료"), LOCTEXT("QuitDetail", "마지막으로 잔 뒤의 진행은 저장되지 않음"), true,
@@ -131,7 +207,8 @@ void ARootPlayerController::OpenSystemMenu()
 				{
 					UKismetSystemLibrary::QuitGame(WeakThis.Get(), WeakThis.Get(), EQuitPreference::Quit, false);
 				});
-		});
+		},
+		SystemAction);
 }
 
 void ARootPlayerController::ShowPrologue()
@@ -151,7 +228,7 @@ void ARootPlayerController::ShowEnding()
 	}
 }
 
-void ARootPlayerController::OpenModal(UUserWidget* Widget)
+void ARootPlayerController::OpenModal(UUserWidget* Widget, const UInputAction* ToggleAction)
 {
 	if (!Widget || IsModalOpen())
 	{
@@ -159,6 +236,8 @@ void ARootPlayerController::OpenModal(UUserWidget* Widget)
 	}
 
 	ModalWidget = Widget;
+	ModalToggleAction = ToggleAction;
+	ModalOpenedFrame = GFrameCounter;
 	ModalWidget->AddToViewport(RootModalZOrder);
 
 	SetShowMouseCursor(true);
@@ -178,6 +257,7 @@ void ARootPlayerController::CloseModal()
 
 	ModalWidget->RemoveFromParent();
 	ModalWidget = nullptr;
+	ModalToggleAction = nullptr;
 
 	SetShowMouseCursor(false);
 	SetInputMode(FInputModeGameOnly());

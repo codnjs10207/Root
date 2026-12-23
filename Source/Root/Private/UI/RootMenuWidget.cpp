@@ -59,7 +59,8 @@ void URootMenuWidget::AddText(const FText& Text)
 	EntryList->AddChild(TextBlock);
 }
 
-void URootMenuWidget::AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked)
+void URootMenuWidget::AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked,
+	const FText& Description)
 {
 	if (!EntryWidgetClass)
 	{
@@ -68,7 +69,7 @@ void URootMenuWidget::AddEntry(const FText& Name, const FText& Detail, bool bAva
 	}
 
 	URootMenuEntryWidget* Entry = CreateWidget<URootMenuEntryWidget>(this, EntryWidgetClass);
-	Entry->SetEntry(Name, Detail, bAvailable, [this, Action = MoveTemp(OnClicked)]()
+	Entry->SetEntry(Name, Detail, Description, bAvailable, [this, Action = MoveTemp(OnClicked)]()
 	{
 		Action();
 

@@ -73,7 +73,8 @@ void URootBuildComponent::OpenMenu()
 				{
 					WeakThis->BuildMenu(Menu);
 				}
-			});
+			},
+			PlayerController->GetBuildAction());
 	}
 }
 

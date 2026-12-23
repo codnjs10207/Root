@@ -24,7 +24,8 @@ public:
 	// NewBuildContent 안에서만 호출
 	void AddHeader(const FText& Text);
 	void AddText(const FText& Text);
-	void AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked);
+	void AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked,
+		const FText& Description = FText::GetEmpty());
 
 protected:
 	virtual void NativeOnInitialized() override;

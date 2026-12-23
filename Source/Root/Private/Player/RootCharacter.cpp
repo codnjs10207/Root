@@ -395,7 +395,8 @@ void ARootCharacter::OpenSkillMenu()
 			{
 				WeakSkills->BuildMenu(Menu);
 			}
-		});
+		},
+		PlayerController->GetSkillAction());
 }
 
 void ARootCharacter::OpenJournal()
@@ -414,7 +415,8 @@ void ARootCharacter::OpenJournal()
 			{
 				WeakQuests->BuildMenu(Menu);
 			}
-		});
+		},
+		PlayerController->GetJournalAction());
 }
 
 void ARootCharacter::ToggleMap()

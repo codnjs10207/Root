@@ -14,6 +14,7 @@ class URootMenuWidget;
 class URootPrologueWidget;
 class URootSleepComponent;
 class UUserWidget;
+struct FInputActionInstance;
 
 UCLASS()
 class ROOT_API ARootPlayerController : public APlayerController
@@ -46,13 +47,15 @@ public:
 	void ToggleMap();
 
 	// 목록 창을 엶. BuildContent는 항목을 누를 때마다 다시 불림
-	void OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent);
+	// ToggleAction은 다시 누르면 창을 닫는 키. 비워 두면 상호작용(E) 키
+	void OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent, const UInputAction* ToggleAction = nullptr);
 	void OpenSystemMenu();
 	void ShowPrologue();
 	void ShowEnding();
 
 	// 마우스로 조작하는 창. 하나만 열 수 있고, 열린 동안 캐릭터 조작을 멈춤
-	void OpenModal(UUserWidget* Widget);
+	// ToggleAction이 없는 창(프롤로그, 엔딩)은 키로 닫히지 않고 창 안의 버튼으로만 닫힘
+	void OpenModal(UUserWidget* Widget, const UInputAction* ToggleAction = nullptr);
 	void CloseModal();
 	bool IsModalOpen() const { return ModalWidget != nullptr; }
 
@@ -73,6 +76,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void SetupInputComponent() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Sleep")
 	TObjectPtr<URootSleepComponent> SleepComponent;
@@ -152,6 +156,10 @@ protected:
 private:
 	void CreateWidgets();
 
+	// 창이 열린 동안에는 캐릭터의 입력이 꺼지므로 닫는 키는 컨트롤러가 받음
+	void HandleToggleAction(const FInputActionInstance& Instance);
+	void HandleCloseKey();
+
 	UPROPERTY(Transient)
 	TObjectPtr<URootHudWidget> HudWidget;
 
@@ -163,4 +171,11 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ModalWidget;
+
+	// 다시 누르면 ModalWidget을 닫는 키
+	UPROPERTY(Transient)
+	TObjectPtr<const UInputAction> ModalToggleAction;
+
+	// 창을 연 바로 그 입력이 창을 다시 닫지 않도록 기억
+	uint64 ModalOpenedFrame = 0;
 };
