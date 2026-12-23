@@ -35,8 +35,9 @@ ARootItemPickup::ARootItemPickup()
 	Mesh->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
 	Mesh->SetGenerateOverlapEvents(true);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	PlaceholderMesh = CubeMesh.Object;
+	// WorldMesh가 없는 아이템은 부품 상자로 표시
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> BoxMesh(TEXT("/Game/Root/Art/Props/SM_ItemPickup.SM_ItemPickup"));
+	PlaceholderMesh = BoxMesh.Object;
 	Mesh->SetStaticMesh(PlaceholderMesh);
 }
 
@@ -44,19 +45,11 @@ void ARootItemPickup::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
-	if (Item && Item->WorldMesh)
-	{
-		Mesh->SetStaticMesh(Item->WorldMesh);
-		Mesh->SetRelativeScale3D(FVector::OneVector);
-		Mesh->SetRelativeLocation(FVector::ZeroVector);
-	}
-	else
-	{
-		// 100cm 큐브를 30cm로 줄이고 바닥 위로 올림
-		Mesh->SetStaticMesh(PlaceholderMesh);
-		Mesh->SetRelativeScale3D(FVector(0.3f));
-		Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 15.0f));
-	}
+	Mesh->SetStaticMesh(Item && Item->WorldMesh ? Item->WorldMesh : PlaceholderMesh);
+
+	// 맵에 저장된 예전 큐브의 크기와 높이가 남지 않도록 매번 되돌림
+	Mesh->SetRelativeScale3D(FVector::OneVector);
+	Mesh->SetRelativeLocation(FVector::ZeroVector);
 }
 
 bool ARootItemPickup::CanInteract(const APawn* Interactor) const

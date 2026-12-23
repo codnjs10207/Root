@@ -1,8 +1,10 @@
 #include "Crafting/RootWorkbench.h"
 
 #include "Combat/RootCombatComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/RootPlayerState.h"
 #include "Crafting/RootRecipeData.h"
+#include "Engine/StaticMesh.h"
 #include "Farming/RootFarmToolComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Map/RootMapMarkerComponent.h"
@@ -10,11 +12,17 @@
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
 #include "UI/RootMenuWidget.h"
+#include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootWorkbench"
 
 ARootWorkbench::ARootWorkbench()
 {
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> WorkbenchMesh(TEXT("/Game/Root/Art/Props/SM_Workbench.SM_Workbench"));
+	Mesh->SetStaticMesh(WorkbenchMesh.Object);
+	Mesh->SetRelativeScale3D(FVector::OneVector);
+	Mesh->SetRelativeLocation(FVector::ZeroVector);
+
 	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
 	MapMarker->SetMarker(LOCTEXT("MapLabel", "작업대"), FLinearColor(0.9f, 0.9f, 0.5f));
 }

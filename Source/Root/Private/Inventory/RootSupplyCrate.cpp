@@ -22,13 +22,10 @@ ARootSupplyCrate::ARootSupplyCrate()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
-	// 상자 메시를 정하기 전까지 80cm 큐브로 표시
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CrateMesh(TEXT("/Game/Root/Art/Props/SM_SupplyCrate.SM_SupplyCrate"));
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(SceneRoot);
-	Mesh->SetStaticMesh(CubeMesh.Object);
-	Mesh->SetRelativeScale3D(FVector(0.8f));
-	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 40.0f));
+	Mesh->SetStaticMesh(CrateMesh.Object);
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 
 	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
