@@ -1,5 +1,6 @@
 #include "Weather/RootWeatherSky.h"
 
+#include "Components/DirectionalLightComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
 #include "Components/LightComponent.h"
 #include "Components/PostProcessComponent.h"
@@ -41,6 +42,9 @@ void ARootWeatherSky::FindSkyActors()
 		Sun = *SunIterator;
 		ClearSunIntensity = Sun->GetLightComponent()->Intensity;
 		ClearSunColor = Sun->GetLightComponent()->GetLightColor();
+
+		// 뇌우의 번개 조명과 겹쳐도 반투명과 안개는 항상 태양을 기준으로 그림
+		CastChecked<UDirectionalLightComponent>(Sun->GetLightComponent())->SetForwardShadingPriority(1);
 	}
 	else
 	{

@@ -6,10 +6,14 @@
 #include "RootWeatherHazard.generated.h"
 
 class UBoxComponent;
+class UMaterialInterface;
+class UPointLightComponent;
+class URootWeatherParticleComponent;
 class URootWeatherData;
 class UStaticMeshComponent;
+class UTexture;
 
-// 바깥 날씨에 따라 차오르는 던전의 위험 구역 (예: 태양풍의 열기, 뇌우의 고인 물)
+// 바깥 날씨가 태양풍인 날 던전 바닥이 달궈지는 위험 구역
 UCLASS()
 class ROOT_API ARootWeatherHazard : public AActor
 {
@@ -17,6 +21,8 @@ class ROOT_API ARootWeatherHazard : public AActor
 
 public:
 	ARootWeatherHazard();
+
+	virtual void Tick(float DeltaTime) override;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -28,9 +34,16 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hazard")
 	TObjectPtr<UBoxComponent> DamageArea;
 
-	// 위험 구역의 윗면을 보여 주는 판
+	// 붉게 갈라진 바닥
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hazard")
 	TObjectPtr<UStaticMeshComponent> Surface;
+
+	// 바닥에서 피어오르는 불티
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hazard")
+	TObjectPtr<URootWeatherParticleComponent> Embers;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Hazard")
+	TObjectPtr<UPointLightComponent> HeatLight;
 
 	// 이 날씨인 날에만 나타남
 	UPROPERTY(EditAnywhere, Category = "Hazard")
@@ -48,6 +61,12 @@ private:
 
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> SurfaceMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UTexture> HeatTexture;
 
 	FTimerHandle DamageTimerHandle;
 };

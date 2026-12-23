@@ -5,11 +5,19 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture.h"
 #include "Engine/World.h"
-#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Player/RootCharacter.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
+#include "Weather/RootWeatherSurface.h"
+
+namespace
+{
+	// 웅덩이 메시의 반지름
+	constexpr float RootPuddleMeshRadius = 45.0f;
+}
 
 ARootPuddle::ARootPuddle()
 {
@@ -22,10 +30,15 @@ ARootPuddle::ARootPuddle()
 	SlowArea->SetupAttachment(SceneRoot);
 	SlowArea->SetCollisionProfileName(TEXT("OverlapAllDynamic"));
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PuddleMesh(TEXT("/Game/Root/Art/Weather/SM_Weather_Puddle.SM_Weather_Puddle"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> SurfaceFinder(TEXT("/Game/Root/Art/Weather/M_WeatherSurface.M_WeatherSurface"));
+	static ConstructorHelpers::FObjectFinder<UTexture> TextureFinder(TEXT("/Game/Root/Art/Weather/T_Weather_Water.T_Weather_Water"));
+	SurfaceMaterial = SurfaceFinder.Object;
+	WaterTexture = TextureFinder.Object;
+
 	Surface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Surface"));
 	Surface->SetupAttachment(SceneRoot);
-	Surface->SetStaticMesh(CylinderMesh.Object);
+	Surface->SetStaticMesh(PuddleMesh.Object);
 	Surface->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	Surface->SetCastShadow(false);
 }
@@ -34,20 +47,20 @@ void ARootPuddle::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
-	// 지름 100cm 원기둥을 두께 2cm의 원판으로 사용
 	SlowArea->SetSphereRadius(Radius);
-	Surface->SetRelativeScale3D(FVector(Radius / 50.0f, Radius / 50.0f, 0.02f));
-	Surface->SetRelativeLocation(FVector(0.0f, 0.0f, 1.0f));
+	Surface->SetRelativeScale3D(FVector(Radius / RootPuddleMeshRadius, Radius / RootPuddleMeshRadius, 1.0f));
+	Surface->SetRelativeLocation(FVector::ZeroVector);
 }
 
 void ARootPuddle::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInstanceDynamic* Material = Surface->CreateDynamicMaterialInstance(0))
-	{
-		Material->SetVectorParameterValue(TEXT("Color"), SurfaceColor);
-	}
+	FRootWeatherSurfaceSettings WaterSettings;
+	WaterSettings.BaseTexture = WaterTexture;
+	WaterSettings.Roughness = 0.04f;
+	WaterSettings.Ripple = 1.0f;
+	RootWeatherSurface::ApplyMaterial(Surface, SurfaceMaterial, WaterSettings);
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{

@@ -2,15 +2,11 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
-#include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SceneComponent.h"
-#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
-#include "Materials/MaterialInstanceDynamic.h"
-#include "Materials/MaterialInterface.h"
-#include "UObject/ConstructorHelpers.h"
+#include "Weather/RootWeatherParticleComponent.h"
 
 namespace
 {
@@ -25,34 +21,19 @@ ARootWeatherEffect::ARootWeatherEffect()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShapeMaterial(
-		TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	Particles = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Particles"));
+	Particles = CreateDefaultSubobject<URootWeatherParticleComponent>(TEXT("Particles"));
 	Particles->SetupAttachment(SceneRoot);
-	Particles->SetStaticMesh(CubeMesh.Object);
-	Particles->SetMaterial(0, ShapeMaterial.Object);
-	Particles->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Particles->SetCastShadow(false);
+
+	DetailParticles = CreateDefaultSubobject<URootWeatherParticleComponent>(TEXT("DetailParticles"));
+	DetailParticles->SetupAttachment(SceneRoot);
 }
 
 void ARootWeatherEffect::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInstanceDynamic* Material = Particles->CreateDynamicMaterialInstance(0))
-	{
-		Material->SetVectorParameterValue(TEXT("Color"), ParticleColor);
-	}
-
-	const FBox SpawnBox(-ParticleExtent, ParticleExtent);
-	for (int32 Index = 0; Index < ParticleCount; ++Index)
-	{
-		const FVector Location = FMath::RandPointInBox(SpawnBox);
-		ParticleLocations.Add(GetActorLocation() + Location);
-		ParticleTransforms.Emplace(FQuat::Identity, Location, ParticleScale);
-	}
-	Particles->AddInstances(ParticleTransforms, false);
+	Particles->SpawnParticles();
+	DetailParticles->SpawnParticles();
 }
 
 void ARootWeatherEffect::Tick(float DeltaTime)
@@ -68,28 +49,17 @@ void ARootWeatherEffect::Tick(float DeltaTime)
 	const FVector CameraLocation = CameraManager->GetCameraLocation();
 	SetActorLocation(CameraLocation);
 
-	const bool bVisible = !IsUnderRoof(CameraLocation);
-	Particles->SetVisibility(bVisible);
-	if (!bVisible || ParticleLocations.IsEmpty())
+	bUnderRoof = HasRoofAbove(CameraLocation);
+	Particles->SetVisibility(!bUnderRoof);
+	DetailParticles->SetVisibility(!bUnderRoof);
+	if (!bUnderRoof)
 	{
-		return;
+		Particles->Advance(DeltaTime);
+		DetailParticles->Advance(DeltaTime);
 	}
-
-	for (int32 Index = 0; Index < ParticleLocations.Num(); ++Index)
-	{
-		// 상자를 벗어난 입자는 반대쪽에서 다시 나타남
-		FVector Offset = ParticleLocations[Index] + ParticleVelocity * DeltaTime - CameraLocation;
-		Offset.X = FMath::Wrap(Offset.X, -ParticleExtent.X, ParticleExtent.X);
-		Offset.Y = FMath::Wrap(Offset.Y, -ParticleExtent.Y, ParticleExtent.Y);
-		Offset.Z = FMath::Wrap(Offset.Z, -ParticleExtent.Z, ParticleExtent.Z);
-
-		ParticleLocations[Index] = CameraLocation + Offset;
-		ParticleTransforms[Index].SetLocation(Offset);
-	}
-	Particles->BatchUpdateInstancesTransforms(0, ParticleTransforms, false, true, true);
 }
 
-bool ARootWeatherEffect::IsUnderRoof(const FVector& Location) const
+bool ARootWeatherEffect::HasRoofAbove(const FVector& Location) const
 {
 	const FCollisionQueryParams QueryParams(
 		SCENE_QUERY_STAT(RootRoof), false, UGameplayStatics::GetPlayerPawn(this, 0));
