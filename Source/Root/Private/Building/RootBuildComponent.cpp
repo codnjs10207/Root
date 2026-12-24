@@ -3,22 +3,32 @@
 #include "Building/RootBuildableData.h"
 #include "Building/RootBuilding.h"
 #include "Building/RootBuildZone.h"
+#include "Building/RootRelocation.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/ShapeComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootPlayerState.h"
+#include "Dungeon/RootPortal.h"
 #include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
-#include "EngineUtils.h"
-#include "GameFramework/Pawn.h"
+#include "Farming/RootFarmGrid.h"
+#include "Farming/RootFarmTile.h"
+#include "GameFramework/Character.h"
+#include "Interaction/RootInteractionComponent.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Inventory/RootItemPickup.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Pet/RootPet.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
+#include "Save/RootSaveSubsystem.h"
 #include "UI/RootMenuWidget.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -28,6 +38,10 @@ namespace
 {
 	const FLinearColor RootValidPreviewColor(0.0f, 0.8f, 0.2f);
 	const FLinearColor RootInvalidPreviewColor(0.9f, 0.05f, 0.05f);
+	const FLinearColor RootDemolishColor(1.0f, 0.02f, 0.02f);
+	const FLinearColor RootRelocateColor(0.05f, 0.45f, 1.0f);
+	constexpr float RootPreviewOpacity = 0.7f;
+	constexpr float RootTargetOpacity = 0.55f;
 
 	// 이보다 기울어진 바닥에는 지을 수 없음
 	constexpr float RootMinFloorNormalZ = 0.95f;
@@ -35,7 +49,63 @@ namespace
 	// 바닥과 이웃한 건물을 겹친 것으로 보지 않기 위한 여유
 	constexpr float RootBuildFloorClearance = 10.0f;
 	constexpr float RootBuildSideClearance = 5.0f;
-	constexpr float RootBuildCheckHeight = 90.0f;
+	constexpr float RootBuildCheckHeight = 100.0f;
+
+	// 칸에 맞추지 않는 장식을 놓는 간격과 한 번에 돌리는 각도
+	constexpr double RootFreeSnapSize = 10.0;
+	constexpr float RootFreeYawStep = 45.0f;
+	constexpr float RootGridYawStep = 90.0f;
+
+	// 작거나 납작한 것은 바라본 바닥에서 이 거리 안에 있으면 고름
+	constexpr float RootSelectAssistRadius = 60.0f;
+	constexpr double RootFloorTraceDistance = 300.0;
+
+	FCollisionObjectQueryParams GetBuildObjectTypes()
+	{
+		FCollisionObjectQueryParams ObjectParams;
+		ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+		ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+		ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+		return ObjectParams;
+	}
+
+	bool BlocksPawn(const UPrimitiveComponent* Component)
+	{
+		return Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
+	}
+
+	// 눈에 보이는 메시만 모음. 연기 같은 입자와 벨트의 쇠판은 뺌
+	void CollectVisibleMeshes(const AActor& Actor, TArray<const UMeshComponent*>& OutMeshes)
+	{
+		TInlineComponentArray<UMeshComponent*> MeshComponents(&Actor);
+		for (const UMeshComponent* MeshComponent : MeshComponents)
+		{
+			const UStaticMeshComponent* StaticMesh = Cast<UStaticMeshComponent>(MeshComponent);
+			const USkeletalMeshComponent* SkeletalMesh = Cast<USkeletalMeshComponent>(MeshComponent);
+			const bool bHasAsset = (StaticMesh && StaticMesh->GetStaticMesh())
+				|| (SkeletalMesh && SkeletalMesh->GetSkeletalMeshAsset());
+			if (bHasAsset && MeshComponent->IsVisible() && !MeshComponent->IsA<UInstancedStaticMeshComponent>())
+			{
+				OutMeshes.Add(MeshComponent);
+			}
+		}
+	}
+
+	TArray<const UMeshComponent*> GetVisibleMeshes(const AActor& Target)
+	{
+		TArray<const UMeshComponent*> Meshes;
+		CollectVisibleMeshes(Target, Meshes);
+		for (const AActor* Linked : RootRelocation::GetLinkedActors(Target))
+		{
+			// 상인의 머리 위에 떠 있는 비행선은 자리를 차지하지 않음
+			if (Linked->IsA<ARootFarmTile>())
+			{
+				CollectVisibleMeshes(*Linked, Meshes);
+			}
+		}
+
+		return Meshes;
+	}
 }
 
 URootBuildComponent::URootBuildComponent()
@@ -44,9 +114,9 @@ URootBuildComponent::URootBuildComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ShapeMaterial(
-		TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
-	PreviewBaseMaterial = ShapeMaterial.Object;
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OverlayFinder(
+		TEXT("/Game/Root/Art/Materials/M_BuildOverlay.M_BuildOverlay"));
+	OverlayMaterial = OverlayFinder.Object;
 }
 
 APawn* URootBuildComponent::GetPawn() const
@@ -87,14 +157,9 @@ void URootBuildComponent::BuildMenu(URootMenuWidget& Menu)
 		return;
 	}
 
-	Menu.AddEntry(LOCTEXT("DemolishEntry", "철거"), LOCTEXT("DemolishDetail", "재료를 모두 돌려받음"), true,
-		[WeakThis]()
-		{
-			if (WeakThis.IsValid())
-			{
-				WeakThis->StartDemolishing();
-			}
-		});
+	AddModeEntry(Menu, LOCTEXT("RelocateEntry", "재배치"), LOCTEXT("RelocateDetail", "이미 놓인 것을 다른 자리로 옮김"),
+		EMode::SelectTarget);
+	AddModeEntry(Menu, LOCTEXT("DemolishEntry", "철거"), LOCTEXT("DemolishDetail", "재료를 모두 돌려받음"), EMode::Demolish);
 
 	for (URootBuildableData* Data : Buildables)
 	{
@@ -119,50 +184,89 @@ void URootBuildComponent::BuildMenu(URootMenuWidget& Menu)
 	}
 }
 
-void URootBuildComponent::StartPlacing(URootBuildableData* Data)
+void URootBuildComponent::AddModeEntry(URootMenuWidget& Menu, const FText& Name, const FText& Detail, EMode NewMode)
+{
+	Menu.AddEntry(Name, Detail, true,
+		[WeakThis = TWeakObjectPtr<URootBuildComponent>(this), NewMode]()
+		{
+			if (WeakThis.IsValid())
+			{
+				WeakThis->StartMode(NewMode);
+			}
+		});
+}
+
+void URootBuildComponent::StartMode(EMode NewMode)
 {
 	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetPawn()->GetController()))
 	{
 		PlayerController->CloseModal();
 	}
 
-	if (!Data->BuildingClass)
-	{
-		return;
-	}
-
-	Mode = EMode::Place;
-	SelectedData = Data;
-	RotationStep = 0;
+	ClearPreview();
+	Mode = NewMode;
+	SourceTransform = FTransform::Identity;
+	HeightOffset = 0.0;
+	PlacementYaw = 0.0f;
 	bCanPlace = false;
 
-	// 실제 건물과 같은 메시를 초록이나 빨강으로 칠해 미리 보여 줌
-	const UStaticMeshComponent* SourceMesh = Data->BuildingClass->GetDefaultObject<ARootBuilding>()->GetMesh();
-	Preview = NewObject<UStaticMeshComponent>(GetOwner());
-	Preview->SetMobility(EComponentMobility::Movable);
-	Preview->SetStaticMesh(SourceMesh->GetStaticMesh());
-	Preview->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Preview->SetCastShadow(false);
-	Preview->SetVisibility(false);
-	Preview->RegisterComponent();
-
-	PreviewMaterial = UMaterialInstanceDynamic::Create(PreviewBaseMaterial, this);
-	for (int32 Index = 0; Index < Preview->GetNumMaterials(); ++Index)
+	// 바라보는 대상을 여기서 강조하므로 상호작용 강조와 겹치지 않게 함
+	if (URootInteractionComponent* Interaction = GetOwner()->FindComponentByClass<URootInteractionComponent>())
 	{
-		Preview->SetMaterial(Index, PreviewMaterial);
+		Interaction->SetSuspended(true);
 	}
+
+	PreviewMaterial = UMaterialInstanceDynamic::Create(OverlayMaterial, this);
+	PreviewMaterial->SetScalarParameterValue(TEXT("Opacity"), RootPreviewOpacity);
+	TargetMaterial = UMaterialInstanceDynamic::Create(OverlayMaterial, this);
+	TargetMaterial->SetScalarParameterValue(TEXT("Opacity"), RootTargetOpacity);
+	TargetMaterial->SetVectorParameterValue(TEXT("Color"), Mode == EMode::Demolish ? RootDemolishColor : RootRelocateColor);
 
 	SetComponentTickEnabled(true);
 }
 
-void URootBuildComponent::StartDemolishing()
+void URootBuildComponent::StartPlacing(URootBuildableData* Data)
 {
-	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetPawn()->GetController()))
+	StartMode(EMode::Place);
+	if (!Data->BuildingClass)
 	{
-		PlayerController->CloseModal();
+		Cancel();
+		return;
 	}
 
-	Mode = EMode::Demolish;
+	SelectedData = Data;
+	Footprint = FFootprint();
+	Footprint.Tiles = Data->SizeInTiles;
+	Footprint.HalfSize = FVector2D(Data->SizeInTiles) * ARootBuilding::GridSize * 0.5;
+	Footprint.Height = RootBuildCheckHeight;
+
+	// 실제 건물과 같은 메시를 초록이나 빨강으로 칠해 미리 보여 줌
+	const UStaticMeshComponent* SourceMesh = Data->BuildingClass->GetDefaultObject<ARootBuilding>()->GetMesh();
+	AddPreview(*SourceMesh, FTransform::Identity);
+	PreviewOffsets.Last() = SourceMesh->GetRelativeTransform();
+}
+
+void URootBuildComponent::StartRelocating()
+{
+	const AActor* Held = Target.Get();
+	if (!Held)
+	{
+		ARootPlayerController::ShowMessageTo(GetPawn(), LOCTEXT("NothingToRelocate", "옮길 것을 바라보세요"));
+		return;
+	}
+
+	Mode = EMode::Relocate;
+	SourceTransform = Held->GetActorTransform();
+	PlacementYaw = static_cast<float>(Held->GetActorRotation().Yaw);
+	HeightOffset = GetHeightAboveFloor(*Held);
+	Footprint = MeasureTarget();
+
+	const FTransform Origin(SourceTransform.GetRotation(), SourceTransform.GetLocation());
+	for (const UMeshComponent* Source : GetVisibleMeshes(*Held))
+	{
+		AddPreview(*Source, Origin);
+	}
+	UpdatePreview();
 }
 
 void URootBuildComponent::Confirm()
@@ -175,6 +279,12 @@ void URootBuildComponent::Confirm()
 	case EMode::Demolish:
 		Demolish();
 		break;
+	case EMode::SelectTarget:
+		StartRelocating();
+		break;
+	case EMode::Relocate:
+		Relocate();
+		break;
 	case EMode::None:
 		break;
 	}
@@ -182,19 +292,38 @@ void URootBuildComponent::Confirm()
 
 void URootBuildComponent::Rotate()
 {
-	RotationStep = (RotationStep + 1) % 4;
+	// 비스듬히 놓인 것은 첫 번째에 가장 가까운 다음 각도로 맞춰짐
+	const float YawStep = Footprint.Tiles.X > 0 ? RootGridYawStep : RootFreeYawStep;
+	PlacementYaw = FRotator::ClampAxis((FMath::FloorToFloat(PlacementYaw / YawStep + UE_KINDA_SMALL_NUMBER) + 1.0f) * YawStep);
+}
+
+void URootBuildComponent::GoBack()
+{
+	if (Mode == EMode::Relocate)
+	{
+		StartMode(EMode::SelectTarget);
+		return;
+	}
+
+	Cancel();
 }
 
 void URootBuildComponent::Cancel()
 {
+	if (Mode == EMode::None)
+	{
+		return;
+	}
+
 	Mode = EMode::None;
 	SelectedData = nullptr;
 	SetComponentTickEnabled(false);
+	SetTarget(nullptr);
+	ClearPreview();
 
-	if (Preview)
+	if (URootInteractionComponent* Interaction = GetOwner()->FindComponentByClass<URootInteractionComponent>())
 	{
-		Preview->DestroyComponent();
-		Preview = nullptr;
+		Interaction->SetSuspended(false);
 	}
 }
 
@@ -222,9 +351,8 @@ void URootBuildComponent::Place()
 
 void URootBuildComponent::Demolish()
 {
-	FHitResult Hit;
 	URootInventoryComponent* Inventory = GetInventory();
-	ARootBuilding* Building = TraceView(Hit) ? Cast<ARootBuilding>(Hit.GetActor()) : nullptr;
+	ARootBuilding* Building = Cast<ARootBuilding>(Target.Get());
 	if (!Inventory || !Building || !Building->GetData())
 	{
 		ARootPlayerController::ShowMessageTo(GetPawn(), LOCTEXT("NothingToDemolish", "철거할 건물을 바라보세요"));
@@ -245,100 +373,430 @@ void URootBuildComponent::Demolish()
 	Building->Destroy();
 }
 
-bool URootBuildComponent::TraceView(FHitResult& OutHit) const
+void URootBuildComponent::Relocate()
 {
-	FVector ViewLocation;
-	FRotator ViewRotation;
+	AActor* Held = Target.Get();
+	if (Held && !bCanPlace)
+	{
+		ARootPlayerController::ShowMessageTo(GetPawn(), LOCTEXT("RelocateBlocked", "여기에는 놓을 수 없습니다"));
+		return;
+	}
+
+	if (Held)
+	{
+		RootRelocation::MoveTo(*Held, PlacementTransform);
+		GetWorld()->GetSubsystem<URootSaveSubsystem>()->RecordMoved(*Held);
+
+		// 따라오던 펫이 옮긴 자리에서 바로 돌아오지 않게 함
+		if (ARootPet* Pet = Cast<ARootPet>(Held))
+		{
+			Pet->Stay();
+		}
+	}
+
+	// 이어서 다른 것도 옮길 수 있음
+	StartMode(EMode::SelectTarget);
+}
+
+bool URootBuildComponent::GetView(FVector& OutLocation, FVector& OutDirection) const
+{
 	const AController* PlayerController = GetPawn()->GetController();
 	if (!PlayerController)
 	{
 		return false;
 	}
-	PlayerController->GetPlayerViewPoint(ViewLocation, ViewRotation);
 
-	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuild), false, GetOwner());
-	return GetWorld()->LineTraceSingleByChannel(OutHit, ViewLocation,
-		ViewLocation + ViewRotation.Vector() * BuildDistance, ECC_Camera, QueryParams);
+	FRotator ViewRotation;
+	PlayerController->GetPlayerViewPoint(OutLocation, ViewRotation);
+	OutDirection = ViewRotation.Vector();
+	return true;
+}
+
+bool URootBuildComponent::TraceView(FHitResult& OutHit) const
+{
+	FVector ViewLocation;
+	FVector ViewDirection;
+	if (!GetView(ViewLocation, ViewDirection))
+	{
+		return false;
+	}
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuild), false, GetOwner());
+	IgnoreHeldActors(QueryParams);
+	return GetWorld()->LineTraceSingleByChannel(OutHit, ViewLocation, ViewLocation + ViewDirection * BuildDistance,
+		ECC_Camera, QueryParams);
+}
+
+void URootBuildComponent::IgnoreHeldActors(FCollisionQueryParams& QueryParams) const
+{
+	const AActor* Held = Mode == EMode::Relocate ? Target.Get() : nullptr;
+	if (Held)
+	{
+		QueryParams.AddIgnoredActor(Held);
+		QueryParams.AddIgnoredActors(RootRelocation::GetLinkedActors(*Held));
+	}
+}
+
+AActor* URootBuildComponent::FindTarget() const
+{
+	FVector ViewLocation;
+	FVector ViewDirection;
+	if (!GetView(ViewLocation, ViewDirection))
+	{
+		return nullptr;
+	}
+
+	// 카메라와 플레이어 사이에 있는 것은 고르지 않음
+	const double PawnDistance = FMath::Max(0.0, (GetPawn()->GetActorLocation() - ViewLocation) | ViewDirection);
+	const FCollisionObjectQueryParams ObjectTypes = GetBuildObjectTypes();
+	// 단순 충돌이 없는 태양광 패널과 가운데가 빈 출입구도 보이는 면으로 잡음
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildTarget), true, GetOwner());
+
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, ViewLocation + ViewDirection * PawnDistance,
+		ViewLocation + ViewDirection * FMath::Max<double>(BuildDistance, PawnDistance), ObjectTypes, QueryParams);
+
+	const FHitResult* Blocking = nullptr;
+	for (const FHitResult& Hit : Hits)
+	{
+		// 보관함의 수거 범위 같은 보이지 않는 영역은 지나침. 펫은 캡슐로만 잡힘
+		AActor* Candidate = RootRelocation::GetWhole(Hit.GetActor());
+		const bool bInvisibleArea = Hit.GetComponent() && Hit.GetComponent()->IsA<UShapeComponent>()
+			&& Candidate && !Candidate->IsA<APawn>();
+		if (!bInvisibleArea && CanTarget(Candidate))
+		{
+			return Candidate;
+		}
+
+		if (BlocksPawn(Hit.GetComponent()))
+		{
+			Blocking = &Hit;
+			break;
+		}
+	}
+
+	// 철거는 정확히 바라본 건물만 고름
+	if (Mode != EMode::SelectTarget || !Blocking)
+	{
+		return nullptr;
+	}
+
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Blocking->ImpactPoint, FQuat::Identity, ObjectTypes,
+		FCollisionShape::MakeSphere(RootSelectAssistRadius), QueryParams);
+
+	AActor* Nearest = nullptr;
+	double NearestDistance = TNumericLimits<double>::Max();
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Candidate = RootRelocation::GetWhole(Overlap.GetActor());
+		if (!CanTarget(Candidate))
+		{
+			continue;
+		}
+
+		const double Distance = FVector::DistSquared(Candidate->GetActorLocation(), Blocking->ImpactPoint);
+		if (Distance < NearestDistance)
+		{
+			NearestDistance = Distance;
+			Nearest = Candidate;
+		}
+	}
+
+	return Nearest;
+}
+
+bool URootBuildComponent::CanTarget(const AActor* Candidate) const
+{
+	if (!Candidate)
+	{
+		return false;
+	}
+
+	if (Mode == EMode::Demolish)
+	{
+		const ARootBuilding* Building = Cast<ARootBuilding>(Candidate);
+		return Building && Building->GetData();
+	}
+
+	return RootRelocation::CanRelocate(*Candidate);
+}
+
+void URootBuildComponent::SetTarget(AActor* NewTarget)
+{
+	if (Target.Get() == NewTarget)
+	{
+		return;
+	}
+
+	const auto SetTargetOverlay = [](const AActor* Actor, UMaterialInterface* Overlay)
+	{
+		if (Actor)
+		{
+			URootInteractionComponent::SetOverlay(Actor, Overlay);
+			for (const AActor* Linked : RootRelocation::GetLinkedActors(*Actor))
+			{
+				URootInteractionComponent::SetOverlay(Linked, Overlay);
+			}
+		}
+	};
+
+	SetTargetOverlay(Target.Get(), nullptr);
+	SetTargetOverlay(NewTarget, TargetMaterial);
+	Target = NewTarget;
 }
 
 void URootBuildComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	UpdatePreview();
+	switch (Mode)
+	{
+	case EMode::Demolish:
+	case EMode::SelectTarget:
+		SetTarget(FindTarget());
+		break;
+	case EMode::Relocate:
+		// 옮기는 사이에 대상이 사라졌으면 다시 고름
+		if (!Target.IsValid())
+		{
+			StartMode(EMode::SelectTarget);
+			break;
+		}
+		UpdatePreview();
+		break;
+	case EMode::Place:
+		UpdatePreview();
+		break;
+	case EMode::None:
+		break;
+	}
 }
 
-void URootBuildComponent::UpdatePreview()
+void URootBuildComponent::AddPreview(const UMeshComponent& Source, const FTransform& Origin)
 {
-	if (!Preview || !SelectedData)
+	UMeshComponent* Preview = nullptr;
+	if (const UStaticMeshComponent* StaticSource = Cast<UStaticMeshComponent>(&Source))
+	{
+		UStaticMeshComponent* StaticPreview = NewObject<UStaticMeshComponent>(GetOwner());
+		StaticPreview->SetStaticMesh(StaticSource->GetStaticMesh());
+		Preview = StaticPreview;
+	}
+	else if (const USkeletalMeshComponent* SkeletalSource = Cast<USkeletalMeshComponent>(&Source))
+	{
+		// 상인과 펫은 지금 움직이는 자세를 그대로 따라 함
+		USkeletalMeshComponent* SkeletalPreview = NewObject<USkeletalMeshComponent>(GetOwner());
+		SkeletalPreview->SetSkeletalMeshAsset(SkeletalSource->GetSkeletalMeshAsset());
+		SkeletalPreview->SetLeaderPoseComponent(const_cast<USkeletalMeshComponent*>(SkeletalSource));
+		Preview = SkeletalPreview;
+	}
+
+	if (!Preview)
 	{
 		return;
 	}
 
+	Preview->SetMobility(EComponentMobility::Movable);
+	Preview->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Preview->SetCanEverAffectNavigation(false);
+	Preview->SetCastShadow(false);
+	Preview->SetVisibility(false);
+	Preview->RegisterComponent();
+	for (int32 Index = 0; Index < Preview->GetNumMaterials(); ++Index)
+	{
+		Preview->SetMaterial(Index, PreviewMaterial);
+	}
+
+	PreviewMeshes.Add(Preview);
+	PreviewOffsets.Add(Source.GetComponentTransform().GetRelativeTransform(Origin));
+}
+
+void URootBuildComponent::ClearPreview()
+{
+	for (UMeshComponent* Preview : PreviewMeshes)
+	{
+		if (Preview)
+		{
+			Preview->DestroyComponent();
+		}
+	}
+
+	PreviewMeshes.Reset();
+	PreviewOffsets.Reset();
+}
+
+void URootBuildComponent::SetPreviewVisible(bool bVisible)
+{
+	for (UMeshComponent* Preview : PreviewMeshes)
+	{
+		Preview->SetVisibility(bVisible);
+	}
+}
+
+void URootBuildComponent::UpdatePreview()
+{
 	FHitResult Hit;
 	const bool bHit = TraceView(Hit);
-	Preview->SetVisibility(bHit);
+	SetPreviewVisible(bHit);
 	if (!bHit)
 	{
 		bCanPlace = false;
 		return;
 	}
 
+	const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(PlacementYaw - SourceTransform.Rotator().Yaw));
+	const FVector Location = SnapToGrid(Hit.ImpactPoint) + FVector(0.0, 0.0, HeightOffset);
+	PlacementTransform = FTransform(Turn * SourceTransform.GetRotation(), Location, SourceTransform.GetScale3D());
+	bCanPlace = Hit.ImpactNormal.Z >= RootMinFloorNormalZ && CanPlaceAt(PlacementTransform)
+		&& CanArriveAt(PlacementTransform);
+
+	const FTransform Origin(PlacementTransform.GetRotation(), PlacementTransform.GetLocation());
+	for (int32 Index = 0; Index < PreviewMeshes.Num(); ++Index)
+	{
+		PreviewMeshes[Index]->SetWorldTransform(PreviewOffsets[Index] * Origin);
+	}
+	PreviewMaterial->SetVectorParameterValue(TEXT("Color"), bCanPlace ? RootValidPreviewColor : RootInvalidPreviewColor);
+}
+
+URootBuildComponent::FFootprint URootBuildComponent::MeasureTarget() const
+{
+	const AActor& Held = *Target;
+	const FTransform Origin(Held.GetActorQuat(), Held.GetActorLocation());
+	FBox Bounds(ForceInit);
+	for (const UMeshComponent* Mesh : GetVisibleMeshes(Held))
+	{
+		Bounds += Mesh->CalcBounds(Mesh->GetComponentTransform().GetRelativeTransform(Origin)).GetBox();
+	}
+
+	FFootprint Result;
+	if (!Bounds.IsValid)
+	{
+		return Result;
+	}
+
+	Result.Center = FVector2D(Bounds.GetCenter());
+	Result.HalfSize = FVector2D(Bounds.GetExtent());
+	Result.Height = Bounds.Max.Z + HeightOffset;
+
+	const ARootBuilding* Building = Cast<ARootBuilding>(&Held);
+	const bool bFarm = Held.IsA<ARootFarmGrid>();
+	if (Building || bFarm)
+	{
+		// 데이터가 없는 건물과 농장은 메시 크기에 맞는 칸 수를 구함
+		Result.Tiles = Building && Building->GetData()
+			? Building->GetData()->SizeInTiles
+			: FIntPoint(FMath::Max(1, FMath::RoundToInt32(Result.HalfSize.X * 2.0 / ARootBuilding::GridSize)),
+				FMath::Max(1, FMath::RoundToInt32(Result.HalfSize.Y * 2.0 / ARootBuilding::GridSize)));
+		Result.Center = FVector2D::ZeroVector;
+		Result.HalfSize = FVector2D(Result.Tiles) * ARootBuilding::GridSize * 0.5;
+		Result.Height = RootBuildCheckHeight;
+		Result.bIgnorePawns = bFarm;
+	}
+
+	return Result;
+}
+
+double URootBuildComponent::GetHeightAboveFloor(const AActor& Actor) const
+{
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildFloor), false, GetOwner());
+	IgnoreHeldActors(QueryParams);
+
+	const FVector Location = Actor.GetActorLocation();
+	FHitResult Hit;
+	if (!GetWorld()->LineTraceSingleByChannel(Hit, Location + FVector(0.0, 0.0, RootBuildFloorClearance),
+		Location - FVector(0.0, 0.0, RootFloorTraceDistance), ECC_Pawn, QueryParams))
+	{
+		return 0.0;
+	}
+
+	// 얇은 발판 위에 놓인 것은 맨바닥에 놓인 것과 같게 봄
+	const double Height = Location.Z - Hit.ImpactPoint.Z;
+	return FMath::Abs(Height) <= RootBuildFloorClearance ? 0.0 : Height;
+}
+
+FVector URootBuildComponent::SnapToGrid(const FVector& Location) const
+{
+	if (Footprint.Tiles.X <= 0)
+	{
+		return FVector(FMath::GridSnap(Location.X, RootFreeSnapSize), FMath::GridSnap(Location.Y, RootFreeSnapSize), Location.Z);
+	}
+
 	// 90도나 270도로 돌리면 가로와 세로 칸 수가 바뀜
-	const bool bSideways = RotationStep % 2 == 1;
-	const int32 SizeX = bSideways ? SelectedData->SizeInTiles.Y : SelectedData->SizeInTiles.X;
-	const int32 SizeY = bSideways ? SelectedData->SizeInTiles.X : SelectedData->SizeInTiles.Y;
+	const bool bSideways = FMath::RoundToInt32(PlacementYaw / RootGridYawStep) % 2 != 0;
+	const int32 SizeX = bSideways ? Footprint.Tiles.Y : Footprint.Tiles.X;
+	const int32 SizeY = bSideways ? Footprint.Tiles.X : Footprint.Tiles.Y;
 
 	// 홀수 칸은 칸의 중심에, 짝수 칸은 칸의 경계에 중심을 맞춤
-	const auto SnapToGrid = [](double Value, int32 TileCount)
+	const auto Snap = [](double Value, int32 TileCount)
 	{
 		const double Offset = TileCount % 2 == 0 ? ARootBuilding::GridSize * 0.5 : 0.0;
 		return FMath::GridSnap(Value - Offset, static_cast<double>(ARootBuilding::GridSize)) + Offset;
 	};
 
-	const FVector Location(SnapToGrid(Hit.ImpactPoint.X, SizeX), SnapToGrid(Hit.ImpactPoint.Y, SizeY), Hit.ImpactPoint.Z);
-	PlacementTransform = FTransform(FRotator(0.0f, 90.0f * RotationStep, 0.0f), Location);
-	bCanPlace = Hit.ImpactNormal.Z >= RootMinFloorNormalZ && CanPlaceAt(PlacementTransform);
-
-	const UStaticMeshComponent* SourceMesh = SelectedData->BuildingClass->GetDefaultObject<ARootBuilding>()->GetMesh();
-	Preview->SetWorldTransform(SourceMesh->GetRelativeTransform() * PlacementTransform);
-	PreviewMaterial->SetVectorParameterValue(TEXT("Color"), bCanPlace ? RootValidPreviewColor : RootInvalidPreviewColor);
+	return FVector(Snap(Location.X, SizeX), Snap(Location.Y, SizeY), Location.Z);
 }
 
 bool URootBuildComponent::CanPlaceAt(const FTransform& Transform) const
 {
-	bool bHasZone = false;
-	bool bInsideZone = false;
-	for (const ARootBuildZone* Zone : TActorRange<ARootBuildZone>(GetWorld()))
-	{
-		bHasZone = true;
-		bInsideZone |= Zone->ContainsPoint(Transform.GetLocation());
-	}
-	if (bHasZone && !bInsideZone)
+	if (!ARootBuildZone::AllowsBuildingAt(GetWorld(), Transform.GetLocation()))
 	{
 		return false;
 	}
 
-	FCollisionObjectQueryParams ObjectParams;
-	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
-	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
-	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	// 웅덩이나 발판처럼 납작한 것은 다른 것과 겹쳐도 됨
+	const double CheckHeight = Footprint.Height - RootBuildFloorClearance;
+	if (CheckHeight <= 0.0)
+	{
+		return true;
+	}
 
 	const FVector HalfExtent(
-		SelectedData->SizeInTiles.X * ARootBuilding::GridSize * 0.5f - RootBuildSideClearance,
-		SelectedData->SizeInTiles.Y * ARootBuilding::GridSize * 0.5f - RootBuildSideClearance,
-		RootBuildCheckHeight * 0.5f);
-	const FVector Center = Transform.GetLocation() + FVector(0.0f, 0.0f, RootBuildFloorClearance + HalfExtent.Z);
+		FMath::Max(Footprint.HalfSize.X - RootBuildSideClearance, 1.0),
+		FMath::Max(Footprint.HalfSize.Y - RootBuildSideClearance, 1.0),
+		CheckHeight * 0.5);
+	const FVector Center = Transform.GetLocation() + Transform.GetRotation().RotateVector(FVector(Footprint.Center, 0.0))
+		+ FVector(0.0, 0.0, RootBuildFloorClearance + HalfExtent.Z - HeightOffset);
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildOverlap), false);
+	IgnoreHeldActors(QueryParams);
 
 	TArray<FOverlapResult> Overlaps;
-	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, Transform.GetRotation(), ObjectParams,
-		FCollisionShape::MakeBox(HalfExtent));
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, Transform.GetRotation(), GetBuildObjectTypes(),
+		FCollisionShape::MakeBox(HalfExtent), QueryParams);
 
 	// 막지 않는 감지 영역과 떨어진 아이템 위에는 지을 수 있음
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
-		const UPrimitiveComponent* Component = Overlap.GetComponent();
-		if (Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block)
+		const bool bIgnored = Footprint.bIgnorePawns && Overlap.GetActor() && Overlap.GetActor()->IsA<APawn>();
+		if (!bIgnored && BlocksPawn(Overlap.GetComponent()))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+bool URootBuildComponent::CanArriveAt(const FTransform& TargetTransform) const
+{
+	const AActor* Held = Mode == EMode::Relocate ? Target.Get() : nullptr;
+	const ACharacter* Character = Cast<ACharacter>(GetPawn());
+	if (!Held || !Character || !Held->IsA<ARootPortal>())
+	{
+		return true;
+	}
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildArrival), false, GetOwner());
+	IgnoreHeldActors(QueryParams);
+
+	// 던전에서 돌아온 플레이어가 벽에 끼거나 밖으로 떨어지지 않게 함
+	const FCollisionShape Body = Character->GetCapsuleComponent()->GetCollisionShape();
+	for (const AActor* Arrival : RootRelocation::GetLinkedActors(*Held))
+	{
+		const FVector Location = RootRelocation::GetLinkedTransform(*Arrival, *Held, TargetTransform).GetLocation();
+		const bool bHasFloor = GetWorld()->LineTraceTestByChannel(
+			Location, Location - FVector(0.0, 0.0, RootFloorTraceDistance), ECC_Pawn, QueryParams);
+		if (!bHasFloor || GetWorld()->OverlapBlockingTestByChannel(Location, FQuat::Identity, ECC_Pawn, Body, QueryParams))
 		{
 			return false;
 		}
@@ -354,7 +812,15 @@ FText URootBuildComponent::GetPromptText() const
 	case EMode::Place:
 		return LOCTEXT("PlacePrompt", "[좌클릭] 짓기  [R] 돌리기  [우클릭] 그만두기");
 	case EMode::Demolish:
-		return LOCTEXT("DemolishPrompt", "[좌클릭] 바라보는 건물 철거  [우클릭] 그만두기");
+		return Target.IsValid()
+			? LOCTEXT("DemolishPrompt", "[좌클릭] 빨간색 건물 철거  [우클릭] 그만두기")
+			: LOCTEXT("DemolishAimPrompt", "철거할 건물을 바라보세요  [우클릭] 그만두기");
+	case EMode::SelectTarget:
+		return Target.IsValid()
+			? LOCTEXT("SelectPrompt", "[좌클릭] 파란색으로 표시된 것 옮기기  [우클릭] 그만두기")
+			: LOCTEXT("SelectAimPrompt", "옮길 것을 바라보세요  [우클릭] 그만두기");
+	case EMode::Relocate:
+		return LOCTEXT("RelocatePrompt", "[좌클릭] 여기에 놓기  [R] 돌리기  [우클릭] 취소");
 	case EMode::None:
 		break;
 	}

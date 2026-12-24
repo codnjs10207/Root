@@ -107,4 +107,8 @@ public:
 	// 건드린 줍기 아이템과 보급 상자의 액터 이름과 남은 개수. 0이면 사라진 것
 	UPROPERTY()
 	TMap<FName, int32> RemainingCounts;
+
+	// 재배치한 액터의 이름별 새 자리. 맵에 처음부터 놓여 있던 것만 해당
+	UPROPERTY()
+	TMap<FName, FTransform> MovedActors;
 };

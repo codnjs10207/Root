@@ -1,6 +1,7 @@
 #include "Building/RootBuildZone.h"
 
 #include "Components/BoxComponent.h"
+#include "EngineUtils.h"
 
 ARootBuildZone::ARootBuildZone()
 {
@@ -16,4 +17,19 @@ bool ARootBuildZone::ContainsPoint(const FVector& Point) const
 {
 	const FVector LocalPoint = Area->GetComponentTransform().InverseTransformPosition(Point);
 	return FBox::BuildAABB(FVector::ZeroVector, Area->GetUnscaledBoxExtent()).IsInsideOrOn(LocalPoint);
+}
+
+bool ARootBuildZone::AllowsBuildingAt(const UWorld* World, const FVector& Point)
+{
+	bool bHasZone = false;
+	for (const ARootBuildZone* Zone : TActorRange<ARootBuildZone>(World))
+	{
+		if (Zone->ContainsPoint(Point))
+		{
+			return true;
+		}
+		bHasZone = true;
+	}
+
+	return !bHasZone;
 }

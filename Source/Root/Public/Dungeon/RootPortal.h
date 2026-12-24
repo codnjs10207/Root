@@ -21,6 +21,8 @@ public:
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
 
+	AActor* GetDestination() const { return Destination; }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<USceneComponent> SceneRoot;

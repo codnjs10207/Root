@@ -58,12 +58,12 @@ void URootInteractionComponent::UpdateFocus()
 		return;
 	}
 
-	AActor* NewFocus = FindBestTarget(Pawn);
+	AActor* NewFocus = bSuspended ? nullptr : FindBestTarget(Pawn);
 
 	if (FocusedActor.Get() != NewFocus)
 	{
-		SetHighlighted(FocusedActor.Get(), false);
-		SetHighlighted(NewFocus, true);
+		SetOverlay(FocusedActor.Get(), nullptr);
+		SetOverlay(NewFocus, HighlightMaterial);
 		FocusedActor = NewFocus;
 		OnFocusChanged.Broadcast(NewFocus);
 	}
@@ -75,7 +75,13 @@ FText URootInteractionComponent::GetPromptText() const
 	return Interactable ? Interactable->GetInteractionText(Cast<APawn>(GetOwner())) : FText::GetEmpty();
 }
 
-void URootInteractionComponent::SetHighlighted(const AActor* Target, bool bHighlighted) const
+void URootInteractionComponent::SetSuspended(bool bNewSuspended)
+{
+	bSuspended = bNewSuspended;
+	UpdateFocus();
+}
+
+void URootInteractionComponent::SetOverlay(const AActor* Target, UMaterialInterface* Overlay)
 {
 	if (!Target)
 	{
@@ -91,7 +97,7 @@ void URootInteractionComponent::SetHighlighted(const AActor* Target, bool bHighl
 			continue;
 		}
 
-		MeshComponent->SetOverlayMaterial(bHighlighted ? HighlightMaterial.Get() : nullptr);
+		MeshComponent->SetOverlayMaterial(Overlay);
 	}
 }
 

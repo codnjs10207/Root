@@ -62,6 +62,9 @@ public:
 	// 곁으로 불러 따라오게 함
 	void CallTo(const APawn* Caller);
 
+	// 따라오지 않고 지금 자리에 머물게 함
+	void Stay() { bFollowing = false; }
+
 	// 자동화 시설에 공급하는 전력. 따라다니는 동안에는 0
 	float GetPowerOutput() const;
 

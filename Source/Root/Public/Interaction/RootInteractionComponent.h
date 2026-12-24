@@ -21,6 +21,12 @@ public:
 
 	void TryInteract();
 
+	// 건축처럼 다른 대상을 고르는 동안 상호작용과 강조를 멈춤
+	void SetSuspended(bool bNewSuspended);
+
+	// Target의 메시 위에 머티리얼을 덧씌움. nullptr이면 지움
+	static void SetOverlay(const AActor* Target, UMaterialInterface* Overlay);
+
 	UFUNCTION(BlueprintPure, Category = "Interaction")
 	AActor* GetFocusedActor() const { return FocusedActor.Get(); }
 
@@ -49,9 +55,9 @@ protected:
 
 private:
 	void UpdateFocus();
-	void SetHighlighted(const AActor* Target, bool bHighlighted) const;
 	AActor* FindBestTarget(const APawn* Pawn) const;
 
 	TWeakObjectPtr<AActor> FocusedActor;
 	FTimerHandle FocusTimerHandle;
+	bool bSuspended = false;
 };

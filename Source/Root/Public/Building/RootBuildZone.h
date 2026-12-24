@@ -17,6 +17,9 @@ public:
 
 	bool ContainsPoint(const FVector& Point) const;
 
+	// 맵에 구역이 없으면 어디든 true
+	static bool AllowsBuildingAt(const UWorld* World, const FVector& Point);
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Building")
 	TObjectPtr<UBoxComponent> Area;

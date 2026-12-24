@@ -8,13 +8,14 @@ class APawn;
 class ARootPlayerState;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
+class UMeshComponent;
 class URootBuildableData;
 class URootInventoryComponent;
 class URootMenuWidget;
-class UStaticMeshComponent;
+struct FCollisionQueryParams;
 struct FHitResult;
 
-// 플레이어의 건축. 메뉴에서 건물을 고르면 그리드에 맞춘 미리보기를 보며 설치
+// 플레이어의 건축. 메뉴에서 건물을 고르면 그리드에 맞춘 미리보기를 보며 설치하고, 이미 놓인 것은 철거하거나 옮김
 UCLASS(ClassGroup = (Root))
 class ROOT_API URootBuildComponent : public UActorComponent
 {
@@ -27,10 +28,15 @@ public:
 
 	bool IsBuilding() const { return Mode != EMode::None; }
 
-	// 건축 중 조작. 좌클릭, R, 우클릭에 연결
+	// 건축 중 조작. 좌클릭과 R에 연결
 	void Confirm();
 	void Rotate();
+
+	// 하던 일을 그만두고 건축을 끝냄. 옮기던 것은 원래 자리에 그대로 남음
 	void Cancel();
+
+	// 옮길 자리를 고르는 중이면 대상 고르기로 돌아가고, 아니면 건축을 끝냄. 우클릭에 연결
+	void GoBack();
 
 	// 건축 중 화면에 보여 줄 조작 안내. 건축 중이 아니면 빈 문구
 	FText GetPromptText() const;
@@ -44,42 +50,103 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Building", meta = (ClampMin = "100", Units = "cm"))
 	float BuildDistance = 1500.0f;
 
+	// 미리보기와 대상 강조에 쓰는 반투명 머티리얼. Color와 Opacity 파라미터가 있어야 함
+	UPROPERTY(EditDefaultsOnly, Category = "Building")
+	TObjectPtr<UMaterialInterface> OverlayMaterial;
+
 private:
 	enum class EMode : uint8
 	{
 		None,
 		Place,
-		Demolish
+		Demolish,
+
+		// 옮길 대상을 고르는 중
+		SelectTarget,
+
+		// 고른 대상을 놓을 자리를 정하는 중
+		Relocate
+	};
+
+	// 바닥에서 차지하는 자리
+	struct FFootprint
+	{
+		// 놓을 위치에서 본 중심과 절반 크기
+		FVector2D Center = FVector2D::ZeroVector;
+		FVector2D HalfSize = FVector2D::ZeroVector;
+
+		// 바닥에서 꼭대기까지의 높이
+		double Height = 0.0;
+
+		// 칸에 맞춰 놓는 것만 1 이상. 0이면 자유롭게 놓음
+		FIntPoint Tiles = FIntPoint::ZeroValue;
+
+		// 몸이 닿아도 되는 낮은 것
+		bool bIgnorePawns = false;
 	};
 
 	APawn* GetPawn() const;
 	URootInventoryComponent* GetInventory() const;
 
 	void BuildMenu(URootMenuWidget& Menu);
+	void AddModeEntry(URootMenuWidget& Menu, const FText& Name, const FText& Detail, EMode NewMode);
+	void StartMode(EMode NewMode);
 	void StartPlacing(URootBuildableData* Data);
-	void StartDemolishing();
+	void StartRelocating();
 
 	void Place();
 	void Demolish();
+	void Relocate();
 
+	bool GetView(FVector& OutLocation, FVector& OutDirection) const;
 	bool TraceView(FHitResult& OutHit) const;
+
+	// 옮기는 중인 대상은 자기 자신이나 함께 움직일 것에 막히지 않게 함
+	void IgnoreHeldActors(FCollisionQueryParams& QueryParams) const;
+
+	AActor* FindTarget() const;
+	bool CanTarget(const AActor* Candidate) const;
+	void SetTarget(AActor* NewTarget);
+
+	void AddPreview(const UMeshComponent& Source, const FTransform& Origin);
+	void ClearPreview();
+	void SetPreviewVisible(bool bVisible);
 	void UpdatePreview();
+
+	FFootprint MeasureTarget() const;
+	double GetHeightAboveFloor(const AActor& Actor) const;
+	FVector SnapToGrid(const FVector& Location) const;
 	bool CanPlaceAt(const FTransform& Transform) const;
+	bool CanArriveAt(const FTransform& TargetTransform) const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootBuildableData> SelectedData;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UStaticMeshComponent> Preview;
+	TArray<TObjectPtr<UMeshComponent>> PreviewMeshes;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PreviewMaterial;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInterface> PreviewBaseMaterial;
+	TObjectPtr<UMaterialInstanceDynamic> TargetMaterial;
 
+	// PreviewMeshes와 같은 순서. 놓을 위치에서 본 자리
+	TArray<FTransform> PreviewOffsets;
+
+	// 바라보고 있거나 옮기는 중인 액터
+	TWeakObjectPtr<AActor> Target;
+
+	FFootprint Footprint;
+
+	// 옮기는 대상의 원래 자리. 새로 지을 때는 원점
+	FTransform SourceTransform;
 	FTransform PlacementTransform;
+
+	// 바닥에서 액터 위치까지의 높이. 가운데가 기준점인 광석은 바닥보다 위에 있음
+	double HeightOffset = 0.0;
+
 	EMode Mode = EMode::None;
-	int32 RotationStep = 0;
+	float PlacementYaw = 0.0f;
 	bool bCanPlace = false;
 };

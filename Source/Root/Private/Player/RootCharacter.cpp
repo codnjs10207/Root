@@ -316,7 +316,7 @@ void ARootCharacter::StartGuard()
 {
 	if (Build->IsBuilding())
 	{
-		Build->Cancel();
+		Build->GoBack();
 		return;
 	}
 

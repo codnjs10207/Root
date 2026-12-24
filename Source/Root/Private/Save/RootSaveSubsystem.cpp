@@ -2,6 +2,7 @@
 
 #include "Building/RootBuildableData.h"
 #include "Building/RootBuilding.h"
+#include "Building/RootRelocation.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "Engine/World.h"
@@ -40,6 +41,10 @@ bool URootSaveSubsystem::LoadProgress()
 		UE_LOG(LogRootSave, Error, TEXT("Failed to load save slot %s. Starting a new game."), *SlotName);
 		return false;
 	}
+
+	// 온실이 주변 타일을 찾기 전에 농장부터 옮긴 자리로 보냄
+	MovedActors = SaveGame->MovedActors;
+	RestoreMovedActors();
 
 	// 날씨가 바뀌면 타일이 젖을 수 있으므로 타일보다 먼저 복원
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
@@ -132,6 +137,7 @@ void URootSaveSubsystem::SaveProgress()
 	SaveGame->Quests = RootGameState->GetQuests()->GetState();
 	SaveGame->Skills = RootPlayerState->GetSkills()->GetState();
 	SaveGame->RemainingCounts = RemainingCounts;
+	SaveGame->MovedActors = MovedActors;
 
 	for (const ARootFarmGrid* Grid : TActorRange<ARootFarmGrid>(GetWorld()))
 	{
@@ -184,6 +190,32 @@ void URootSaveSubsystem::DeleteProgress()
 void URootSaveSubsystem::RecordRemaining(const AActor* Source, int32 RemainingCount)
 {
 	RemainingCounts.Add(Source->GetFName(), RemainingCount);
+}
+
+void URootSaveSubsystem::RecordMoved(const AActor& Target)
+{
+	if (Target.IsNetStartupActor())
+	{
+		MovedActors.Add(Target.GetFName(), Target.GetActorTransform());
+	}
+}
+
+void URootSaveSubsystem::RestoreMovedActors()
+{
+	// 옮기는 동안 액터 목록이 바뀌지 않도록 대상을 먼저 모음
+	TArray<AActor*> Targets;
+	for (AActor* Actor : TActorRange<AActor>(GetWorld()))
+	{
+		if (Actor->IsNetStartupActor() && MovedActors.Contains(Actor->GetFName()))
+		{
+			Targets.Add(Actor);
+		}
+	}
+
+	for (AActor* Target : Targets)
+	{
+		RootRelocation::MoveTo(*Target, MovedActors[Target->GetFName()]);
+	}
 }
 
 FString URootSaveSubsystem::GetSlotName() const
