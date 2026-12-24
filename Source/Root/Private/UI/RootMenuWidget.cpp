@@ -60,7 +60,7 @@ void URootMenuWidget::AddText(const FText& Text)
 }
 
 void URootMenuWidget::AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked,
-	const FText& Description)
+	const FText& Description, UTexture2D* Icon)
 {
 	if (!EntryWidgetClass)
 	{
@@ -69,7 +69,7 @@ void URootMenuWidget::AddEntry(const FText& Name, const FText& Detail, bool bAva
 	}
 
 	URootMenuEntryWidget* Entry = CreateWidget<URootMenuEntryWidget>(this, EntryWidgetClass);
-	Entry->SetEntry(Name, Detail, Description, bAvailable, [this, Action = MoveTemp(OnClicked)]()
+	Entry->SetEntry(Name, Detail, Description, Icon, bAvailable, [this, Action = MoveTemp(OnClicked)]()
 	{
 		Action();
 

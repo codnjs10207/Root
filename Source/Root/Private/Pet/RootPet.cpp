@@ -210,7 +210,8 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 				{
 					WeakThis->Feed(Food, WeakFeeder.Get());
 				}
-			});
+			},
+			FText::GetEmpty(), Food->Icon);
 	}
 }
 
@@ -240,7 +241,8 @@ void ARootPet::AddDyeEntries(URootMenuWidget& Menu, const APawn* Interactor)
 				{
 					WeakThis->Dye(DyeItem, WeakPainter.Get());
 				}
-			});
+			},
+			FText::GetEmpty(), DyeItem->Icon);
 	}
 	if (bDyed)
 	{

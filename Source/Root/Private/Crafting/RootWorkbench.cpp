@@ -104,7 +104,8 @@ void ARootWorkbench::BuildMenu(URootMenuWidget& Menu, ARootCharacter* User) cons
 				{
 					Craft(*Recipe, *WeakUser);
 				}
-			});
+			},
+			FText::GetEmpty(), Recipe->Result.Item->Icon);
 	}
 }
 

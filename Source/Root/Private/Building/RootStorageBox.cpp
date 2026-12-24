@@ -107,7 +107,8 @@ void ARootStorageBox::BuildMenu(URootMenuWidget& Menu, ARootPlayerState* User)
 					{
 						MoveItem(*From, *To, Item);
 					}
-				});
+				},
+				FText::GetEmpty(), Item->Icon);
 		}
 	};
 

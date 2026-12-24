@@ -174,7 +174,7 @@ void ARootMerchant::BuildMenu(URootMenuWidget& Menu, ARootPlayerState* Customer)
 					WeakThis->Buy(WeakCustomer.Get(), Item);
 				}
 			},
-			Item->Description);
+			Item->Description, Item->Icon);
 	}
 
 	Menu.AddHeader(LOCTEXT("SellHeader", "판매"));
@@ -199,7 +199,7 @@ void ARootMerchant::BuildMenu(URootMenuWidget& Menu, ARootPlayerState* Customer)
 					WeakThis->Sell(WeakCustomer.Get(), Item);
 				}
 			},
-			Item->Description);
+			Item->Description, Item->Icon);
 	}
 }
 

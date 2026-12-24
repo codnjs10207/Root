@@ -8,6 +8,7 @@ class UButton;
 class UPanelWidget;
 class URootMenuEntryWidget;
 class UTextBlock;
+class UTexture2D;
 
 // 상점, 펫, 건축 등이 함께 쓰는 목록 창. 내용은 여는 쪽에서 채움
 UCLASS(Abstract)
@@ -25,7 +26,7 @@ public:
 	void AddHeader(const FText& Text);
 	void AddText(const FText& Text);
 	void AddEntry(const FText& Name, const FText& Detail, bool bAvailable, TFunction<void()> OnClicked,
-		const FText& Description = FText::GetEmpty());
+		const FText& Description = FText::GetEmpty(), UTexture2D* Icon = nullptr);
 
 protected:
 	virtual void NativeOnInitialized() override;
