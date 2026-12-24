@@ -18,6 +18,7 @@
 #include "UI/RootMapWidget.h"
 #include "UI/RootMenuWidget.h"
 #include "UI/RootPrologueWidget.h"
+#include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootPlayerController"
 
@@ -37,6 +38,9 @@ namespace
 ARootPlayerController::ARootPlayerController()
 {
 	SleepComponent = CreateDefaultSubobject<URootSleepComponent>(TEXT("SleepComponent"));
+
+	static ConstructorHelpers::FObjectFinder<UInputAction> JumpFinder(TEXT("/Game/Input/Actions/IA_Jump.IA_Jump"));
+	JumpAction = JumpFinder.Object;
 }
 
 void ARootPlayerController::BeginPlay()

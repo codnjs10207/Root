@@ -27,6 +27,7 @@ public:
 	UInputAction* GetMoveAction() const { return MoveAction; }
 	UInputAction* GetLookAction() const { return LookAction; }
 	UInputAction* GetMouseLookAction() const { return MouseLookAction; }
+	UInputAction* GetJumpAction() const { return JumpAction; }
 	UInputAction* GetInteractAction() const { return InteractAction; }
 	UInputAction* GetQuickSwitchAction() const { return QuickSwitchAction; }
 	UInputAction* GetInventoryAction() const { return InventoryAction; }
@@ -95,6 +96,9 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> MouseLookAction;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Input")
+	TObjectPtr<UInputAction> JumpAction;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> InteractAction;

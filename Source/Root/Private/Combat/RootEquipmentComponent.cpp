@@ -19,6 +19,9 @@ namespace
 	constexpr float RootArcOpacity = 0.9f;
 	constexpr float RootEffectGlow = 1.6f;
 
+	// 팔이 앞으로 나오는 순간부터 궤적을 보여 줌
+	constexpr float RootArcDelay = 0.08f;
+
 	const FName RootOpacityParameter(TEXT("Opacity"));
 
 	// 기본 자세에서 뼈의 위치와 방향을 메시 기준으로 구함
@@ -157,7 +160,7 @@ UStaticMeshComponent* URootEquipmentComponent::CreateEffect(UStaticMesh* Mesh, T
 
 void URootEquipmentComponent::HandleAttackStarted()
 {
-	ArcTimeLeft = ArcDuration;
+	ArcTimeLeft = ArcDuration + RootArcDelay;
 	SetComponentTickEnabled(true);
 }
 
@@ -173,8 +176,8 @@ void URootEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickType
 
 	// 궤적은 오른쪽에서 왼쪽으로 쓸고 지나가며 옅어짐
 	ArcTimeLeft = FMath::Max(ArcTimeLeft - DeltaTime, 0.0f);
-	const float ArcProgress = 1.0f - ArcTimeLeft / ArcDuration;
-	Arc->SetVisibility(ArcTimeLeft > 0.0f);
+	const float ArcProgress = FMath::Max(1.0f - ArcTimeLeft / ArcDuration, 0.0f);
+	Arc->SetVisibility(ArcTimeLeft > 0.0f && ArcTimeLeft <= ArcDuration);
 	Arc->SetRelativeRotation(FRotator(0.0f, FMath::Lerp(55.0f, -55.0f, ArcProgress), -18.0f));
 	if (ArcMaterial)
 	{

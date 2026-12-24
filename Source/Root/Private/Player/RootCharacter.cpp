@@ -55,6 +55,10 @@ ARootCharacter::ARootCharacter()
 	bUseControllerRotationRoll = false;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+
+	// 약 1m까지 뛰므로 농장 테두리(120cm)는 넘지 못함
+	GetCharacterMovement()->JumpZVelocity = 450.0f;
+	GetCharacterMovement()->AirControl = 0.35f;
 }
 
 void ARootCharacter::BeginPlay()
@@ -172,6 +176,12 @@ void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	if (UInputAction* MouseLookAction = PlayerController->GetMouseLookAction())
 	{
 		EnhancedInput->BindAction(MouseLookAction, ETriggerEvent::Triggered, this, &ARootCharacter::Look);
+	}
+
+	if (UInputAction* JumpAction = PlayerController->GetJumpAction())
+	{
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Started, this, &ACharacter::Jump);
+		EnhancedInput->BindAction(JumpAction, ETriggerEvent::Completed, this, &ACharacter::StopJumping);
 	}
 
 	if (UInputAction* InteractAction = PlayerController->GetInteractAction())
