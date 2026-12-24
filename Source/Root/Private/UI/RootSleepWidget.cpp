@@ -2,8 +2,19 @@
 
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
+#include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootSleepWidget"
+
+void URootSleepWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	if (DayText)
+	{
+		URootUIStyle::ApplyTitle(*DayText);
+	}
+}
 
 void URootSleepWidget::SetDay(int32 Day)
 {

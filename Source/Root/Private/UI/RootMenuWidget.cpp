@@ -17,6 +17,7 @@ void URootMenuWidget::NativeOnInitialized()
 
 	CloseButton->OnClicked.AddDynamic(this, &URootMenuWidget::HandleCloseClicked);
 
+	URootUIStyle::ApplyFonts(*WidgetTree);
 	URootUIStyle::ApplyWindow(*EntryList);
 	URootUIStyle::ApplyTitle(*TitleText);
 	URootUIStyle::ApplyButton(*CloseButton);
@@ -57,6 +58,7 @@ void URootMenuWidget::AddHeader(const FText& Text)
 {
 	UTextBlock* Header = WidgetTree->ConstructWidget<UTextBlock>();
 	Header->SetText(Text);
+	Header->SetAutoWrapText(true);
 	URootUIStyle::ApplyTitle(*Header);
 	EntryList->AddChild(Header);
 }
@@ -71,6 +73,7 @@ void URootMenuWidget::AddText(const FText& Text)
 	FSlateFontInfo Font = TextBlock->GetFont();
 	Font.Size = TextFontSize;
 	TextBlock->SetFont(Font);
+	URootUIStyle::ApplyText(*TextBlock);
 	EntryList->AddChild(TextBlock);
 }
 

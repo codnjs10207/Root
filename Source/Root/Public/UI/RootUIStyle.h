@@ -6,6 +6,7 @@
 
 class UButton;
 class UCanvasPanel;
+class UFontFace;
 class UProgressBar;
 class UTextBlock;
 class UTexture2D;
@@ -25,6 +26,12 @@ public:
 	static FLinearColor GetTextColor();
 	static FLinearColor GetTitleColor();
 
+	// 위젯의 모든 글을 본문 글꼴로 바꿈. 크기는 디자이너에서 정한 값을 그대로 씀
+	static void ApplyFonts(const UWidgetTree& WidgetTree);
+
+	static void ApplyText(UTextBlock& Text);
+	static void ApplyTitle(UTextBlock& Text);
+
 	// Content를 감싼 Border를 톱니 틀 창으로 바꿈
 	static void ApplyWindow(const UWidget& Content);
 
@@ -33,7 +40,6 @@ public:
 
 	static void ApplyButton(UButton& Button);
 	static void ApplyProgressBar(UProgressBar& Bar);
-	static void ApplyTitle(UTextBlock& Text);
 
 	// 캔버스에 놓인 위젯을 작은 판으로 감쌈. 판의 크기는 내용에 맞춰짐
 	static void WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content);
@@ -48,6 +54,9 @@ public:
 	static void AddStoryWindow(UWidgetTree& WidgetTree, UCanvasPanel& Canvas);
 
 private:
+	UPROPERTY()
+	TObjectPtr<UFontFace> FontFace;
+
 	UPROPERTY()
 	TObjectPtr<UTexture2D> WindowTexture;
 

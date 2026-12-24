@@ -12,6 +12,7 @@ void URootEndingWidget::NativeOnInitialized()
 
 	ContinueButton->OnClicked.AddDynamic(this, &URootEndingWidget::HandleContinueClicked);
 
+	URootUIStyle::ApplyFonts(*WidgetTree);
 	URootUIStyle::ApplyButton(*ContinueButton);
 	if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(ContinueButton->GetParent()))
 	{

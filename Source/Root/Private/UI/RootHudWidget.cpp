@@ -111,6 +111,7 @@ ARootPlayerState* URootHudWidget::GetRootPlayerState() const
 
 void URootHudWidget::ApplyStyle()
 {
+	URootUIStyle::ApplyFonts(*WidgetTree);
 	for (UTextBlock* Text : { DayText.Get(), WeatherText.Get(), SeedText.Get(), PromptText.Get(), MessageText.Get(), CoinText.Get(), QuestText.Get() })
 	{
 		if (Text)

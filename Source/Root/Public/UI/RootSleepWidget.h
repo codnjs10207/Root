@@ -20,6 +20,8 @@ public:
 	void UpdateTransition(float Opacity, float ElapsedTime);
 
 protected:
+	virtual void NativeOnInitialized() override;
+
 	UPROPERTY(BlueprintReadOnly, Category = "Sleep", meta = (BindWidget))
 	TObjectPtr<UTextBlock> DayText;
 

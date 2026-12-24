@@ -17,9 +17,15 @@ void URootMenuEntryWidget::NativeOnInitialized()
 	EntryButton->OnClicked.AddDynamic(this, &URootMenuEntryWidget::HandleClicked);
 	CreateIconImage();
 
+	URootUIStyle::ApplyFonts(*WidgetTree);
 	URootUIStyle::ApplyButton(*EntryButton);
 	NameText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
 	DetailText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTitleColor()));
+	if (DescriptionText)
+	{
+		// 글꼴이 줄의 아래쪽에 그려져서 설명의 마지막 줄이 테두리에 닿지 않게 띄움
+		DescriptionText->SetMargin(FMargin(0.0f, 0.0f, 0.0f, 6.0f));
+	}
 }
 
 void URootMenuEntryWidget::CreateIconImage()

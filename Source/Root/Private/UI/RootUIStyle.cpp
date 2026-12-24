@@ -8,7 +8,10 @@
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Engine/FontFace.h"
 #include "Engine/Texture2D.h"
+#include "Fonts/CompositeFont.h"
+#include "Styling/CoreStyle.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
 #include "UObject/ConstructorHelpers.h"
@@ -44,6 +47,20 @@ namespace
 		return MakeBoxBrush(Texture, FVector2D(96.0, 96.0), 20.0f);
 	}
 
+	TSharedPtr<const FCompositeFont> MakeFont(const UFontFace* Face)
+	{
+		const TSharedRef<FStandaloneCompositeFont> Font = MakeShared<FStandaloneCompositeFont>();
+		Font->DefaultTypeface.Fonts.Emplace_GetRef(TEXT("Default")).Font = FFontData(Face);
+		// "장마·뇌우"의 가운뎃점처럼 글꼴에 없는 글자는 엔진 기본 글꼴로 그림
+		Font->FallbackTypeface.Typeface = FCoreStyle::GetDefaultFont()->DefaultTypeface;
+		return Font;
+	}
+
+	void SetFontFace(UTextBlock& Text, const TSharedPtr<const FCompositeFont>& Font)
+	{
+		Text.SetFont(FSlateFontInfo(Font, Text.GetFont().Size, TEXT("Default")));
+	}
+
 	UBorder* FindBorder(const UWidget& Content)
 	{
 		for (UPanelWidget* Parent = Content.GetParent(); Parent; Parent = Parent->GetParent())
@@ -69,6 +86,7 @@ namespace
 
 URootUIStyle::URootUIStyle()
 {
+	static ConstructorHelpers::FObjectFinder<UFontFace> FontFinder(TEXT("/Game/Root/Art/Fonts/DoHyeon"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> WindowFinder(TEXT("/Game/Root/Art/UI/T_UI_Window"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PlateFinder(TEXT("/Game/Root/Art/UI/T_UI_Plate"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SmallPlateFinder(TEXT("/Game/Root/Art/UI/T_UI_PlateSmall"));
@@ -78,6 +96,7 @@ URootUIStyle::URootUIStyle()
 	static ConstructorHelpers::FObjectFinder<UTexture2D> BarBackFinder(TEXT("/Game/Root/Art/UI/T_UI_BarBack"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> BarFillFinder(TEXT("/Game/Root/Art/UI/T_UI_BarFill"));
 
+	FontFace = FontFinder.Object;
 	WindowTexture = WindowFinder.Object;
 	PlateTexture = PlateFinder.Object;
 	SmallPlateTexture = SmallPlateFinder.Object;
@@ -96,6 +115,34 @@ FLinearColor URootUIStyle::GetTextColor()
 FLinearColor URootUIStyle::GetTitleColor()
 {
 	return FLinearColor::FromSRGBColor(FColor(236, 188, 108));
+}
+
+void URootUIStyle::ApplyFonts(const UWidgetTree& WidgetTree)
+{
+	WidgetTree.ForEachWidget([](UWidget* Widget)
+	{
+		if (UTextBlock* Text = Cast<UTextBlock>(Widget))
+		{
+			ApplyText(*Text);
+		}
+	});
+}
+
+void URootUIStyle::ApplyText(UTextBlock& Text)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (Style->FontFace)
+	{
+		// 종료할 때 엔진보다 늦게 지워지지 않도록 일부러 해제하지 않음
+		static const TSharedPtr<const FCompositeFont>& Font = *new TSharedPtr<const FCompositeFont>(MakeFont(Style->FontFace));
+		SetFontFace(Text, Font);
+	}
+}
+
+void URootUIStyle::ApplyTitle(UTextBlock& Text)
+{
+	Text.SetColorAndOpacity(FSlateColor(GetTitleColor()));
+	ApplyText(Text);
 }
 
 void URootUIStyle::ApplyWindow(const UWidget& Content)
@@ -180,11 +227,6 @@ void URootUIStyle::ApplyProgressBar(UProgressBar& Bar)
 	{
 		CanvasSlot->SetSize(FVector2D(CanvasSlot->GetSize().X, TextureSize.Y));
 	}
-}
-
-void URootUIStyle::ApplyTitle(UTextBlock& Text)
-{
-	Text.SetColorAndOpacity(FSlateColor(GetTitleColor()));
 }
 
 void URootUIStyle::WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content)

@@ -1,5 +1,6 @@
 #include "UI/RootInventorySlotWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Image.h"
 #include "Components/OverlaySlot.h"
 #include "Components/TextBlock.h"
@@ -12,6 +13,7 @@ void URootInventorySlotWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
+	URootUIStyle::ApplyFonts(*WidgetTree);
 	URootUIStyle::ApplySlot(*IconImage);
 	NameText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
 	CountText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));

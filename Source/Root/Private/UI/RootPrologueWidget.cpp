@@ -26,6 +26,7 @@ void URootPrologueWidget::NativeOnInitialized()
 
 	NextButton->OnClicked.AddDynamic(this, &URootPrologueWidget::HandleNextClicked);
 
+	URootUIStyle::ApplyFonts(*WidgetTree);
 	URootUIStyle::ApplyButton(*NextButton);
 	StoryText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
 	if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(NextButton->GetParent()))

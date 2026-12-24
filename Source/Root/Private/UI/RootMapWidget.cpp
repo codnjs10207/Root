@@ -19,6 +19,7 @@ void URootMapWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
+	URootUIStyle::ApplyFonts(*WidgetTree);
 	URootUIStyle::ApplyWindow(*AreaText);
 	URootUIStyle::ApplyTitle(*AreaText);
 
@@ -117,6 +118,7 @@ UTextBlock* URootMapWidget::AddMarkerText()
 	FSlateFontInfo Font = MarkerText->GetFont();
 	Font.Size = MarkerFontSize;
 	MarkerText->SetFont(Font);
+	URootUIStyle::ApplyText(*MarkerText);
 	MapCanvas->AddChildToCanvas(MarkerText)->SetAutoSize(true);
 	return MarkerText;
 }
