@@ -244,11 +244,6 @@ void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 	{
 		EnhancedInput->BindAction(MapAction, ETriggerEvent::Started, this, &ARootCharacter::ToggleMap);
 	}
-
-	if (UInputAction* SystemAction = PlayerController->GetSystemAction())
-	{
-		EnhancedInput->BindAction(SystemAction, ETriggerEvent::Started, this, &ARootCharacter::OpenSystemMenu);
-	}
 }
 
 void ARootCharacter::Move(const FInputActionValue& Value)
@@ -436,14 +431,6 @@ void ARootCharacter::ToggleMap()
 	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
 	{
 		PlayerController->ToggleMap();
-	}
-}
-
-void ARootCharacter::OpenSystemMenu()
-{
-	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
-	{
-		PlayerController->OpenSystemMenu();
 	}
 }
 

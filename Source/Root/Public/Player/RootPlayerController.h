@@ -40,7 +40,6 @@ public:
 	UInputAction* GetSkillAction() const { return SkillAction; }
 	UInputAction* GetJournalAction() const { return JournalAction; }
 	UInputAction* GetMapAction() const { return MapAction; }
-	UInputAction* GetSystemAction() const { return SystemAction; }
 
 	URootSleepComponent* GetSleepComponent() const { return SleepComponent; }
 
@@ -140,9 +139,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Input")
 	TObjectPtr<UInputAction> MapAction;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Input")
-	TObjectPtr<UInputAction> SystemAction;
-
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<URootHudWidget> HudWidgetClass;
 
@@ -174,7 +170,9 @@ private:
 
 	// 창이 열린 동안에는 캐릭터의 입력이 꺼지므로 닫는 키는 컨트롤러가 받음
 	void HandleToggleAction(const FInputActionInstance& Instance);
-	void HandleCloseKey();
+
+	// 맨 위의 창이나 건축을 끝내고, 끝낼 것이 없으면 시스템 메뉴를 엶
+	void HandleEscapeKey();
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootHudWidget> HudWidget;

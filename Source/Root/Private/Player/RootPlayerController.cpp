@@ -1,5 +1,6 @@
 #include "Player/RootPlayerController.h"
 
+#include "Building/RootBuildComponent.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Core/RootGameMode.h"
 #include "DayCycle/RootSleepComponent.h"
@@ -14,6 +15,7 @@
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Player/RootCharacter.h"
 #include "Save/RootSaveSubsystem.h"
 #include "TimerManager.h"
 #include "UI/RootEndingWidget.h"
@@ -82,7 +84,7 @@ void ARootPlayerController::SetupInputComponent()
 	{
 		const UInputAction* ToggleActions[] =
 		{
-			InteractAction, InventoryAction, BuildAction, SkillAction, JournalAction, MapAction, SystemAction
+			InteractAction, InventoryAction, BuildAction, SkillAction, JournalAction, MapAction
 		};
 		for (const UInputAction* ToggleAction : ToggleActions)
 		{
@@ -93,8 +95,8 @@ void ARootPlayerController::SetupInputComponent()
 		}
 	}
 
-	// 닫기는 다른 키로 바꿀 일이 없으므로 Input Action 에셋 없이 바로 연결
-	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleCloseKey);
+	// ESC는 다른 키로 바꿀 일이 없으므로 Input Action 에셋 없이 바로 연결
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleEscapeKey);
 }
 
 void ARootPlayerController::HandleToggleAction(const FInputActionInstance& Instance)
@@ -120,7 +122,7 @@ void ARootPlayerController::HandleToggleAction(const FInputActionInstance& Insta
 	}
 }
 
-void ARootPlayerController::HandleCloseKey()
+void ARootPlayerController::HandleEscapeKey()
 {
 	// 한 번에 맨 위의 창 하나만 닫음
 	if (IsModalOpen())
@@ -137,6 +139,18 @@ void ARootPlayerController::HandleCloseKey()
 	else if (IsRootWindowOpen(InventoryWidget))
 	{
 		ToggleInventory();
+	}
+	else if (const ARootCharacter* RootCharacter = GetPawn<ARootCharacter>())
+	{
+		// 자는 동안이나 엔딩 장면처럼 조작이 막힌 때에는 열지 않음
+		if (RootCharacter->GetBuild()->IsBuilding())
+		{
+			RootCharacter->GetBuild()->Cancel();
+		}
+		else if (RootCharacter->InputEnabled())
+		{
+			OpenSystemMenu();
+		}
 	}
 }
 
@@ -209,7 +223,8 @@ void ARootPlayerController::OpenSystemMenu()
 				"E 상호작용, R 씨앗 바꾸기\n"
 				"왼쪽 클릭 공격, 오른쪽 클릭 방패, 왼쪽 Shift 대시, Q 소모품\n"
 				"I 가방, K 스킬, B 건축, P 펫 부르기, J 일지, M 지도\n"
-				"창은 ESC나 창을 연 키를 다시 누르면 닫힘"));
+				"창은 ESC나 창을 연 키를 다시 누르면 닫힘\n"
+				"열린 창이 없을 때 ESC를 누르면 이 메뉴가 열림"));
 
 			Menu.AddHeader(LOCTEXT("GameHeader", "게임"));
 			Menu.AddEntry(LOCTEXT("Quit", "게임 종료"), LOCTEXT("QuitDetail", "마지막으로 잔 뒤의 진행은 저장되지 않음"), true,
@@ -217,8 +232,7 @@ void ARootPlayerController::OpenSystemMenu()
 				{
 					UKismetSystemLibrary::QuitGame(WeakThis.Get(), WeakThis.Get(), EQuitPreference::Quit, false);
 				});
-		},
-		SystemAction);
+		});
 }
 
 void ARootPlayerController::ShowPrologue()

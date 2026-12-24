@@ -82,7 +82,6 @@ private:
 	void OpenSkillMenu();
 	void OpenJournal();
 	void ToggleMap();
-	void OpenSystemMenu();
 
 	// 스킬, 웅덩이, 날씨에 맞춰 이동 속도와 바닥의 미끄러운 정도를 다시 계산
 	void UpdateMovement();
