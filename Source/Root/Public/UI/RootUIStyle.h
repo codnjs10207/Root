@@ -1,0 +1,71 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "UObject/Object.h"
+#include "RootUIStyle.generated.h"
+
+class UButton;
+class UCanvasPanel;
+class UProgressBar;
+class UTextBlock;
+class UTexture2D;
+class UWidget;
+class UWidgetTree;
+struct FSlateBrush;
+
+// 모든 창이 함께 쓰는 스팀펑크 모양. 위젯을 처음 만들 때 한 번 입히고, 그림이 없으면 디자이너의 모습을 그대로 둠
+UCLASS()
+class ROOT_API URootUIStyle : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	URootUIStyle();
+
+	static FLinearColor GetTextColor();
+	static FLinearColor GetTitleColor();
+
+	// Content를 감싼 Border를 톱니 틀 창으로 바꿈
+	static void ApplyWindow(const UWidget& Content);
+
+	// Content를 감싼 Border를 아이템 칸으로 바꿈
+	static void ApplySlot(const UWidget& Content);
+
+	static void ApplyButton(UButton& Button);
+	static void ApplyProgressBar(UProgressBar& Bar);
+	static void ApplyTitle(UTextBlock& Text);
+
+	// 캔버스에 놓인 위젯을 작은 판으로 감쌈. 판의 크기는 내용에 맞춰짐
+	static void WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content);
+
+	// WrapInPlate로 감싼 판을 반환. 감싸지 않았으면 위젯 자신을 반환
+	static UWidget& GetPlate(UWidget& Content);
+
+	// 캔버스의 다른 위젯 뒤에 작은 판을 놓음
+	static void AddPlateBehind(UWidgetTree& WidgetTree, UCanvasPanel& Canvas, const FVector2D& Position, const FVector2D& Size);
+
+	// 화면 전체를 덮는 이야기 화면의 가운데에 창을 놓음. 캔버스의 첫 위젯은 어두운 배경이어야 함
+	static void AddStoryWindow(UWidgetTree& WidgetTree, UCanvasPanel& Canvas);
+
+private:
+	UPROPERTY()
+	TObjectPtr<UTexture2D> WindowTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> PlateTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> SlotTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> ButtonTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> ButtonHoverTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BarBackTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BarFillTexture;
+};

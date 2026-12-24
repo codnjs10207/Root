@@ -8,6 +8,7 @@
 #include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Engine/Texture2D.h"
+#include "UI/RootUIStyle.h"
 
 void URootMenuEntryWidget::NativeOnInitialized()
 {
@@ -15,6 +16,10 @@ void URootMenuEntryWidget::NativeOnInitialized()
 
 	EntryButton->OnClicked.AddDynamic(this, &URootMenuEntryWidget::HandleClicked);
 	CreateIconImage();
+
+	URootUIStyle::ApplyButton(*EntryButton);
+	NameText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
+	DetailText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTitleColor()));
 }
 
 void URootMenuEntryWidget::CreateIconImage()

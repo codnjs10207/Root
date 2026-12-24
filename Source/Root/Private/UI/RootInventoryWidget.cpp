@@ -1,10 +1,27 @@
 #include "UI/RootInventoryWidget.h"
 
+#include "Components/PanelWidget.h"
+#include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
 #include "Core/RootPlayerState.h"
 #include "GameFramework/PlayerController.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "UI/RootInventorySlotWidget.h"
+#include "UI/RootUIStyle.h"
+
+void URootInventoryWidget::NativeOnInitialized()
+{
+	Super::NativeOnInitialized();
+
+	URootUIStyle::ApplyWindow(*SlotGrid);
+
+	// 격자 위의 글은 창 제목
+	const UPanelWidget* Column = SlotGrid->GetParent();
+	if (UTextBlock* Title = Column ? Cast<UTextBlock>(Column->GetChildAt(0)) : nullptr)
+	{
+		URootUIStyle::ApplyTitle(*Title);
+	}
+}
 
 void URootInventoryWidget::NativeConstruct()
 {

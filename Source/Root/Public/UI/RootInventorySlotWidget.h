@@ -18,6 +18,8 @@ public:
 	void SetStack(const FRootItemStack& Stack);
 
 protected:
+	virtual void NativeOnInitialized() override;
+
 	// 아이콘이 없는 아이템은 이름으로 표시
 	UPROPERTY(BlueprintReadOnly, Category = "Inventory", meta = (BindWidget))
 	TObjectPtr<UTextBlock> NameText;

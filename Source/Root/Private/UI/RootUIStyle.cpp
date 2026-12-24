@@ -1,0 +1,276 @@
+#include "UI/RootUIStyle.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/Button.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
+#include "Components/ProgressBar.h"
+#include "Components/TextBlock.h"
+#include "Engine/Texture2D.h"
+#include "Styling/SlateBrush.h"
+#include "Styling/SlateTypes.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	// 창의 내용이 모서리 톱니에 닿지 않는 간격
+	constexpr float RootWindowPadding = 54.0f;
+	constexpr float RootSlotPadding = 4.0f;
+	const FMargin RootPlatePadding(26.0f, 6.0f);
+	const FVector2D RootStoryWindowSize(1160.0, 560.0);
+
+	// 모서리는 그림의 크기 그대로 두고 가운데만 늘어나는 붓. EdgeSize는 모서리의 픽셀 크기
+	FSlateBrush MakeBoxBrush(UTexture2D* Texture, const FVector2D& TextureSize, float EdgeSize,
+		const FLinearColor& Tint = FLinearColor::White)
+	{
+		FSlateBrush Brush;
+		Brush.SetResourceObject(Texture);
+		Brush.DrawAs = ESlateBrushDrawType::Box;
+		Brush.ImageSize = TextureSize;
+		Brush.Margin = FMargin(EdgeSize / TextureSize.X, EdgeSize / TextureSize.Y);
+		Brush.TintColor = FSlateColor(Tint);
+		return Brush;
+	}
+
+	FSlateBrush MakeWindowBrush(UTexture2D* Texture)
+	{
+		return MakeBoxBrush(Texture, FVector2D(320.0, 320.0), 90.0f);
+	}
+
+	FSlateBrush MakePlateBrush(UTexture2D* Texture)
+	{
+		return MakeBoxBrush(Texture, FVector2D(96.0, 96.0), 20.0f);
+	}
+
+	UBorder* FindBorder(const UWidget& Content)
+	{
+		for (UPanelWidget* Parent = Content.GetParent(); Parent; Parent = Parent->GetParent())
+		{
+			if (UBorder* Border = Cast<UBorder>(Parent))
+			{
+				return Border;
+			}
+		}
+
+		return nullptr;
+	}
+
+	UImage* AddBackdrop(UWidgetTree& WidgetTree, UCanvasPanel& Canvas, const FSlateBrush& Brush, int32 ZOrder)
+	{
+		UImage* Backdrop = WidgetTree.ConstructWidget<UImage>();
+		Backdrop->SetBrush(Brush);
+		Backdrop->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Canvas.AddChildToCanvas(Backdrop)->SetZOrder(ZOrder);
+		return Backdrop;
+	}
+}
+
+URootUIStyle::URootUIStyle()
+{
+	static ConstructorHelpers::FObjectFinder<UTexture2D> WindowFinder(TEXT("/Game/Root/Art/UI/T_UI_Window"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> PlateFinder(TEXT("/Game/Root/Art/UI/T_UI_Plate"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> SlotFinder(TEXT("/Game/Root/Art/UI/T_UI_Slot"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonFinder(TEXT("/Game/Root/Art/UI/T_UI_Button"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonHoverFinder(TEXT("/Game/Root/Art/UI/T_UI_ButtonHover"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> BarBackFinder(TEXT("/Game/Root/Art/UI/T_UI_BarBack"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> BarFillFinder(TEXT("/Game/Root/Art/UI/T_UI_BarFill"));
+
+	WindowTexture = WindowFinder.Object;
+	PlateTexture = PlateFinder.Object;
+	SlotTexture = SlotFinder.Object;
+	ButtonTexture = ButtonFinder.Object;
+	ButtonHoverTexture = ButtonHoverFinder.Object;
+	BarBackTexture = BarBackFinder.Object;
+	BarFillTexture = BarFillFinder.Object;
+}
+
+FLinearColor URootUIStyle::GetTextColor()
+{
+	return FLinearColor::FromSRGBColor(FColor(242, 229, 200));
+}
+
+FLinearColor URootUIStyle::GetTitleColor()
+{
+	return FLinearColor::FromSRGBColor(FColor(236, 188, 108));
+}
+
+void URootUIStyle::ApplyWindow(const UWidget& Content)
+{
+	UBorder* Border = FindBorder(Content);
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Border || !Style->WindowTexture)
+	{
+		return;
+	}
+
+	// 크기를 직접 정한 창은 틀이 두꺼워진 만큼 키워서 내용 자리를 지킴
+	UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Border->Slot);
+	if (CanvasSlot && !CanvasSlot->GetAutoSize())
+	{
+		const FMargin OldPadding = Border->GetPadding();
+		CanvasSlot->SetSize(CanvasSlot->GetSize() + FVector2D(
+			RootWindowPadding * 2.0f - OldPadding.Left - OldPadding.Right,
+			RootWindowPadding * 2.0f - OldPadding.Top - OldPadding.Bottom));
+	}
+
+	Border->SetBrush(MakeWindowBrush(Style->WindowTexture));
+	Border->SetBrushColor(FLinearColor::White);
+	Border->SetPadding(FMargin(RootWindowPadding));
+}
+
+void URootUIStyle::ApplySlot(const UWidget& Content)
+{
+	UBorder* Border = FindBorder(Content);
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Border || !Style->SlotTexture)
+	{
+		return;
+	}
+
+	Border->SetBrush(MakeBoxBrush(Style->SlotTexture, FVector2D(96.0, 96.0), 16.0f));
+	Border->SetBrushColor(FLinearColor::White);
+	Border->SetPadding(FMargin(RootSlotPadding));
+}
+
+void URootUIStyle::ApplyButton(UButton& Button)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->ButtonTexture || !Style->ButtonHoverTexture)
+	{
+		return;
+	}
+
+	const FVector2D TextureSize(128.0, 56.0);
+	constexpr float EdgeSize = 18.0f;
+	FButtonStyle ButtonStyle = Button.GetStyle();
+	ButtonStyle.SetNormal(MakeBoxBrush(Style->ButtonTexture, TextureSize, EdgeSize));
+	ButtonStyle.SetHovered(MakeBoxBrush(Style->ButtonHoverTexture, TextureSize, EdgeSize));
+	ButtonStyle.SetPressed(MakeBoxBrush(Style->ButtonHoverTexture, TextureSize, EdgeSize, FLinearColor(0.5f, 0.5f, 0.5f)));
+	ButtonStyle.SetDisabled(MakeBoxBrush(Style->ButtonTexture, TextureSize, EdgeSize, FLinearColor(0.35f, 0.35f, 0.35f)));
+	Button.SetStyle(ButtonStyle);
+	Button.SetBackgroundColor(FLinearColor::White);
+
+	if (UTextBlock* Label = Cast<UTextBlock>(Button.GetContent()))
+	{
+		Label->SetColorAndOpacity(FSlateColor(GetTextColor()));
+	}
+}
+
+void URootUIStyle::ApplyProgressBar(UProgressBar& Bar)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->BarBackTexture || !Style->BarFillTexture)
+	{
+		return;
+	}
+
+	const FVector2D TextureSize(64.0, 22.0);
+	constexpr float EdgeSize = 8.0f;
+	FProgressBarStyle BarStyle = Bar.GetWidgetStyle();
+	BarStyle.SetBackgroundImage(MakeBoxBrush(Style->BarBackTexture, TextureSize, EdgeSize));
+	BarStyle.SetFillImage(MakeBoxBrush(Style->BarFillTexture, TextureSize, EdgeSize));
+	Bar.SetWidgetStyle(BarStyle);
+
+	// 틀의 두께가 있으므로 그림의 높이에 맞춤
+	if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Bar.Slot))
+	{
+		CanvasSlot->SetSize(FVector2D(CanvasSlot->GetSize().X, TextureSize.Y));
+	}
+}
+
+void URootUIStyle::ApplyTitle(UTextBlock& Text)
+{
+	Text.SetColorAndOpacity(FSlateColor(GetTitleColor()));
+}
+
+void URootUIStyle::WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->PlateTexture)
+	{
+		return;
+	}
+
+	// 코인처럼 상자 안에 든 위젯은 상자째 감쌈
+	const UWidget* Target = &Content;
+	while (Target && !Cast<UCanvasPanelSlot>(Target->Slot))
+	{
+		Target = Target->GetParent();
+	}
+
+	UCanvasPanel* Canvas = Target ? Cast<UCanvasPanel>(Target->GetParent()) : nullptr;
+	if (!Canvas)
+	{
+		return;
+	}
+
+	const UCanvasPanelSlot* OldSlot = CastChecked<UCanvasPanelSlot>(Target->Slot);
+	const FAnchorData Layout = OldSlot->GetLayout();
+	const int32 ZOrder = OldSlot->GetZOrder();
+
+	UWidget* Wrapped = OldSlot->Content;
+	Wrapped->RemoveFromParent();
+
+	UBorder* Plate = WidgetTree.ConstructWidget<UBorder>();
+	Plate->SetBrush(MakePlateBrush(Style->PlateTexture));
+	Plate->SetPadding(RootPlatePadding);
+	Plate->SetVisibility(ESlateVisibility::HitTestInvisible);
+	Plate->SetContent(Wrapped);
+
+	UCanvasPanelSlot* PlateSlot = Canvas->AddChildToCanvas(Plate);
+	PlateSlot->SetLayout(Layout);
+	PlateSlot->SetAutoSize(true);
+	PlateSlot->SetZOrder(ZOrder);
+
+	// 판의 여백만큼 바깥으로 옮겨 글자는 원래 자리에 남김
+	PlateSlot->SetPosition(PlateSlot->GetPosition() + FVector2D(
+		(Layout.Alignment.X * 2.0 - 1.0) * RootPlatePadding.Left,
+		(Layout.Alignment.Y * 2.0 - 1.0) * RootPlatePadding.Top));
+}
+
+UWidget& URootUIStyle::GetPlate(UWidget& Content)
+{
+	UBorder* Plate = Cast<UBorder>(Content.GetParent());
+	return Plate ? *Plate : Content;
+}
+
+void URootUIStyle::AddPlateBehind(UWidgetTree& WidgetTree, UCanvasPanel& Canvas, const FVector2D& Position, const FVector2D& Size)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->PlateTexture)
+	{
+		return;
+	}
+
+	const UImage* Backdrop = AddBackdrop(WidgetTree, Canvas, MakePlateBrush(Style->PlateTexture), -1);
+	UCanvasPanelSlot* CanvasSlot = CastChecked<UCanvasPanelSlot>(Backdrop->Slot);
+	CanvasSlot->SetPosition(Position);
+	CanvasSlot->SetSize(Size);
+}
+
+void URootUIStyle::AddStoryWindow(UWidgetTree& WidgetTree, UCanvasPanel& Canvas)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->WindowTexture)
+	{
+		return;
+	}
+
+	// 어두운 배경과 글 사이에 끼워 넣도록 글을 앞으로 올림
+	for (int32 Index = 1; Index < Canvas.GetChildrenCount(); ++Index)
+	{
+		if (UCanvasPanelSlot* ChildSlot = Cast<UCanvasPanelSlot>(Canvas.GetChildAt(Index)->Slot))
+		{
+			ChildSlot->SetZOrder(ChildSlot->GetZOrder() + 2);
+		}
+	}
+
+	const UImage* Backdrop = AddBackdrop(WidgetTree, Canvas, MakeWindowBrush(Style->WindowTexture), 1);
+	UCanvasPanelSlot* CanvasSlot = CastChecked<UCanvasPanelSlot>(Backdrop->Slot);
+	CanvasSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+	CanvasSlot->SetAlignment(FVector2D(0.5, 0.5));
+	CanvasSlot->SetPosition(FVector2D::ZeroVector);
+	CanvasSlot->SetSize(RootStoryWindowSize);
+}

@@ -21,6 +21,7 @@ public:
 	void ShowMessage(const FText& Message);
 
 protected:
+	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
@@ -59,6 +60,9 @@ protected:
 private:
 	ARootGameState* GetRootGameState() const;
 	ARootPlayerState* GetRootPlayerState() const;
+
+	// 글자가 하늘이나 바닥에 묻히지 않게 뒤에 판을 댐
+	void ApplyStyle();
 
 	void UpdateBars();
 	void UpdatePrompt();

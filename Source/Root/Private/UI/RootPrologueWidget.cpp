@@ -1,8 +1,11 @@
 #include "UI/RootPrologueWidget.h"
 
+#include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/CanvasPanel.h"
 #include "Components/TextBlock.h"
 #include "Player/RootPlayerController.h"
+#include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootPrologueWidget"
 
@@ -22,6 +25,13 @@ void URootPrologueWidget::NativeOnInitialized()
 	Super::NativeOnInitialized();
 
 	NextButton->OnClicked.AddDynamic(this, &URootPrologueWidget::HandleNextClicked);
+
+	URootUIStyle::ApplyButton(*NextButton);
+	StoryText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
+	if (UCanvasPanel* Canvas = Cast<UCanvasPanel>(NextButton->GetParent()))
+	{
+		URootUIStyle::AddStoryWindow(*WidgetTree, *Canvas);
+	}
 	if (Pages.IsValidIndex(0))
 	{
 		StoryText->SetText(Pages[0]);

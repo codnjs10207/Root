@@ -2,10 +2,12 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/Button.h"
+#include "Components/ButtonSlot.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Player/RootPlayerController.h"
 #include "UI/RootMenuEntryWidget.h"
+#include "UI/RootUIStyle.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRootMenu, Log, All);
 
@@ -14,6 +16,17 @@ void URootMenuWidget::NativeOnInitialized()
 	Super::NativeOnInitialized();
 
 	CloseButton->OnClicked.AddDynamic(this, &URootMenuWidget::HandleCloseClicked);
+
+	URootUIStyle::ApplyWindow(*EntryList);
+	URootUIStyle::ApplyTitle(*TitleText);
+	URootUIStyle::ApplyButton(*CloseButton);
+
+	// 글자만 한 버튼은 테두리가 눌리므로 안쪽을 넓힘
+	UWidget* CloseLabel = CloseButton->GetContent();
+	if (UButtonSlot* CloseLabelSlot = CloseLabel ? Cast<UButtonSlot>(CloseLabel->Slot) : nullptr)
+	{
+		CloseLabelSlot->SetPadding(FMargin(6.0f, 7.0f));
+	}
 }
 
 void URootMenuWidget::NativeConstruct()
@@ -44,6 +57,7 @@ void URootMenuWidget::AddHeader(const FText& Text)
 {
 	UTextBlock* Header = WidgetTree->ConstructWidget<UTextBlock>();
 	Header->SetText(Text);
+	URootUIStyle::ApplyTitle(*Header);
 	EntryList->AddChild(Header);
 }
 
@@ -52,6 +66,7 @@ void URootMenuWidget::AddText(const FText& Text)
 	UTextBlock* TextBlock = WidgetTree->ConstructWidget<UTextBlock>();
 	TextBlock->SetText(Text);
 	TextBlock->SetAutoWrapText(true);
+	TextBlock->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
 
 	FSlateFontInfo Font = TextBlock->GetFont();
 	Font.Size = TextFontSize;

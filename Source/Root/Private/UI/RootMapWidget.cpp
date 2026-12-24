@@ -11,12 +11,16 @@
 #include "GameFramework/Pawn.h"
 #include "Map/RootMapArea.h"
 #include "Map/RootMapMarkerComponent.h"
+#include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootMapWidget"
 
 void URootMapWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
+
+	URootUIStyle::ApplyWindow(*AreaText);
+	URootUIStyle::ApplyTitle(*AreaText);
 
 	DefaultBrush = MapImage->GetBrush();
 
