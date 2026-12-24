@@ -24,6 +24,7 @@ void ARootFieldMachine::Work()
 		return;
 	}
 
+	OnWorkStarted();
 	for (ARootFarmTile* Tile : TActorRange<ARootFarmTile>(GetWorld()))
 	{
 		if (GetHorizontalDistanceTo(Tile) <= WorkRadius)

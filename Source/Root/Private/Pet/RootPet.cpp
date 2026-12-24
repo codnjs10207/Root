@@ -11,6 +11,8 @@
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "Dungeon/RootMineral.h"
+#include "Effect/RootEmitterComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -21,6 +23,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Map/RootMapMarkerComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "Navigation/PathFollowingComponent.h"
 #include "Pet/RootPetElementData.h"
 #include "Player/RootPlayerController.h"
@@ -40,6 +43,12 @@ namespace
 	// 이보다 멀어지면 걸어오지 않고 곁에 나타남. 던전 출입구를 지날 때도 따라오게 함
 	constexpr float RootPetTeleportDistance = 2500.0f;
 	constexpr float RootPetLaserVisibleTime = 0.25f;
+
+	// 속성별 메시는 텍스처에 색이 들어 있어, 머티리얼이 색을 바꾸지 않는 회색을 넣음
+	const FLinearColor RootPetTextureColor(0.4f, 0.4f, 0.4f);
+
+	// 속성별 메시를 염색할 때 섞는 비율. 놋쇠나 수정 같은 원래 색이 남도록 옅게 입힘
+	constexpr float RootPetElementDyeAmount = 0.35f;
 }
 
 ARootPet::ARootPet()
@@ -74,6 +83,27 @@ ARootPet::ARootPet()
 	LaserBeam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	LaserBeam->SetCastShadow(false);
 	LaserBeam->SetVisibility(false);
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> LaserFinder(
+		TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
+	LaserMaterial = LaserFinder.Object;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> PuffMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	Smoke = CreateDefaultSubobject<URootEmitterComponent>(TEXT("Smoke"));
+	Smoke->SetupAttachment(RootComponent);
+	Smoke->SetRelativeLocation(FVector(2.0f, 0.0f, 19.0f));
+	Smoke->SetRelativeRotation(FRotator(90.0f, 0.0f, 0.0f));
+	Smoke->SetStaticMesh(PuffMesh.Object);
+	Smoke->Settings.Count = 14;
+	Smoke->Settings.MinSpeed = 18.0f;
+	Smoke->Settings.MaxSpeed = 30.0f;
+	Smoke->Settings.Gravity = -10.0f;
+	Smoke->Settings.Life = 1.8f;
+	Smoke->Settings.StartScale = FVector(0.03f);
+	Smoke->Settings.EndScale = FVector(0.13f);
+	Smoke->Settings.Color = FLinearColor(0.32f, 0.29f, 0.27f);
+	Smoke->Settings.Glow = 0.6f;
+	Smoke->Settings.Opacity = 0.22f;
 
 	Lamp = CreateDefaultSubobject<UPointLightComponent>(TEXT("Lamp"));
 	Lamp->SetupAttachment(RootComponent);
@@ -286,10 +316,35 @@ void ARootPet::Feed(URootItemData* Food, const APawn* Feeder)
 		FText::Format(LOCTEXT("Evolved", "{0}: {1} 속성으로 진화했습니다"), PetName, Element->DisplayName));
 }
 
+void ARootPet::ApplyElementMesh()
+{
+	// 속성 메시가 없으면 블루프린트에 지정한 기본 모습으로 되돌림
+	const USkeletalMeshComponent* DefaultMesh = GetClass()->GetDefaultObject<ARootPet>()->GetMesh();
+	const bool bHasElementMesh = Element && Element->SkeletalMesh;
+	USkeletalMesh* NewMesh = bHasElementMesh ? Element->SkeletalMesh.Get() : DefaultMesh->GetSkeletalMeshAsset();
+	if (GetMesh()->GetSkeletalMeshAsset() == NewMesh)
+	{
+		return;
+	}
+
+	GetMesh()->EmptyOverrideMaterials();
+	GetMesh()->SetSkeletalMeshAsset(NewMesh);
+	if (!bHasElementMesh)
+	{
+		GetMesh()->SetMaterial(0, DefaultMesh->GetMaterial(0));
+	}
+}
+
 void ARootPet::ApplyElement()
 {
+	ApplyElementMesh();
+
 	const FLinearColor ElementColor = Element ? Element->BodyColor : NeutralColor;
-	const FLinearColor VisibleColor = bDyed ? DyeColor : ElementColor;
+	const bool bHasElementMesh = Element && Element->SkeletalMesh;
+	const FLinearColor BaseColor = bHasElementMesh ? RootPetTextureColor : ElementColor;
+	const FLinearColor VisibleColor = bDyed
+		? FMath::Lerp(BaseColor, DyeColor, bHasElementMesh ? RootPetElementDyeAmount : 1.0f)
+		: BaseColor;
 	if (UMaterialInstanceDynamic* Material = Body->CreateDynamicMaterialInstance(0))
 	{
 		Material->SetVectorParameterValue(TEXT("Color"), VisibleColor);
@@ -304,11 +359,12 @@ void ARootPet::ApplyElement()
 		}
 	}
 
-	if (UMaterialInstanceDynamic* Material = LaserBeam->CreateDynamicMaterialInstance(0))
+	if (UMaterialInstanceDynamic* Material = LaserBeam->CreateDynamicMaterialInstance(0, LaserMaterial))
 	{
 		Material->SetVectorParameterValue(TEXT("Color"), ElementColor);
 	}
 
+	Smoke->SetEmitting(Element && Element->Ability == ERootPetAbility::Furnace);
 	Lamp->SetVisibility(Element && Element->Ability == ERootPetAbility::Battery);
 	Lamp->SetLightColor(ElementColor);
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed * GetSpeedScale();

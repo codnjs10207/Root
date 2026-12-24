@@ -6,6 +6,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Materials/MaterialInterface.h"
 #include "Pet/RootPet.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -16,13 +17,25 @@ ARootBuilding::ARootBuilding()
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(SceneRoot);
-	Mesh->SetStaticMesh(CubeMesh.Object);
-	Mesh->SetRelativeScale3D(FVector(0.95f));
-	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 47.5f));
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	// 기능이 없는 건물은 벽으로 표시
+	SetBuildingArt(TEXT("SM_Wall"), TEXT("M_Facility2"));
+}
+
+void ARootBuilding::SetBuildingArt(const TCHAR* MeshName, const TCHAR* MaterialName)
+{
+	const FString MeshPath = FString::Printf(TEXT("/Game/Root/Art/Props/%s.%s"), MeshName, MeshName);
+	const FString MaterialPath = FString::Printf(TEXT("/Game/Root/Art/Props/%s.%s"), MaterialName, MaterialName);
+	const ConstructorHelpers::FObjectFinder<UStaticMesh> MeshFinder(*MeshPath);
+	const ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(*MaterialPath);
+
+	Mesh->SetStaticMesh(MeshFinder.Object);
+	Mesh->SetMaterial(0, MaterialFinder.Object);
+	Mesh->SetRelativeScale3D(FVector::OneVector);
+	Mesh->SetRelativeLocation(FVector::ZeroVector);
 }
 
 ARootBuilding* ARootBuilding::Spawn(UWorld* World, URootBuildableData* BuildingData, const FTransform& Transform)

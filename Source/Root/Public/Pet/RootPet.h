@@ -6,7 +6,9 @@
 #include "TimerManager.h"
 #include "RootPet.generated.h"
 
+class UMaterialInterface;
 class UPointLightComponent;
+class URootEmitterComponent;
 class URootItemData;
 class URootMapMarkerComponent;
 class URootMenuWidget;
@@ -78,6 +80,13 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
 	TObjectPtr<UPointLightComponent> Lamp;
 
+	// 화로를 품은 펫의 굴뚝에서 나는 연기
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
+	TObjectPtr<URootEmitterComponent> Smoke;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Pet")
+	TObjectPtr<UMaterialInterface> LaserMaterial;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
 	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
@@ -111,6 +120,7 @@ private:
 
 	// 속성이나 날씨가 바뀔 때 색, 조명, 속도, 작업 간격을 다시 맞춤
 	void ApplyElement();
+	void ApplyElementMesh();
 	float GetBoost() const;
 
 	// 날씨가 좋으면 빨라지고, 추위에 얼면 느려짐

@@ -10,6 +10,9 @@ class ROOT_API ARootHarvester : public ARootFieldMachine
 {
 	GENERATED_BODY()
 
+public:
+	ARootHarvester();
+
 protected:
 	virtual void WorkOnTile(ARootFarmTile& Tile) override;
 };

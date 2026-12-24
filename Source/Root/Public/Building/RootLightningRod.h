@@ -5,6 +5,8 @@
 #include "TimerManager.h"
 #include "RootLightningRod.generated.h"
 
+class UMaterialInterface;
+class UPointLightComponent;
 class URootWeatherData;
 
 // 뇌우인 날 번개를 한 번 맞아 희귀 자원(고압 배터리)을 떨어뜨리는 피뢰침
@@ -18,6 +20,16 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+
+	// 번개를 맞는 순간에만 보이는 번개 줄기와 불빛
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lightning")
+	TObjectPtr<UStaticMeshComponent> Bolt;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lightning")
+	TObjectPtr<UPointLightComponent> Flash;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Lightning")
+	TObjectPtr<UMaterialInterface> BoltMaterial;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Lightning")
 	TObjectPtr<URootWeatherData> StormWeather;
@@ -34,9 +46,12 @@ protected:
 
 private:
 	void Strike();
+	void SetBoltVisible(bool bVisible);
+	void HideBolt();
 
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
 	FTimerHandle StrikeTimerHandle;
+	FTimerHandle BoltTimerHandle;
 };

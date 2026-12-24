@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "RootAcidProjectile.generated.h"
 
+class UMaterialInterface;
 class UProjectileMovementComponent;
 class USphereComponent;
 class UStaticMeshComponent;
@@ -30,6 +31,12 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Projectile")
 	TObjectPtr<UProjectileMovementComponent> Movement;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Projectile")
+	TObjectPtr<UMaterialInterface> AcidMaterial;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Projectile")
+	FLinearColor AcidColor = FLinearColor(0.30f, 1.0f, 0.06f);
 
 private:
 	UFUNCTION()

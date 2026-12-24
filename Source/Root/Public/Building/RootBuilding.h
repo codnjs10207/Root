@@ -33,6 +33,9 @@ public:
 	virtual void RestoreStoredItems(const TArray<FRootItemStack>& Items) {}
 
 protected:
+	// 생성자에서 Art/Props의 메시와 머티리얼을 이름으로 찾아 지정. 메시는 원점이 바닥에 있어야 함
+	void SetBuildingArt(const TCHAR* MeshName, const TCHAR* MaterialName);
+
 	// 전력을 쓰지 않거나, 맵 전체의 공급이 수요보다 크거나 같으면 true
 	bool IsPowered() const;
 

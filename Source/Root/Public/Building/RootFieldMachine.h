@@ -19,6 +19,9 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	// 전력이 있어 일을 시작할 때마다 한 번 호출
+	virtual void OnWorkStarted() {}
+
 	virtual void WorkOnTile(ARootFarmTile& Tile) PURE_VIRTUAL(ARootFieldMachine::WorkOnTile, );
 
 	UPROPERTY(EditDefaultsOnly, Category = "Machine", meta = (ClampMin = "0", Units = "cm"))

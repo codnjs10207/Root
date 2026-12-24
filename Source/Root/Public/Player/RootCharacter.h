@@ -7,6 +7,7 @@
 class UCameraComponent;
 class URootBuildComponent;
 class URootCombatComponent;
+class URootEquipmentComponent;
 class URootFarmToolComponent;
 class URootHealthComponent;
 class URootInteractionComponent;
@@ -55,6 +56,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<URootCombatComponent> Combat;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
+	TObjectPtr<URootEquipmentComponent> Equipment;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Building")
 	TObjectPtr<URootBuildComponent> Build;

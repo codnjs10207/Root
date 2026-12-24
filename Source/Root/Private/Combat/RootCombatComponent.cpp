@@ -79,9 +79,19 @@ void URootCombatComponent::TryAttack()
 		Character->PlayAnimMontage(Montage);
 	}
 
+	OnAttackStarted.Broadcast();
 	ConsumeBattery(AttackBatteryCost);
 	GetWorld()->GetTimerManager().SetTimer(
 		AttackHitTimerHandle, this, &URootCombatComponent::ApplyAttackHit, AttackHitDelay, false);
+}
+
+void URootCombatComponent::SetGuarding(bool bNewGuarding)
+{
+	if (bGuarding != bNewGuarding)
+	{
+		bGuarding = bNewGuarding;
+		OnGuardChanged.Broadcast(bGuarding);
+	}
 }
 
 void URootCombatComponent::ApplyAttackHit()

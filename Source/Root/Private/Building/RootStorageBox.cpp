@@ -33,6 +33,8 @@ namespace
 
 ARootStorageBox::ARootStorageBox()
 {
+	SetBuildingArt(TEXT("SM_StorageBox"), TEXT("M_Facility2"));
+
 	Storage = CreateDefaultSubobject<URootInventoryComponent>(TEXT("Storage"));
 
 	// 한 칸보다 조금 크게 잡아 벨트 끝에 도착한 아이템까지 닿게 함

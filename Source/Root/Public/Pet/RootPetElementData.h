@@ -6,6 +6,7 @@
 #include "RootPetElementData.generated.h"
 
 class URootWeatherData;
+class USkeletalMesh;
 
 UENUM(BlueprintType)
 enum class ERootPetAbility : uint8
@@ -35,6 +36,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pet")
 	FLinearColor BodyColor = FLinearColor::Gray;
+
+	// 이 속성으로 진화한 모습. 비어 있으면 기본 모습에 BodyColor만 입힘
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pet")
+	TObjectPtr<USkeletalMesh> SkeletalMesh;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ability")
 	ERootPetAbility Ability = ERootPetAbility::None;

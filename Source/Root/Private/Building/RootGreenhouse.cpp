@@ -5,17 +5,36 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Farming/RootFarmTile.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	// SM_Greenhouse에서 유리가 쓰는 머티리얼 칸
+	constexpr int32 RootGlassSlot = 1;
+}
 
 ARootGreenhouse::ARootGreenhouse()
 {
-	// 온실 메시를 정하기 전까지 높이 200cm 기둥으로 표시
-	Mesh->SetRelativeScale3D(FVector(0.3f, 0.3f, 2.0f));
-	Mesh->SetRelativeLocation(FVector(0.0f, 0.0f, 100.0f));
+	SetBuildingArt(TEXT("SM_Greenhouse"), TEXT("M_Facility2"));
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(
+		TEXT("/Game/Root/Art/Weather/M_WeatherParticle.M_WeatherParticle"));
+	GlassMaterial = MaterialFinder.Object;
+	Mesh->SetMaterial(RootGlassSlot, GlassMaterial);
 }
 
 void ARootGreenhouse::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (UMaterialInstanceDynamic* Glass = Mesh->CreateDynamicMaterialInstance(RootGlassSlot, GlassMaterial))
+	{
+		Glass->SetVectorParameterValue(TEXT("Color"), GlassColor);
+		Glass->SetScalarParameterValue(TEXT("Glow"), 0.6f);
+		Glass->SetScalarParameterValue(TEXT("Opacity"), GlassOpacity);
+	}
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{

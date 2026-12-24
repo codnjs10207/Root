@@ -3,6 +3,7 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/MeshComponent.h"
+#include "Effect/RootEmitterComponent.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -84,6 +85,12 @@ void URootInteractionComponent::SetHighlighted(const AActor* Target, bool bHighl
 	TInlineComponentArray<UMeshComponent*> MeshComponents(Target);
 	for (UMeshComponent* MeshComponent : MeshComponents)
 	{
+		// 연기나 물방울 같은 입자는 강조하지 않음
+		if (MeshComponent->IsA<URootEmitterComponent>())
+		{
+			continue;
+		}
+
 		MeshComponent->SetOverlayMaterial(bHighlighted ? HighlightMaterial.Get() : nullptr);
 	}
 }

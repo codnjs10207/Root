@@ -35,6 +35,9 @@ struct FRootWeaponTier
 	TObjectPtr<UAnimMontage> AttackMontage;
 };
 
+DECLARE_MULTICAST_DELEGATE(FRootAttackStarted);
+DECLARE_MULTICAST_DELEGATE_OneParam(FRootGuardChanged, bool);
+
 // 플레이어의 공격(플라즈마 커터), 방어(전자기 방패), 대시
 UCLASS(ClassGroup = (Root))
 class ROOT_API URootCombatComponent : public UActorComponent
@@ -46,7 +49,7 @@ public:
 
 	void TryAttack();
 	void TryDash();
-	void SetGuarding(bool bNewGuarding) { bGuarding = bNewGuarding; }
+	void SetGuarding(bool bNewGuarding);
 
 	UFUNCTION(BlueprintPure, Category = "Combat")
 	bool IsGuarding() const { return bGuarding; }
@@ -59,6 +62,10 @@ public:
 	void UpgradeWeapon();
 
 	int32 GetMiningBonus() const;
+
+	// 장비의 모습과 효과를 맞추는 데 사용
+	FRootAttackStarted OnAttackStarted;
+	FRootGuardChanged OnGuardChanged;
 
 protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0"))

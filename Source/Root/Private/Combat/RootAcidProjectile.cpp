@@ -6,6 +6,8 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/ProjectileMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 
 ARootAcidProjectile::ARootAcidProjectile()
@@ -23,22 +25,31 @@ ARootAcidProjectile::ARootAcidProjectile()
 	Collision->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Block);
 	Collision->SetCollisionResponseToChannel(ECC_Pawn, ECR_Overlap);
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> GlobMesh(TEXT("/Game/Root/Art/Props/SM_AcidGlob.SM_AcidGlob"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
+	AcidMaterial = MaterialFinder.Object;
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	Mesh->SetupAttachment(Collision);
-	Mesh->SetStaticMesh(SphereMesh.Object);
-	Mesh->SetRelativeScale3D(FVector(0.3f));
+	Mesh->SetStaticMesh(GlobMesh.Object);
 	Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	Movement = CreateDefaultSubobject<UProjectileMovementComponent>(TEXT("Movement"));
 	Movement->InitialSpeed = 900.0f;
 	Movement->MaxSpeed = 900.0f;
 	Movement->ProjectileGravityScale = 0.0f;
+
+	// 꼬리가 날아온 쪽을 향하게 함
+	Movement->bRotationFollowsVelocity = true;
 }
 
 void ARootAcidProjectile::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (UMaterialInstanceDynamic* Material = Mesh->CreateDynamicMaterialInstance(0, AcidMaterial))
+	{
+		Material->SetVectorParameterValue(TEXT("Color"), AcidColor);
+	}
 
 	Collision->OnComponentBeginOverlap.AddDynamic(this, &ARootAcidProjectile::HandleOverlap);
 	Movement->OnProjectileStop.AddDynamic(this, &ARootAcidProjectile::HandleStopped);

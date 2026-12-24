@@ -1,0 +1,107 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "RootEmitterComponent.generated.h"
+
+class UMaterialInterface;
+
+// 뿜어져 나오는 입자 한 종류의 모양과 움직임
+USTRUCT(BlueprintType)
+struct FRootEmitterSettings
+{
+	GENERATED_BODY()
+
+	// 동시에 보이는 최대 개수
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", ClampMax = "500"))
+	int32 Count = 40;
+
+	// 입자가 나오는 자리와 방향. X축 쪽으로 나옴. 비어 있으면 컴포넌트의 원점과 방향을 사용
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	TArray<FTransform> Nozzles;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", Units = "cm/s"))
+	float MinSpeed = 50.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", Units = "cm/s"))
+	float MaxSpeed = 80.0f;
+
+	// 노즐의 위쪽(Z)을 축으로 좌우로 퍼지는 각도
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", ClampMax = "180", Units = "deg"))
+	float YawSpread = 10.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", ClampMax = "90", Units = "deg"))
+	float PitchSpread = 10.0f;
+
+	// 아래로 당기는 가속도. 음수면 떠오름
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	float Gravity = 980.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0.05", Units = "s"))
+	float Life = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	FVector StartScale = FVector(0.1f);
+
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	FVector EndScale = FVector(0.1f);
+
+	// 날아가는 방향에 맞출 메시의 축. 0이면 돌리지 않음
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	FVector AlignAxis = FVector::ZeroVector;
+
+	// 주인 액터의 원점보다 낮아지면 사라짐
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	bool bStopAtFloor = false;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	FLinearColor Color = FLinearColor::White;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0"))
+	float Glow = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", ClampMax = "1"))
+	float Opacity = 1.0f;
+};
+
+// 정해진 자리에서 입자를 뿜는 컴포넌트. 켜져 있거나 남은 입자가 있을 때만 틱을 돌림
+UCLASS()
+class ROOT_API URootEmitterComponent : public UInstancedStaticMeshComponent
+{
+	GENERATED_BODY()
+
+public:
+	URootEmitterComponent();
+
+	void SetEmitting(bool bNewEmitting);
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	FRootEmitterSettings Settings;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	struct FParticle
+	{
+		FVector Location = FVector::ZeroVector;
+		FVector Velocity = FVector::ZeroVector;
+		float Age = 0.0f;
+		bool bAlive = false;
+	};
+
+	void SpawnParticle(FParticle& Particle) const;
+	FTransform GetParticleTransform(const FParticle& Particle) const;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> ParticleMaterial;
+
+	TArray<FParticle> Particles;
+	TArray<FTransform> Transforms;
+
+	// 아직 만들지 못하고 쌓인 입자의 수
+	float PendingSpawns = 0.0f;
+	bool bEmitting = false;
+};

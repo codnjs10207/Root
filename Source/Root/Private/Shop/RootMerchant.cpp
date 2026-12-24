@@ -14,6 +14,7 @@
 #include "Map/RootMapMarkerComponent.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
+#include "Shop/RootAirship.h"
 #include "TimerManager.h"
 #include "UI/RootMenuWidget.h"
 #include "UObject/ConstructorHelpers.h"
@@ -51,6 +52,7 @@ void ARootMerchant::BeginPlay()
 
 	Mesh->SetVisibility(Body->GetSkeletalMeshAsset() == nullptr);
 	PlayIdle();
+	SpawnAirship();
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
@@ -58,6 +60,26 @@ void ARootMerchant::BeginPlay()
 		RootGameState->OnWeatherChanged.AddDynamic(this, &ARootMerchant::HandleWeatherChanged);
 	}
 	UpdatePresence();
+}
+
+void ARootMerchant::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	if (Airship)
+	{
+		Airship->Destroy();
+	}
+
+	Super::EndPlay(EndPlayReason);
+}
+
+void ARootMerchant::SpawnAirship()
+{
+	// 상인을 강조할 때 비행선까지 빛나지 않도록 따로 된 액터로 만듦
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.Owner = this;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Airship = GetWorld()->SpawnActor<ARootAirship>(
+		GetActorLocation() + AirshipOffset, FRotator(0.0f, AirshipYaw, 0.0f), SpawnParameters);
 }
 
 bool ARootMerchant::IsVisitDay(int32 Day) const
@@ -71,6 +93,10 @@ void ARootMerchant::UpdatePresence()
 	bPresent = RootGameState && IsVisitDay(RootGameState->GetCurrentDay());
 	SetActorHiddenInGame(!bPresent);
 	SetActorEnableCollision(bPresent);
+	if (Airship)
+	{
+		Airship->SetPresent(bPresent);
+	}
 }
 
 void ARootMerchant::HandleWeatherChanged(URootWeatherData* NewWeather)

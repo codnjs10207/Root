@@ -5,6 +5,7 @@
 #include "Interaction/RootInteractable.h"
 #include "RootMerchant.generated.h"
 
+class ARootAirship;
 class ARootPlayerState;
 class UAnimSequenceBase;
 class URootItemData;
@@ -29,6 +30,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Shop")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -61,6 +63,14 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Shop", meta = (ClampMin = "1"))
 	int32 VisitInterval = 3;
 
+	// 상인의 자리에서 비행선까지의 거리. 상인이 보는 방향과 관계없이 맵의 X, Y, Z 방향으로 잼
+	UPROPERTY(EditAnywhere, Category = "Shop|Airship", meta = (Units = "cm"))
+	FVector AirshipOffset = FVector(0.0f, 700.0f, 170.0f);
+
+	// 비행선의 앞머리가 향하는 방향
+	UPROPERTY(EditAnywhere, Category = "Shop|Airship", meta = (Units = "deg"))
+	float AirshipYaw = 0.0f;
+
 private:
 	static bool CanBuy(const ARootPlayerState& Buyer, const URootItemData& Item);
 	void BuildMenu(URootMenuWidget& Menu, ARootPlayerState* Customer) const;
@@ -70,12 +80,16 @@ private:
 	void Sell(ARootPlayerState* Seller, URootItemData* Item) const;
 
 	bool IsVisitDay(int32 Day) const;
+	void SpawnAirship();
 	void UpdatePresence();
 	void PlayIdle();
 	void PlayGreeting();
 
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
+
+	UPROPERTY(Transient)
+	TObjectPtr<ARootAirship> Airship;
 
 	FTimerHandle GreetTimerHandle;
 	bool bPresent = false;

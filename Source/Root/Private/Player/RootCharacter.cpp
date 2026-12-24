@@ -3,6 +3,7 @@
 #include "Building/RootBuildComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Combat/RootCombatComponent.h"
+#include "Combat/RootEquipmentComponent.h"
 #include "Combat/RootHealthComponent.h"
 #include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
@@ -44,6 +45,7 @@ ARootCharacter::ARootCharacter()
 	Interaction = CreateDefaultSubobject<URootInteractionComponent>(TEXT("Interaction"));
 	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
 	Combat = CreateDefaultSubobject<URootCombatComponent>(TEXT("Combat"));
+	Equipment = CreateDefaultSubobject<URootEquipmentComponent>(TEXT("Equipment"));
 	Build = CreateDefaultSubobject<URootBuildComponent>(TEXT("Build"));
 	FarmTool = CreateDefaultSubobject<URootFarmToolComponent>(TEXT("FarmTool"));
 
