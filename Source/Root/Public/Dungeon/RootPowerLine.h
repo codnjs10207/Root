@@ -27,6 +27,9 @@ public:
 	// PowerId를 비워 두면 액터 이름을 사용
 	FName GetPowerId() const { return PowerId.IsNone() ? GetFName() : PowerId; }
 
+	// 맵에 동력선이 없으면 false
+	static bool AreAllRestored(const UWorld* World);
+
 protected:
 	virtual void BeginPlay() override;
 

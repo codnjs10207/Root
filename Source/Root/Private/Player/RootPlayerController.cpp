@@ -1,17 +1,21 @@
 #include "Player/RootPlayerController.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "Core/RootGameMode.h"
 #include "DayCycle/RootSleepComponent.h"
+#include "Dungeon/RootTitan.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Save/RootSaveSubsystem.h"
+#include "TimerManager.h"
 #include "UI/RootEndingWidget.h"
 #include "UI/RootHudWidget.h"
 #include "UI/RootInventoryWidget.h"
@@ -28,6 +32,8 @@ namespace
 	constexpr int32 RootHudZOrder = 0;
 	constexpr int32 RootInventoryZOrder = 10;
 	constexpr int32 RootModalZOrder = 20;
+
+	constexpr float RootViewFadeTime = 1.2f;
 
 	bool IsRootWindowOpen(const UUserWidget* Window)
 	{
@@ -225,10 +231,57 @@ void ARootPlayerController::ShowPrologue()
 
 void ARootPlayerController::ShowEnding()
 {
-	if (EndingWidgetClass)
+	if (!EndingWidgetClass || !IsLocalController() || GetWorldTimerManager().IsTimerActive(EndingTimer))
 	{
-		CloseModal();
-		OpenModal(CreateWidget<URootEndingWidget>(this, EndingWidgetClass));
+		return;
+	}
+
+	CloseModal();
+
+	TActorIterator<ARootTitan> Titan(GetWorld());
+	if (!Titan)
+	{
+		OpenEndingWidget();
+		return;
+	}
+
+	// 거신이 눈을 뜨는 모습을 먼저 보여 준 뒤에 창을 엶
+	for (UUserWidget* Window : { Cast<UUserWidget>(HudWidget), Cast<UUserWidget>(InventoryWidget), Cast<UUserWidget>(MapWidget) })
+	{
+		if (Window)
+		{
+			Window->SetVisibility(ESlateVisibility::Collapsed);
+		}
+	}
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->DisableInput(this);
+	}
+
+	Titan->StartEndingShot();
+	SetViewTarget(*Titan);
+	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
+	GetWorldTimerManager().SetTimer(EndingTimer, this, &ARootPlayerController::OpenEndingWidget, EndingViewTime);
+}
+
+void ARootPlayerController::OpenEndingWidget()
+{
+	OpenModal(CreateWidget<URootEndingWidget>(this, EndingWidgetClass));
+}
+
+void ARootPlayerController::ReturnViewToPawn()
+{
+	APawn* ControlledPawn = GetPawn();
+	if (!ControlledPawn || GetViewTarget() == ControlledPawn)
+	{
+		return;
+	}
+
+	SetViewTarget(ControlledPawn);
+	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
+	if (HudWidget)
+	{
+		HudWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	}
 }
 
@@ -269,6 +322,7 @@ void ARootPlayerController::CloseModal()
 	{
 		ControlledPawn->EnableInput(this);
 	}
+	ReturnViewToPawn();
 }
 
 void ARootPlayerController::ShowMessageTo(const APawn* TargetPawn, const FText& Message)
@@ -306,6 +360,13 @@ void ARootPlayerController::ResetSave()
 #if !UE_BUILD_SHIPPING
 	GetWorld()->GetSubsystem<URootSaveSubsystem>()->DeleteProgress();
 	RestartLevel();
+#endif
+}
+
+void ARootPlayerController::PlayEnding()
+{
+#if !UE_BUILD_SHIPPING
+	ShowEnding();
 #endif
 }
 

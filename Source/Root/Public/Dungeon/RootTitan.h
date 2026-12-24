@@ -1,0 +1,83 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "RootTitan.generated.h"
+
+class UCameraComponent;
+class UMaterialInterface;
+class UStaticMeshComponent;
+
+// 농장을 머리에 이고 있는 거신. 맵의 원점(농장 바닥의 가운데)에 놓고, 얼굴이 +X를 봄
+// 평소에는 눈이 꺼져 있다가 동력선을 모두 복구하면 켜짐
+UCLASS()
+class ROOT_API ARootTitan : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ARootTitan();
+
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void Tick(float DeltaSeconds) override;
+
+	// 얼굴을 비추는 엔딩 카메라를 처음 자리에서부터 움직임
+	void StartEndingShot();
+
+protected:
+	virtual void BeginPlay() override;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TObjectPtr<UStaticMeshComponent> Head;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TObjectPtr<UStaticMeshComponent> Body;
+
+	// 귀 위의 안테나
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TArray<TObjectPtr<UStaticMeshComponent>> Antennas;
+
+	// 빛나는 눈알
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TArray<TObjectPtr<UStaticMeshComponent>> EyeLights;
+
+	// 빛나는 눈 위에 검은색으로 보이는 눈웃음
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TArray<TObjectPtr<UStaticMeshComponent>> EyeSmiles;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TObjectPtr<UCameraComponent> EndingCamera;
+
+	// 더 밝으면 하얗게 떠서 하늘색이 보이지 않음
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FLinearColor EyeColor = FLinearColor(0.004f, 0.075f, 0.12f);
+
+	// 엔딩 장면이 시작되고 눈이 켜지기까지 걸리는 시간(초). 앞의 1초쯤은 화면이 밝아지는 중
+	UPROPERTY(EditAnywhere, Category = "Titan", meta = (ClampMin = "0.0"))
+	float WakeDelay = 3.2f;
+
+	UPROPERTY(EditAnywhere, Category = "Titan", meta = (ClampMin = "0.1"))
+	float EndingShotTime = 10.0f;
+
+	// 엔딩 카메라가 움직이는 자리. 거신의 위치가 기준
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector EndingShotStart = FVector(17000.0, -5500.0, -1800.0);
+
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector EndingShotEnd = FVector(15600.0, -3200.0, -2300.0);
+
+	// 엔딩 카메라가 바라보는 지점
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector EndingShotTarget = FVector(0.0, 0.0, -3300.0);
+
+private:
+	// Openness가 0이면 꺼진 눈, 1이면 다 뜬 눈. 그 사이에서는 위아래로 눌린 모양으로 켜짐
+	void SetEyes(float Openness, bool bSmiling);
+	void MoveEndingCamera(float Alpha);
+
+	UFUNCTION()
+	void HandlePowerRestored(FName PowerId);
+
+	bool bPowered = false;
+	float ShotElapsed = 0.0f;
+};

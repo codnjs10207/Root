@@ -9,6 +9,7 @@
 #include "Dungeon/RootDeviceGlow.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootItemData.h"
 #include "Map/RootMapMarkerComponent.h"
@@ -86,6 +87,20 @@ bool ARootPowerLine::IsRestored() const
 {
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
 	return RootGameState && RootGameState->IsPowerRestored(GetPowerId());
+}
+
+bool ARootPowerLine::AreAllRestored(const UWorld* World)
+{
+	bool bFound = false;
+	for (const ARootPowerLine* PowerLine : TActorRange<ARootPowerLine>(World))
+	{
+		if (!PowerLine->IsRestored())
+		{
+			return false;
+		}
+		bFound = true;
+	}
+	return bFound;
 }
 
 bool ARootPowerLine::CanInteract(const APawn* Interactor) const

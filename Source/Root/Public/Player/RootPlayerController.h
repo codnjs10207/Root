@@ -75,6 +75,10 @@ public:
 	UFUNCTION(Exec)
 	void ResetSave();
 
+	// 콘솔 명령. 동력선을 복구하지 않고 엔딩 장면만 보는 테스트용
+	UFUNCTION(Exec)
+	void PlayEnding();
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupInputComponent() override;
@@ -151,6 +155,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<URootEndingWidget> EndingWidgetClass;
 
+	// 엔딩 창이 뜨기 전에 거신의 얼굴만 보여 주는 시간(초)
+	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (ClampMin = "0.1"))
+	float EndingViewTime = 8.0f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<URootPrologueWidget> PrologueWidgetClass;
 
@@ -159,6 +167,10 @@ protected:
 
 private:
 	void CreateWidgets();
+	void OpenEndingWidget();
+
+	// 거신의 얼굴을 보던 화면을 캐릭터로 되돌림
+	void ReturnViewToPawn();
 
 	// 창이 열린 동안에는 캐릭터의 입력이 꺼지므로 닫는 키는 컨트롤러가 받음
 	void HandleToggleAction(const FInputActionInstance& Instance);
@@ -175,6 +187,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ModalWidget;
+
+	FTimerHandle EndingTimer;
 
 	// 다시 누르면 ModalWidget을 닫는 키
 	UPROPERTY(Transient)
