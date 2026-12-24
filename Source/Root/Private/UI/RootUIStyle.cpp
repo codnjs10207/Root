@@ -18,7 +18,7 @@ namespace
 	// 창의 내용이 모서리 톱니에 닿지 않는 간격
 	constexpr float RootWindowPadding = 54.0f;
 	constexpr float RootSlotPadding = 4.0f;
-	const FMargin RootPlatePadding(26.0f, 6.0f);
+	const FMargin RootPlatePadding(20.0f, 6.0f);
 	const FVector2D RootStoryWindowSize(1160.0, 560.0);
 
 	// 모서리는 그림의 크기 그대로 두고 가운데만 늘어나는 붓. EdgeSize는 모서리의 픽셀 크기
@@ -71,6 +71,7 @@ URootUIStyle::URootUIStyle()
 {
 	static ConstructorHelpers::FObjectFinder<UTexture2D> WindowFinder(TEXT("/Game/Root/Art/UI/T_UI_Window"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PlateFinder(TEXT("/Game/Root/Art/UI/T_UI_Plate"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> SmallPlateFinder(TEXT("/Game/Root/Art/UI/T_UI_PlateSmall"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SlotFinder(TEXT("/Game/Root/Art/UI/T_UI_Slot"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonFinder(TEXT("/Game/Root/Art/UI/T_UI_Button"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonHoverFinder(TEXT("/Game/Root/Art/UI/T_UI_ButtonHover"));
@@ -79,6 +80,7 @@ URootUIStyle::URootUIStyle()
 
 	WindowTexture = WindowFinder.Object;
 	PlateTexture = PlateFinder.Object;
+	SmallPlateTexture = SmallPlateFinder.Object;
 	SlotTexture = SlotFinder.Object;
 	ButtonTexture = ButtonFinder.Object;
 	ButtonHoverTexture = ButtonHoverFinder.Object;
@@ -188,7 +190,7 @@ void URootUIStyle::ApplyTitle(UTextBlock& Text)
 void URootUIStyle::WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content)
 {
 	const URootUIStyle* Style = GetDefault<URootUIStyle>();
-	if (!Style->PlateTexture)
+	if (!Style->SmallPlateTexture)
 	{
 		return;
 	}
@@ -214,7 +216,7 @@ void URootUIStyle::WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content)
 	Wrapped->RemoveFromParent();
 
 	UBorder* Plate = WidgetTree.ConstructWidget<UBorder>();
-	Plate->SetBrush(MakePlateBrush(Style->PlateTexture));
+	Plate->SetBrush(MakePlateBrush(Style->SmallPlateTexture));
 	Plate->SetPadding(RootPlatePadding);
 	Plate->SetVisibility(ESlateVisibility::HitTestInvisible);
 	Plate->SetContent(Wrapped);

@@ -54,6 +54,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTexture2D> PlateTexture;
 
+	// 글 한두 줄을 감싸는 판. 작은 크기에서 복잡해 보이지 않게 모서리 장식이 없음
+	UPROPERTY()
+	TObjectPtr<UTexture2D> SmallPlateTexture;
+
 	UPROPERTY()
 	TObjectPtr<UTexture2D> SlotTexture;
 
