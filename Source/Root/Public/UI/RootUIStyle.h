@@ -61,6 +61,9 @@ public:
 	// UImage::SetDesiredSizeOverride는 화면에 오르기 전에는 무시되므로 브러시의 크기를 바꿈
 	static void SetImageSize(UImage& Image, const FVector2D& Size);
 
+	// 큰 그림의 한 부분만 보여 줌. Region은 그림 전체를 1로 본 자리. 그림이 없으면 자리만 차지함
+	static void SetImageRegion(UImage& Image, UTexture2D* Texture, const FBox2f& Region, const FVector2D& Size);
+
 	// 그림이 없으면 자리만 차지함
 	static UImage* CreateImage(UWidgetTree& WidgetTree, UTexture2D* Texture, float Size);
 

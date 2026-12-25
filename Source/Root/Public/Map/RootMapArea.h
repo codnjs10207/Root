@@ -30,6 +30,9 @@ public:
 
 	const FText& GetAreaName() const { return AreaName; }
 
+	// 건물 안의 구역. 밤에도 바깥처럼 화면을 밝히지 않음
+	bool IsIndoors() const { return bIndoors; }
+
 	// MapTexture를 지정했으면 그 그림, 아니면 CapturePicture로 찍은 그림. 둘 다 없으면 nullptr
 	UTexture2D* GetMapTexture() const { return MapTexture ? MapTexture : Picture; }
 
@@ -53,6 +56,9 @@ protected:
 	// 액터 위치를 중앙으로 하는 X, Y 길이. 지도 그림과 같은 비율이어야 함
 	UPROPERTY(EditAnywhere, Category = "Map", meta = (ClampMin = "100"))
 	FVector2D Size = FVector2D(8000.0, 8000.0);
+
+	UPROPERTY(EditAnywhere, Category = "Map")
+	bool bIndoors = false;
 
 	// 직접 그린 그림. 비워 두면 게임 안의 모습을 찍어서 사용
 	UPROPERTY(EditAnywhere, Category = "Map")

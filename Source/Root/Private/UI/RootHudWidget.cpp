@@ -38,6 +38,7 @@ namespace
 	// 새 퀘스트의 느낌표는 평소 아이콘보다 아주 살짝 큼
 	constexpr float RootQuestMarkSize = 52.0f;
 	constexpr float RootNewQuestMarkSize = 58.0f;
+	constexpr float RootBondMarkSize = 46.0f;
 	constexpr double RootPetPlateGap = 10.0;
 }
 
@@ -46,6 +47,8 @@ URootHudWidget::URootHudWidget(const FObjectInitializer& ObjectInitializer)
 {
 	static ConstructorHelpers::FObjectFinder<UTexture2D> QuestFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Quest"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> NewQuestFinder(TEXT("/Game/Root/Art/Icons/T_Icon_QuestNew"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> BondFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Heart"));
+	BondTexture = BondFinder.Object;
 	QuestTexture = QuestFinder.Object;
 	NewQuestTexture = NewQuestFinder.Object;
 }
@@ -242,10 +245,19 @@ void URootHudWidget::CreateQuestMark()
 	QuestMark = URootUIStyle::CreateImage(*WidgetTree, QuestTexture, RootQuestMarkSize);
 	Column->AddChildToVerticalBox(QuestMark)->SetHorizontalAlignment(HAlign_Center);
 
-	UTextBlock* KeyText = URootUIStyle::CreateText(*WidgetTree, INVTEXT("J"), 16);
-	KeyText->SetShadowOffset(FVector2D(1.0, 1.0));
-	KeyText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
-	Column->AddChildToVerticalBox(KeyText)->SetHorizontalAlignment(HAlign_Center);
+	const auto AddKey = [this, Column](const FText& Key)
+	{
+		UTextBlock* KeyText = URootUIStyle::CreateText(*WidgetTree, Key, 16);
+		KeyText->SetShadowOffset(FVector2D(1.0, 1.0));
+		KeyText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
+		Column->AddChildToVerticalBox(KeyText)->SetHorizontalAlignment(HAlign_Center);
+	};
+	AddKey(INVTEXT("J"));
+
+	UVerticalBoxSlot* BondSlot = Column->AddChildToVerticalBox(URootUIStyle::CreateImage(*WidgetTree, BondTexture, RootBondMarkSize));
+	BondSlot->SetHorizontalAlignment(HAlign_Center);
+	BondSlot->SetPadding(FMargin(0.0f, 10.0f, 0.0f, 0.0f));
+	AddKey(INVTEXT("L"));
 }
 
 void URootHudWidget::CreateBossPanel()

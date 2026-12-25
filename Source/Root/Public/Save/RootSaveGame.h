@@ -7,9 +7,11 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "Pet/RootPet.h"
 #include "Player/RootAppearanceComponent.h"
+#include "Leisure/RootLeisureComponent.h"
 #include "Mail/RootMailComponent.h"
 #include "Quest/RootCommissionComponent.h"
 #include "Quest/RootQuestComponent.h"
+#include "Resident/RootAffinityComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "Weather/RootForecast.h"
 #include "RootSaveGame.generated.h"
@@ -139,7 +141,13 @@ public:
 	FRootMailState Mail;
 
 	UPROPERTY()
+	FRootAffinityState Affinity;
+
+	UPROPERTY()
 	FRootSkillState Skills;
+
+	UPROPERTY()
+	FRootLeisureState Leisure;
 
 	UPROPERTY()
 	TArray<FName> RestoredPowerIds;

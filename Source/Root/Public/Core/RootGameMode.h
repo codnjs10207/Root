@@ -10,6 +10,7 @@ class ARootPet;
 class URootItemData;
 class URootLetterData;
 class URootQuestData;
+class URootResidentData;
 class URootWeatherData;
 
 // 적을 쓰러뜨렸을 때 가끔 더 나오는 물건 (열쇠, 펫의 알)
@@ -101,6 +102,14 @@ protected:
 	// 우체통으로 오는 편지. 앞에 있는 것부터 배달됨
 	UPROPERTY(EditDefaultsOnly, Category = "Mail")
 	TArray<TObjectPtr<URootLetterData>> Letters;
+
+	// 광장의 모든 주민. 호감도 창에 이 순서로 나옴
+	UPROPERTY(EditDefaultsOnly, Category = "Resident")
+	TArray<TObjectPtr<URootResidentData>> Residents;
+
+	// 하트가 다 찬 주민에게 주면 연인이 되는 태엽 반지
+	UPROPERTY(EditDefaultsOnly, Category = "Resident")
+	TObjectPtr<URootItemData> PartnerRing;
 
 	// 맑은 날이 아닐 때 이 중에서 무작위로 하나를 고름
 	UPROPERTY(EditDefaultsOnly, Category = "Weather")

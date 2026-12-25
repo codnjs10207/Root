@@ -29,7 +29,12 @@ enum class ERootQuestGoal : uint8
 	// 무기나 농사 도구 강화
 	Upgrade,
 	// PowerId의 동력 복구
-	RestorePower
+	RestorePower,
+	// Target: RootResidentData
+	Talk,
+	GiveGift,
+	// 하늘선으로 농장이나 광장에 도착
+	Sail
 };
 
 // 퀘스트를 끝내기 위해 해야 하는 일 하나

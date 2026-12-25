@@ -13,6 +13,7 @@ class URootFarmToolComponent;
 class URootHealthComponent;
 class URootInteractionComponent;
 class URootWeatherData;
+class URootSitComponent;
 class USpringArmComponent;
 struct FInputActionValue;
 
@@ -30,6 +31,7 @@ public:
 	URootBuildComponent* GetBuild() const { return Build; }
 	const URootAppearanceComponent* GetAppearance() const { return Appearance; }
 	URootFarmToolComponent* GetFarmTool() const { return FarmTool; }
+	URootSitComponent* GetSitting() const { return Sitting; }
 
 	// 웅덩이처럼 Source 안에 있는 동안 이동 속도를 바꿈. 겹치면 가장 느린 것을 적용
 	void SetSpeedModifier(const AActor* Source, float Scale);
@@ -38,6 +40,7 @@ public:
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	virtual void PossessedBy(AController* NewController) override;
+	virtual void TeleportSucceeded(bool bIsATest) override;
 	virtual void DisableInput(APlayerController* PlayerController) override;
 
 protected:
@@ -70,6 +73,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Farming")
 	TObjectPtr<URootFarmToolComponent> FarmTool;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Leisure")
+	TObjectPtr<URootSitComponent> Sitting;
 
 	// 이만큼 걸을 때마다 발소리가 한 번 남
 	UPROPERTY(EditDefaultsOnly, Category = "Audio", meta = (ClampMin = "10", Units = "cm"))

@@ -18,9 +18,11 @@
 #include "Kismet/GameplayStatics.h"
 #include "Pet/RootPet.h"
 #include "Pet/RootPetElementData.h"
+#include "Leisure/RootLeisureComponent.h"
 #include "Mail/RootMailComponent.h"
 #include "Quest/RootCommissionComponent.h"
 #include "Quest/RootQuestComponent.h"
+#include "Resident/RootAffinityComponent.h"
 #include "Save/RootSaveGame.h"
 #include "Weather/RootWeatherData.h"
 
@@ -70,6 +72,7 @@ bool URootSaveSubsystem::LoadProgress()
 		RootGameState->GetQuests()->RestoreState(SaveGame->Quests);
 		RootGameState->GetCommissions()->RestoreState(SaveGame->Commissions);
 		RootGameState->GetMail()->RestoreState(SaveGame->Mail);
+		RootGameState->GetAffinity()->RestoreState(SaveGame->Affinity);
 		RootGameState->SetSettlement(SaveGame->bSettled, SaveGame->SettledRegion);
 		RootGameState->SetForecast(SaveGame->Today, SaveGame->Tomorrow);
 		RootGameState->RestoreDay(SaveGame->CurrentDay);
@@ -112,6 +115,7 @@ bool URootSaveSubsystem::LoadProgress()
 		LegacyWeaponTier = SaveGame->WeaponTier;
 		RootPlayerState->SetToolTier(SaveGame->ToolTier);
 		RootPlayerState->GetSkills()->RestoreState(SaveGame->Skills);
+		RootPlayerState->GetLeisure()->RestoreState(SaveGame->Leisure);
 	}
 
 	for (ARootPet* Pet : TActorRange<ARootPet>(GetWorld()))
@@ -215,11 +219,13 @@ void URootSaveSubsystem::SaveProgress()
 	SaveGame->Quests = RootGameState->GetQuests()->GetState();
 	SaveGame->Commissions = RootGameState->GetCommissions()->GetState();
 	SaveGame->Mail = RootGameState->GetMail()->GetState();
+	SaveGame->Affinity = RootGameState->GetAffinity()->GetState();
 	SaveGame->Today = RootGameState->GetToday();
 	SaveGame->Tomorrow = RootGameState->GetTomorrow();
 	SaveGame->bSettled = RootGameState->IsSettled();
 	SaveGame->SettledRegion = RootGameState->GetSettledRegion();
 	SaveGame->Skills = RootPlayerState->GetSkills()->GetState();
+	SaveGame->Leisure = RootPlayerState->GetLeisure()->GetState();
 	SaveGame->RemainingCounts = RemainingCounts;
 	SaveGame->MovedActors = MovedActors;
 

@@ -250,6 +250,16 @@ void URootUIStyle::SetImageSize(UImage& Image, const FVector2D& Size)
 	Image.SetBrush(Brush);
 }
 
+void URootUIStyle::SetImageRegion(UImage& Image, UTexture2D* Texture, const FBox2f& Region, const FVector2D& Size)
+{
+	FSlateBrush Brush = Image.GetBrush();
+	Brush.SetResourceObject(Texture);
+	Brush.SetImageSize(Size);
+	Brush.SetUVRegion(Region);
+	Image.SetBrush(Brush);
+	Image.SetVisibility(Texture ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+}
+
 UImage* URootUIStyle::CreateImage(UWidgetTree& WidgetTree, UTexture2D* Texture, float Size)
 {
 	UImage* Image = WidgetTree.ConstructWidget<UImage>();

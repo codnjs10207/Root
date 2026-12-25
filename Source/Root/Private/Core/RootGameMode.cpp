@@ -12,12 +12,14 @@
 #include "Inventory/RootItemData.h"
 #include "Inventory/RootItemPickup.h"
 #include "Kismet/GameplayStatics.h"
+#include "Leisure/RootLeisureComponent.h"
 #include "Mail/RootLetterData.h"
 #include "Mail/RootMailComponent.h"
 #include "Pet/RootPet.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
+#include "Resident/RootAffinityComponent.h"
 #include "Save/RootSaveSubsystem.h"
 #include "Weather/RootWeatherData.h"
 
@@ -52,6 +54,7 @@ void ARootGameMode::InitGameState()
 		RootGameState->GetQuests()->SetQuests(MainQuests);
 		RootGameState->GetCommissions()->SetGoods(CommissionGoods);
 		RootGameState->GetMail()->SetLetters(Letters);
+		RootGameState->GetAffinity()->Setup(Residents, PartnerRing);
 	}
 }
 
@@ -357,7 +360,10 @@ URootItemData* ARootGameMode::PickRelic() const
 
 void ARootGameMode::DropRelic(const AActor& Mineral) const
 {
-	if (FMath::FRand() >= RelicChance)
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	const ARootPlayerState* RootPlayerState = Player ? Player->GetPlayerState<ARootPlayerState>() : nullptr;
+	const float ChanceScale = RootPlayerState ? RootPlayerState->GetLeisure()->GetRelicChanceScale() : 1.0f;
+	if (FMath::FRand() >= RelicChance * ChanceScale)
 	{
 		return;
 	}

@@ -97,16 +97,20 @@ int32 URootQuestComponent::GetProgress(const FRootQuestObjective& Objective) con
 	}
 
 	// 퀘스트를 받기 전에 한 행동도 셈. 이미 한 일을 다시 시키지 않기 위함
+	return FMath::Min(GetCount(Objective.Goal, Objective.Target), Objective.Count);
+}
+
+int32 URootQuestComponent::GetCount(ERootQuestGoal Goal, const UPrimaryDataAsset* Target) const
+{
 	int32 Total = 0;
 	for (const FRootQuestRecord& Record : State.Records)
 	{
-		if (Record.Goal == Objective.Goal && (!Objective.Target || Record.Target == Objective.Target))
+		if (Record.Goal == Goal && (!Target || Record.Target == Target))
 		{
 			Total += Record.Count;
 		}
 	}
-
-	return FMath::Min(Total, Objective.Count);
+	return Total;
 }
 
 bool URootQuestComponent::IsComplete(const URootQuestData& Quest) const

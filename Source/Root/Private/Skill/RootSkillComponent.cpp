@@ -1,6 +1,7 @@
 #include "Skill/RootSkillComponent.h"
 
-#include "GameFramework/PlayerState.h"
+#include "Core/RootPlayerState.h"
+#include "Leisure/RootLeisureComponent.h"
 #include "Player/RootPlayerController.h"
 #include "UI/RootMenuWidget.h"
 
@@ -62,9 +63,16 @@ void URootSkillComponent::AddExperience(int32 Amount)
 	}
 }
 
-float URootSkillComponent::GetBonus(ERootSkill Skill) const
+float URootSkillComponent::GetRankBonus(ERootSkill Skill) const
 {
 	return GetRank(Skill) * BonusPerRank.FindRef(Skill);
+}
+
+float URootSkillComponent::GetBonus(ERootSkill Skill) const
+{
+	const ARootPlayerState* RootPlayerState = Cast<ARootPlayerState>(GetOwner());
+	const float TeaBonus = RootPlayerState ? RootPlayerState->GetLeisure()->GetTeaBonus(Skill) : 0.0f;
+	return GetRankBonus(Skill) + TeaBonus;
 }
 
 void URootSkillComponent::BuildMenu(URootMenuWidget& Menu)
@@ -79,7 +87,7 @@ void URootSkillComponent::BuildMenu(URootMenuWidget& Menu)
 		const int32 Rank = GetRank(Skill);
 		Menu.AddEntry(GetSkillName(Skill),
 			FText::Format(LOCTEXT("Rank", "{0}/{1} (+{2})"), FText::AsNumber(Rank), FText::AsNumber(MaxRank),
-				FText::AsPercent(GetBonus(Skill))),
+				FText::AsPercent(GetRankBonus(Skill))),
 			State.SkillPoints > 0 && Rank < MaxRank,
 			[WeakThis = TWeakObjectPtr<URootSkillComponent>(this), Skill]()
 			{

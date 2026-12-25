@@ -79,7 +79,7 @@ private:
 	// 왼쪽 위 상태 판 아래에 함께 다니는 펫의 이름을 표시
 	void UpdatePets();
 
-	// 오른쪽 위 코인 아래의 퀘스트 표시. 새 퀘스트가 생기면 노란 느낌표로 바뀜
+	// 오른쪽 위 코인 아래의 퀘스트와 호감도 표시. 새 퀘스트가 생기면 노란 느낌표로 바뀜
 	void CreateQuestMark();
 
 	// 화면 위쪽 가운데에 보스의 이름과 내구도를 만듦. 싸우는 동안에만 보임
@@ -100,6 +100,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> NewQuestTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> BondTexture;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> QuestMark;

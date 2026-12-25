@@ -597,10 +597,24 @@ void ARootPet::CallTo(const APawn* Caller)
 {
 	SetFollowing(true);
 	URootAudioSubsystem::Play(this, ERootSound::Pet, 0.6f, 0.05f);
+	AppearNear(*Caller);
+}
 
-	// 플레이어 뒤쪽에 나타남. 막혀 있으면 엔진이 가까운 빈자리를 찾음
-	const FVector Location = Caller->GetActorLocation() - Caller->GetActorForwardVector() * RootPetFollowDistance * 0.6f;
-	TeleportTo(Location, Caller->GetActorRotation());
+void ARootPet::AppearNear(const APawn& Target)
+{
+	const FVector Start = Target.GetActorLocation();
+	const FRotator Facing(0.0f, Target.GetActorRotation().Yaw, 0.0f);
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootPetAppear), false, this);
+	QueryParams.AddIgnoredActor(&Target);
+	for (const float Yaw : { 180.0f, 90.0f, -90.0f, 0.0f })
+	{
+		// 거울 앞처럼 벽을 등지고 있으면 벽 너머로 나가지 않도록 다른 쪽을 찾음
+		const FVector Location = Start + (Facing + FRotator(0.0f, Yaw, 0.0f)).Vector() * RootPetFollowDistance * 0.6f;
+		if (!GetWorld()->LineTraceTestByChannel(Start, Location, ECC_Visibility, QueryParams) && TeleportTo(Location, Facing))
+		{
+			return;
+		}
+	}
 }
 
 void ARootPet::UpdateFollow()
@@ -627,7 +641,7 @@ void ARootPet::UpdateFollow()
 	const float Distance = GetDistanceTo(PlayerPawn);
 	if (Distance > RootPetTeleportDistance)
 	{
-		CallTo(PlayerPawn);
+		AppearNear(*PlayerPawn);
 	}
 	else if (Distance > RootPetFollowDistance && !bMoving)
 	{

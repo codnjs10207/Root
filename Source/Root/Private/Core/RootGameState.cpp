@@ -4,6 +4,7 @@
 #include "Mail/RootMailComponent.h"
 #include "Quest/RootCommissionComponent.h"
 #include "Quest/RootQuestComponent.h"
+#include "Resident/RootAffinityComponent.h"
 #include "Weather/RootWeatherData.h"
 
 ARootGameState::ARootGameState()
@@ -11,6 +12,7 @@ ARootGameState::ARootGameState()
 	Quests = CreateDefaultSubobject<URootQuestComponent>(TEXT("Quests"));
 	Commissions = CreateDefaultSubobject<URootCommissionComponent>(TEXT("Commissions"));
 	Mail = CreateDefaultSubobject<URootMailComponent>(TEXT("Mail"));
+	Affinity = CreateDefaultSubobject<URootAffinityComponent>(TEXT("Affinity"));
 }
 
 void ARootGameState::BeginPlay()

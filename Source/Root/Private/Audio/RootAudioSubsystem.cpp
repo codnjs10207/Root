@@ -6,17 +6,22 @@
 #include "Kismet/GameplayStatics.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundWave.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
 	constexpr float RootMusicFadeTime = 2.0f;
 
+	// 연주를 듣는 동안의 배경 음악 크기
+	constexpr float RootMusicDuckLevel = 0.04f;
+	constexpr float RootPerformanceFadeTime = 0.6f;
+
 	const TCHAR* RootSoundNames[] =
 	{
 		TEXT("Footstep"), TEXT("Swing"), TEXT("Hit"), TEXT("Dash"), TEXT("Plant"), TEXT("Water"), TEXT("Harvest"), TEXT("Coin"),
 		TEXT("Button"), TEXT("Window"), TEXT("Door"), TEXT("Craft"), TEXT("Pet"), TEXT("Thunder"), TEXT("TitanStep"),
-		TEXT("BirdSong"), TEXT("BirdFly")
+		TEXT("BirdSong"), TEXT("BirdFly"), TEXT("Sip"), TEXT("Bite"), TEXT("Paper"), TEXT("Radio")
 	};
 	static_assert(UE_ARRAY_COUNT(RootSoundNames) == static_cast<int32>(ERootSound::Count));
 
@@ -98,6 +103,51 @@ void URootAudioSubsystem::PlayAt(const UObject* Source, ERootSound Sound, const 
 	{
 		UGameplayStatics::PlaySoundAtLocation(Source, Wave, Location, FRotator::ZeroRotator,
 			Volume * GetVolume(Sound), PickPitch(PitchSpread), 0.0f, Audio->Attenuation);
+	}
+}
+
+void URootAudioSubsystem::PlaySoundAt(USoundBase* Sound, const FVector& Location) const
+{
+	if (Sound)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, FRotator::ZeroRotator,
+			URootUserSettings::Get().GetEffectVolume(), 1.0f, 0.0f, Attenuation);
+	}
+}
+
+void URootAudioSubsystem::PlayPerformance(USoundBase* Sound, const FVector& Location)
+{
+	StopPerformance();
+	if (!Sound)
+	{
+		return;
+	}
+
+	PerformancePlayer = UGameplayStatics::SpawnSoundAtLocation(this, Sound, Location, FRotator::ZeroRotator,
+		URootUserSettings::Get().GetEffectVolume(), 1.0f, 0.0f, Attenuation);
+	if (MusicPlayer)
+	{
+		MusicPlayer->AdjustVolume(RootPerformanceFadeTime, RootMusicDuckLevel);
+	}
+	GetWorld()->GetTimerManager().SetTimer(PerformanceTimer, this, &URootAudioSubsystem::StopPerformance, Sound->GetDuration(), false);
+}
+
+void URootAudioSubsystem::StopPerformance()
+{
+	if (!GetWorld()->GetTimerManager().IsTimerActive(PerformanceTimer) && !PerformancePlayer)
+	{
+		return;
+	}
+
+	GetWorld()->GetTimerManager().ClearTimer(PerformanceTimer);
+	if (PerformancePlayer)
+	{
+		PerformancePlayer->FadeOut(RootPerformanceFadeTime, 0.0f);
+		PerformancePlayer = nullptr;
+	}
+	if (MusicPlayer)
+	{
+		MusicPlayer->AdjustVolume(RootMusicFadeTime, 1.0f);
 	}
 }
 

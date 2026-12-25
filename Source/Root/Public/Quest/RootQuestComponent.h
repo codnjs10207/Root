@@ -62,6 +62,9 @@ public:
 	// 이 행동을 한 번이라도 했는지 확인
 	bool HasRecord(ERootQuestGoal Goal) const;
 
+	// 지금까지 이 행동을 한 횟수. Target을 비우면 종류를 가리지 않음
+	int32 GetCount(ERootQuestGoal Goal, const UPrimaryDataAsset* Target = nullptr) const;
+
 	const TArray<TObjectPtr<URootQuestData>>& GetQuests() const { return Quests; }
 	bool IsCompleted(const URootQuestData* Quest) const { return State.CompletedQuests.Contains(Quest); }
 

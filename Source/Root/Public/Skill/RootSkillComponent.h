@@ -52,7 +52,7 @@ public:
 
 	void AddExperience(int32 Amount);
 
-	// 찍은 만큼의 효과. 0.2면 20%
+	// 찍은 스킬과 오늘 마신 차를 더한 효과. 0.2면 20%
 	float GetBonus(ERootSkill Skill) const;
 
 	void BuildMenu(URootMenuWidget& Menu);
@@ -76,6 +76,7 @@ protected:
 
 private:
 	int32 GetRank(ERootSkill Skill) const { return State.Ranks.FindRef(Skill); }
+	float GetRankBonus(ERootSkill Skill) const;
 	int32 GetRequiredExperience() const { return State.Level * ExperiencePerLevel; }
 	void Learn(ERootSkill Skill);
 

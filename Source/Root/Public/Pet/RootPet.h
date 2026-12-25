@@ -174,6 +174,9 @@ private:
 	void SetFollowing(bool bNewFollowing);
 
 	void UpdateFollow();
+
+	// Target의 뒤, 옆, 앞에서 벽에 막히지 않은 자리로 소리 없이 옮김
+	void AppearNear(const APawn& Target);
 	void Attack();
 	bool HasClearShot(const AActor& Target) const;
 	ARootEnemy* FindNearestEnemy(float Range) const;

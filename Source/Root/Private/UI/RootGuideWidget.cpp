@@ -119,6 +119,7 @@ void URootGuideWidget::NativeOnInitialized()
 		{ INVTEXT("B"), LOCTEXT("Build", "건축과 재배치") },
 		{ INVTEXT("P"), LOCTEXT("Pet", "펫 부르기") },
 		{ INVTEXT("K J M"), LOCTEXT("Windows", "스킬, 일지, 지도") },
+		{ INVTEXT("L"), LOCTEXT("Bonds", "호감도") },
 		{ INVTEXT("N"), LOCTEXT("Minimap", "미니맵 켜고 끄기") },
 		{ INVTEXT("ESC"), LOCTEXT("Menu", "메뉴와 설정") }
 	};

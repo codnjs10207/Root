@@ -26,12 +26,16 @@
 #include "InputMappingContext.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "Map/RootMapArea.h"
 #include "Player/RootCharacter.h"
 #include "Prologue/RootLandingScene.h"
+#include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveSubsystem.h"
 #include "TimerManager.h"
 #include "Travel/RootSkyDock.h"
 #include "UI/RootBagWidget.h"
+#include "UI/RootBondWidget.h"
+#include "UI/RootDialogueWidget.h"
 #include "UI/RootEndingWidget.h"
 #include "UI/RootGuideWidget.h"
 #include "UI/RootHudWidget.h"
@@ -122,6 +126,8 @@ void ARootPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleEscapeKey);
 	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARootPlayerController::ToggleControls);
 	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARootPlayerController::ToggleMinimap);
+	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARootPlayerController::ToggleBonds);
+	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARootPlayerController::HandleConfirmKey);
 
 	const FKey QuickSlotKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 	static_assert(UE_ARRAY_COUNT(QuickSlotKeys) == URootArmoryComponent::QuickSlotCount);
@@ -138,7 +144,35 @@ void ARootPlayerController::HandleToggleAction(const FInputActionInstance& Insta
 	// 창이 없을 때 여는 것은 캐릭터가 처리
 	if (IsModalOpen() && ModalOpenedFrame != GFrameCounter && Instance.GetSourceAction() == ModalToggleAction)
 	{
+		// 대화 중에는 창을 닫는 대신 다음 말로 넘김
+		URootDialogueWidget* Dialogue = Cast<URootDialogueWidget>(ModalWidget);
+		if (Dialogue && Dialogue->HandleInteractKey())
+		{
+			return;
+		}
 		CloseModal();
+	}
+}
+
+void ARootPlayerController::HandleConfirmKey()
+{
+	// 대화 창에 초점이 있으면 창이 먼저 받으므로 두 번 넘어가지 않음
+	if (URootDialogueWidget* Dialogue = Cast<URootDialogueWidget>(ModalWidget))
+	{
+		Dialogue->HandleConfirmKey();
+	}
+}
+
+void ARootPlayerController::ToggleBonds()
+{
+	const APawn* ControlledPawn = GetPawn();
+	if (Cast<URootBondWidget>(ModalWidget))
+	{
+		CloseModal();
+	}
+	else if (!IsModalOpen() && !bWatchingScene && ControlledPawn && ControlledPawn->InputEnabled())
+	{
+		OpenModal(CreateWidget<URootBondWidget>(this, URootBondWidget::StaticClass()), InteractAction);
 	}
 }
 
@@ -258,6 +292,7 @@ void ARootPlayerController::FinishVoyage(ERootSkyPlace Destination)
 	}
 
 	Dock->Receive(*ControlledPawn);
+	URootQuestComponent::Report(this, ERootQuestGoal::Sail);
 	if (ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
 	{
 		const FText CargoMessage = Dock->CollectCargo(*RootPlayerState);
@@ -422,13 +457,14 @@ void ARootPlayerController::UpdateSurroundings()
 	}
 
 	const ARootCabinInterior* Cabin = ARootCabinInterior::Find(GetWorld());
-	const bool bInCabin = Cabin && Cabin->Contains(*ControlledPawn);
-	if (bInCabin != bWasInCabin)
+	const ARootMapArea* MapArea = ARootMapArea::FindAt(GetWorld(), ControlledPawn->GetActorLocation());
+	const bool bIndoors = (Cabin && Cabin->Contains(*ControlledPawn)) || (MapArea && MapArea->IsIndoors());
+	if (bIndoors != bWasIndoors)
 	{
-		bWasInCabin = bInCabin;
+		bWasIndoors = bIndoors;
 		if (TActorIterator<ARootWeatherSky> Sky(GetWorld()); Sky)
 		{
-			Sky->SetIndoors(bInCabin);
+			Sky->SetIndoors(bIndoors);
 		}
 	}
 

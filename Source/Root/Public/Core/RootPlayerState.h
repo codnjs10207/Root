@@ -9,6 +9,7 @@ class URootArmoryComponent;
 class URootBatteryComponent;
 class URootBuildableData;
 class URootInventoryComponent;
+class URootLeisureComponent;
 class URootSkillComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootCoinsChangedSignature, int32, NewCoins);
@@ -30,6 +31,8 @@ public:
 	URootSkillComponent* GetSkills() const { return Skills; }
 
 	URootArmoryComponent* GetArmory() const { return Armory; }
+
+	URootLeisureComponent* GetLeisure() const { return Leisure; }
 
 	// 강화하지 않은 농사 도구는 0
 	int32 GetToolTier() const { return ToolTier; }
@@ -77,6 +80,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<URootArmoryComponent> Armory;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Leisure")
+	TObjectPtr<URootLeisureComponent> Leisure;
 
 private:
 	void SetCoins(int32 NewCoins);

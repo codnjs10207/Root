@@ -13,6 +13,7 @@
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
+#include "Components/WrapBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
 #include "Engine/Texture2D.h"
@@ -34,6 +35,9 @@ namespace
 {
 	const FVector2D RootMapViewSize(1130.0, 800.0);
 	constexpr float RootMapSideWidth = 380.0f;
+
+	// 구역 버튼이 이 폭을 넘으면 다음 줄로 내려감. 창 이름과 닫기 버튼의 자리를 뺀 만큼
+	constexpr float RootMapTabWidth = 1330.0f;
 	constexpr float RootMapRefreshInterval = 0.5f;
 	const FLinearColor RootMapNoteColor = FLinearColor::FromSRGBColor(FColor(190, 172, 140));
 
@@ -75,7 +79,11 @@ void URootMapWidget::NativeOnInitialized()
 	UHorizontalBoxSlot* TitleSlot = TitleRow->AddChildToHorizontalBox(Title);
 	TitleSlot->SetPadding(FMargin(0.0f, 0.0f, 36.0f, 0.0f));
 	TitleSlot->SetVerticalAlignment(VAlign_Center);
-	TabRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	UWrapBox* Tabs = WidgetTree->ConstructWidget<UWrapBox>();
+	Tabs->SetInnerSlotPadding(FVector2D(12.0, 8.0));
+	Tabs->SetExplicitWrapSize(true);
+	Tabs->SetWrapSize(RootMapTabWidth);
+	TabRow = Tabs;
 	TitleRow->AddChildToHorizontalBox(TabRow)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	TitleRow->AddChildToHorizontalBox(URootButton::Create(*WidgetTree, LOCTEXT("Close", "닫기"), 18, [this]()
 	{
@@ -83,7 +91,7 @@ void URootMapWidget::NativeOnInitialized()
 		{
 			OnClosed();
 		}
-	}));
+	}))->SetVerticalAlignment(VAlign_Top);
 
 	UHorizontalBox* Body = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Column->AddChildToVerticalBox(Body);
@@ -188,7 +196,7 @@ void URootMapWidget::CreateAreaTabs()
 	for (int32 Index = 0; Index < Areas.Num(); ++Index)
 	{
 		URootButton* Button = URootButton::Create(*WidgetTree, Areas[Index]->GetAreaName(), 17, [this, Index]() { ShowArea(Index); });
-		CastChecked<UHorizontalBox>(TabRow)->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+		TabRow->AddChild(Button);
 		AreaButtons.Add(Button);
 	}
 }

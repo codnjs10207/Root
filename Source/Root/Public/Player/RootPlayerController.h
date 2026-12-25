@@ -197,6 +197,7 @@ private:
 	void UpdateSurroundings();
 	void ToggleControls();
 	void ToggleMinimap();
+	void ToggleBonds();
 	void SelectQuickSlot(int32 SlotIndex);
 
 	// 창이 열린 동안에는 캐릭터의 입력이 꺼지므로 닫는 키는 컨트롤러가 받음
@@ -204,6 +205,9 @@ private:
 
 	// 맨 위의 창이나 건축을 끝내고, 끝낼 것이 없으면 시스템 메뉴를 엶
 	void HandleEscapeKey();
+
+	// 대화 창에서 다음 말로 넘기거나 선물을 건넴
+	void HandleConfirmKey();
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootHudWidget> HudWidget;
@@ -225,7 +229,7 @@ private:
 	bool bWatchingScene = false;
 	bool bWasInDungeon = false;
 	bool bWasInHeartRoom = false;
-	bool bWasInCabin = false;
+	bool bWasIndoors = false;
 
 	// 다시 누르면 ModalWidget을 닫는 키
 	UPROPERTY(Transient)

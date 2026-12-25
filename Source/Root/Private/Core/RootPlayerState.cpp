@@ -5,6 +5,7 @@
 #include "Combat/RootArmoryComponent.h"
 #include "DayCycle/RootBatteryComponent.h"
 #include "Inventory/RootInventoryComponent.h"
+#include "Leisure/RootLeisureComponent.h"
 #include "Skill/RootSkillComponent.h"
 
 ARootPlayerState::ARootPlayerState()
@@ -13,6 +14,7 @@ ARootPlayerState::ARootPlayerState()
 	Battery = CreateDefaultSubobject<URootBatteryComponent>(TEXT("Battery"));
 	Skills = CreateDefaultSubobject<URootSkillComponent>(TEXT("Skills"));
 	Armory = CreateDefaultSubobject<URootArmoryComponent>(TEXT("Armory"));
+	Leisure = CreateDefaultSubobject<URootLeisureComponent>(TEXT("Leisure"));
 }
 
 void ARootPlayerState::AddCoins(int32 Amount)

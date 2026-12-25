@@ -1,5 +1,6 @@
 #include "Interaction/RootInteractionComponent.h"
 
+#include "Building/RootDoor.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Components/MeshComponent.h"
@@ -8,7 +9,9 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Interaction/RootInteractable.h"
+#include "Leisure/RootSeat.h"
 #include "Materials/MaterialInterface.h"
+#include "Pet/RootPet.h"
 #include "TimerManager.h"
 
 namespace
@@ -18,6 +21,9 @@ namespace
 
 	// 점수에서 거리가 차지하는 비중
 	constexpr float RootDistanceWeight = 0.5f;
+
+	// 문이나 의자를 똑바로 보고 있다고 치는 최소 내적. 좌우 약 25도
+	constexpr float RootLookingDot = 0.9f;
 }
 
 URootInteractionComponent::URootInteractionComponent()
@@ -115,6 +121,8 @@ AActor* URootInteractionComponent::FindBestTarget(const APawn* Pawn) const
 
 	AActor* BestActor = nullptr;
 	float BestScore = -MAX_flt;
+	AActor* FixedActor = nullptr;
+	float FixedScore = -MAX_flt;
 
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
@@ -127,9 +135,8 @@ AActor* URootInteractionComponent::FindBestTarget(const APawn* Pawn) const
 
 		const FVector ToCandidate = Candidate->GetActorLocation() - Origin;
 		const float Distance = static_cast<float>(ToCandidate.Size2D());
-		const float FacingDot = Distance < RootIgnoreFacingDistance
-			? 1.0f
-			: static_cast<float>(ViewDirection | ToCandidate.GetSafeNormal2D());
+		const float ViewDot = static_cast<float>(ViewDirection | ToCandidate.GetSafeNormal2D());
+		const float FacingDot = Distance < RootIgnoreFacingDistance ? 1.0f : ViewDot;
 		if (FacingDot < MinFacingDot)
 		{
 			continue;
@@ -141,7 +148,13 @@ AActor* URootInteractionComponent::FindBestTarget(const APawn* Pawn) const
 			BestScore = Score;
 			BestActor = Candidate;
 		}
+		if (ViewDot >= RootLookingDot && Score > FixedScore && (Candidate->IsA<ARootDoor>() || Candidate->IsA<ARootSeat>()))
+		{
+			FixedScore = Score;
+			FixedActor = Candidate;
+		}
 	}
 
-	return BestActor;
+	// 펫은 발밑까지 따라와 점수가 높으므로, 문이나 의자를 보고 있으면 양보함
+	return FixedActor && BestActor->IsA<ARootPet>() ? FixedActor : BestActor;
 }

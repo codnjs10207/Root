@@ -5,6 +5,7 @@
 #include "Weather/RootForecast.h"
 #include "RootGameState.generated.h"
 
+class URootAffinityComponent;
 class URootCommissionComponent;
 class URootItemData;
 class URootMailComponent;
@@ -32,6 +33,7 @@ public:
 	URootCommissionComponent* GetCommissions() const { return Commissions; }
 
 	URootMailComponent* GetMail() const { return Mail; }
+	URootAffinityComponent* GetAffinity() const { return Affinity; }
 
 	UFUNCTION(BlueprintPure, Category = "Day")
 	int32 GetCurrentDay() const { return CurrentDay; }
@@ -138,6 +140,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Mail")
 	TObjectPtr<URootMailComponent> Mail;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Resident")
+	TObjectPtr<URootAffinityComponent> Affinity;
 
 	// 해가 뜨는 시각(분). 300이면 5시
 	UPROPERTY(EditDefaultsOnly, Category = "Day", meta = (ClampMin = "0", ClampMax = "720"))

@@ -26,6 +26,7 @@
 #include "Interaction/RootInteractionComponent.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Leisure/RootSitComponent.h"
 #include "Pet/RootPet.h"
 #include "Player/RootAppearanceComponent.h"
 #include "Player/RootPlayerController.h"
@@ -57,6 +58,7 @@ ARootCharacter::ARootCharacter()
 	Appearance = CreateDefaultSubobject<URootAppearanceComponent>(TEXT("Appearance"));
 	Build = CreateDefaultSubobject<URootBuildComponent>(TEXT("Build"));
 	FarmTool = CreateDefaultSubobject<URootFarmToolComponent>(TEXT("FarmTool"));
+	Sitting = CreateDefaultSubobject<URootSitComponent>(TEXT("Sitting"));
 
 	// 카메라는 마우스를 따라가고, 캐릭터는 이동 방향을 바라봄
 	bUseControllerRotationPitch = false;
@@ -185,6 +187,16 @@ void ARootCharacter::HandleWeatherChanged(URootWeatherData* NewWeather)
 	UpdateMovement();
 }
 
+void ARootCharacter::TeleportSucceeded(bool bIsATest)
+{
+	Super::TeleportSucceeded(bIsATest);
+
+	if (!bIsATest)
+	{
+		Sitting->HandleTeleported();
+	}
+}
+
 void ARootCharacter::DisableInput(APlayerController* PlayerController)
 {
 	Super::DisableInput(PlayerController);
@@ -295,6 +307,9 @@ void ARootCharacter::Move(const FInputActionValue& Value)
 		return;
 	}
 
+	// 앉아 있으면 걷는 대신 먼저 일어남
+	Sitting->StandUp();
+
 	// X: 좌우(D/A), Y: 앞뒤(W/S) - Third Person 템플릿의 IMC_Default 기준
 	const FVector2D Input = Value.Get<FVector2D>();
 	const FRotationMatrix YawMatrix(FRotator(0.0f, Controller->GetControlRotation().Yaw, 0.0f));
@@ -342,6 +357,11 @@ void ARootCharacter::OpenBag()
 
 void ARootCharacter::Attack()
 {
+	if (Sitting->IsSitting())
+	{
+		return;
+	}
+
 	if (Build->IsBuilding())
 	{
 		Build->Confirm();
@@ -353,6 +373,11 @@ void ARootCharacter::Attack()
 
 void ARootCharacter::StartGuard()
 {
+	if (Sitting->IsSitting())
+	{
+		return;
+	}
+
 	if (Build->IsBuilding())
 	{
 		Build->GoBack();
@@ -369,11 +394,23 @@ void ARootCharacter::StopGuard()
 
 void ARootCharacter::Dash()
 {
+	if (Sitting->IsSitting())
+	{
+		return;
+	}
+
 	Combat->TryDash();
 }
 
 void ARootCharacter::UseConsumable()
 {
+	// 손에 든 차나 빵이 있으면 그것부터
+	if (Sitting->HasTreat())
+	{
+		Sitting->Consume();
+		return;
+	}
+
 	const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
 	if (!RootPlayerState)
 	{
@@ -440,6 +477,11 @@ void ARootCharacter::CallPets()
 
 void ARootCharacter::OpenBuildMenu()
 {
+	if (Sitting->IsSitting())
+	{
+		return;
+	}
+
 	Build->OpenMenu();
 }
 
