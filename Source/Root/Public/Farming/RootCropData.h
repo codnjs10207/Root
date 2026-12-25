@@ -34,6 +34,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "0", ClampMax = "1"))
 	float RareHarvestChance = 0.03f;
 
+	// 희귀 변이의 모습. 지정하면 다 자라는 날 변이가 정해지고, 거둘 때 희귀 아이템을 반드시 얻음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop")
+	TObjectPtr<UStaticMesh> MutantMesh;
+
 	// 플레이어가 직접 수확할 때 얻는 경험치
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "0"))
 	int32 HarvestExperience = 10;

@@ -2,7 +2,6 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
-#include "Inventory/RootInventoryComponent.h"
 #include "TimerManager.h"
 #include "RootCombatComponent.generated.h"
 
@@ -10,31 +9,8 @@ class ACharacter;
 class ARootPlayerState;
 class UAnimMontage;
 class UAnimSequenceBase;
-
-// 무기 강화 한 단계
-USTRUCT(BlueprintType)
-struct FRootWeaponTier
-{
-	GENERATED_BODY()
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
-	FText DisplayName;
-
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
-	TArray<FRootItemStack> Cost;
-
-	// 이 단계의 공격력. 기본 공격력 대신 사용
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0"))
-	float AttackDamage = 30.0f;
-
-	// 광석을 직접 부술 때 아이템마다 더 얻는 개수
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon", meta = (ClampMin = "0"))
-	int32 MiningBonus = 0;
-
-	// 비워 두면 기본 공격 모션 사용
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weapon")
-	TObjectPtr<UAnimMontage> AttackMontage;
-};
+class URootWeaponData;
+struct FRootWeaponTier;
 
 DECLARE_MULTICAST_DELEGATE(FRootAttackStarted);
 DECLARE_MULTICAST_DELEGATE_OneParam(FRootGuardChanged, bool);
@@ -58,10 +34,6 @@ public:
 	// 대시 중이면 0, 방어 중이면 줄어든 피해를 반환
 	float ModifyIncomingDamage(float Damage) const;
 
-	// 마지막 단계까지 강화했으면 nullptr
-	const FRootWeaponTier* GetNextWeaponTier() const;
-	void UpgradeWeapon();
-
 	int32 GetMiningBonus() const;
 
 	// 장비의 모습과 효과를 맞추는 데 사용
@@ -69,6 +41,7 @@ public:
 	FRootGuardChanged OnGuardChanged;
 
 protected:
+	// 여기의 공격력, 간격, 거리는 무기가 없을 때 사용
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0"))
 	float AttackDamage = 20.0f;
 
@@ -108,9 +81,9 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0", ClampMax = "1"))
 	float AttackMoveScale = 0.25f;
 
-	// 작업대에서 차례대로 강화하는 단계
-	UPROPERTY(EditDefaultsOnly, Category = "Attack")
-	TArray<FRootWeaponTier> WeaponTiers;
+	// 맞는 순간 게임이 멈춘 듯 느려지는 실제 시간
+	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0", ClampMax = "0.3", Units = "s"))
+	float HitStopTime = 0.055f;
 
 	// 방어 중 받는 피해의 비율
 	UPROPERTY(EditDefaultsOnly, Category = "Guard", meta = (ClampMin = "0", ClampMax = "1"))
@@ -157,17 +130,18 @@ protected:
 
 	// 완전 충전을 1로 볼 때 한 번에 쓰는 배터리
 	UPROPERTY(EditDefaultsOnly, Category = "Battery", meta = (ClampMin = "0", ClampMax = "1"))
-	float AttackBatteryCost = 0.001f;
+	float AttackBatteryCost = 0.01f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Battery", meta = (ClampMin = "0", ClampMax = "1"))
-	float DashBatteryCost = 0.005f;
+	float DashBatteryCost = 0.08f;
 
 private:
 	ACharacter* GetCharacter() const;
 	ARootPlayerState* GetRootPlayerState() const;
 
-	// 강화하지 않았으면 nullptr
-	const FRootWeaponTier* GetCurrentWeaponTier() const;
+	// 들고 있는 무기가 없으면 nullptr
+	const URootWeaponData* GetWeapon() const;
+	const FRootWeaponTier* GetWeaponTier() const;
 	void PlayAttackAnimation() const;
 	void PlayGuardPose() const;
 	void EndDash();
@@ -177,10 +151,14 @@ private:
 
 	void EndSwing();
 	void ApplyAttackHit();
+	void StartHitStop();
+	// 스킬로 아끼는 양을 뺀 실제 소모량
+	float GetBatteryCost(float Cost) const;
 	void ConsumeBattery(float Cost) const;
 
 	FTimerHandle AttackHitTimerHandle;
 	FTimerHandle SwingTimerHandle;
+	FTimerHandle HitStopTimerHandle;
 	FTimerHandle DashTimerHandle;
 	double NextAttackTime = 0.0;
 	double NextDashTime = 0.0;

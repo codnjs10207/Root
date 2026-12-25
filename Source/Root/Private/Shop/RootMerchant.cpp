@@ -1,30 +1,47 @@
 #include "Shop/RootMerchant.h"
 
 #include "Animation/AnimSequenceBase.h"
+#include "Building/RootBuildableData.h"
+#include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Map/RootMapMarkerComponent.h"
+#include "Pet/RootPet.h"
+#include "Player/RootPlayerBody.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
+#include "ReferenceSkeleton.h"
 #include "Shop/RootAirship.h"
 #include "TimerManager.h"
-#include "UI/RootMenuWidget.h"
+#include "UI/RootShopWidget.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootMerchant"
 
+namespace
+{
+	constexpr float RootShopViewBlendTime = 0.35f;
+	constexpr float RootShopCameraDistance = 485.0f;
+	const FName RootMerchantHeadBone(TEXT("head"));
+}
+
 ARootMerchant::ARootMerchant()
 {
 	PrimaryActorTick.bCanEverTick = false;
+	ShopName = LOCTEXT("ShopTitle", "떠돌이 비행선 상점");
+	KeeperName = LOCTEXT("Keeper", "비행선 상인");
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -42,6 +59,35 @@ ARootMerchant::ARootMerchant()
 	Body->SetupAttachment(SceneRoot);
 	Body->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	Hat = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Hat"));
+	Hat->SetupAttachment(SceneRoot);
+	Hat->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
+	ShopCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("ShopCamera"));
+	ShopCamera->SetupAttachment(SceneRoot);
+	ShopCamera->SetRelativeLocationAndRotation(FVector(RootShopCameraDistance, -113.0f, 88.0f), FRotator(0.0f, 180.0f, 0.0f));
+	ShopCamera->SetFieldOfView(50.0f);
+
+	// 상인에게 초점을 맞춰 뒤의 풍경만 살짝 흐리게 함
+	FPostProcessSettings& Lens = ShopCamera->PostProcessSettings;
+	Lens.bOverride_DepthOfFieldFocalDistance = true;
+	Lens.DepthOfFieldFocalDistance = RootShopCameraDistance;
+	Lens.bOverride_DepthOfFieldFstop = true;
+	Lens.DepthOfFieldFstop = 1.2f;
+	Lens.bOverride_DepthOfFieldMinFstop = true;
+	Lens.DepthOfFieldMinFstop = 1.2f;
+	Lens.bOverride_DepthOfFieldSensorWidth = true;
+	Lens.DepthOfFieldSensorWidth = 36.0f;
+
+	ShopLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("ShopLight"));
+	ShopLight->SetupAttachment(SceneRoot);
+	ShopLight->SetRelativeLocation(FVector(170.0f, 90.0f, 190.0f));
+	ShopLight->SetLightColor(FLinearColor(1.0f, 0.82f, 0.6f));
+	ShopLight->SetIntensity(2500.0f);
+	ShopLight->SetAttenuationRadius(500.0f);
+	ShopLight->SetCastShadows(false);
+	ShopLight->SetVisibility(false);
+
 	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
 	MapMarker->SetMarker(LOCTEXT("MapLabel", "상인"), FLinearColor(1.0f, 0.8f, 0.2f));
 }
@@ -51,8 +97,12 @@ void ARootMerchant::BeginPlay()
 	Super::BeginPlay();
 
 	Mesh->SetVisibility(Body->GetSkeletalMeshAsset() == nullptr);
+	WearHat();
 	PlayIdle();
-	SpawnAirship();
+	if (!bResident)
+	{
+		SpawnAirship();
+	}
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
@@ -69,7 +119,37 @@ void ARootMerchant::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		Airship->Destroy();
 	}
 
+	// 광장 맵이 내려간 뒤 지워지기 전까지 신호를 받지 않게 함
+	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
+	{
+		RootGameState->OnWeatherChanged.RemoveDynamic(this, &ARootMerchant::HandleWeatherChanged);
+	}
+
 	Super::EndPlay(EndPlayReason);
+}
+
+TArray<TObjectPtr<URootBuildableData>> ARootMerchant::GetFurniture() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const bool bCanReachPlaza = RootGameState && RootGameState->GetSkyshipStage() > 0;
+	return bResident || !bCanReachPlaza ? Furniture : TArray<TObjectPtr<URootBuildableData>>();
+}
+
+void ARootMerchant::WearHat()
+{
+	const USkeletalMesh* BodyMesh = Body->GetSkeletalMeshAsset();
+	const int32 HeadIndex = BodyMesh ? BodyMesh->GetRefSkeleton().FindBoneIndex(RootMerchantHeadBone) : INDEX_NONE;
+	if (!Hat->GetStaticMesh() || HeadIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	// 맵에는 기본 자세의 머리에 맞춰 놓여 있으므로, 그 자리를 뼈를 기준으로 바꿔서 고개를 따라 움직이게 함
+	const FTransform HeadTransform =
+		RootPlayerBody::GetReferenceTransform(BodyMesh->GetRefSkeleton(), HeadIndex) * Body->GetComponentTransform();
+	const FTransform HatTransform = Hat->GetComponentTransform().GetRelativeTransform(HeadTransform);
+	Hat->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform, RootMerchantHeadBone);
+	Hat->SetRelativeTransform(HatTransform);
 }
 
 void ARootMerchant::SpawnAirship()
@@ -84,7 +164,7 @@ void ARootMerchant::SpawnAirship()
 
 bool ARootMerchant::IsVisitDay(int32 Day) const
 {
-	return Day >= FirstVisitDay && (Day - FirstVisitDay) % FMath::Max(VisitInterval, 1) == 0;
+	return bResident || (Day >= FirstVisitDay && (Day - FirstVisitDay) % FMath::Max(VisitInterval, 1) == 0);
 }
 
 void ARootMerchant::UpdatePresence()
@@ -112,15 +192,36 @@ void ARootMerchant::PlayIdle()
 	}
 }
 
-void ARootMerchant::PlayGreeting()
+void ARootMerchant::PlayGesture(ERootMerchantGesture Gesture)
 {
-	if (!GreetAnimation)
+	const TObjectPtr<UAnimSequenceBase>* Animation = GestureAnimations.Find(Gesture);
+	if (!Animation || !*Animation)
 	{
 		return;
 	}
 
-	Body->PlayAnimation(GreetAnimation, false);
-	GetWorldTimerManager().SetTimer(GreetTimerHandle, this, &ARootMerchant::PlayIdle, GreetAnimation->GetPlayLength(), false);
+	Body->PlayAnimation(*Animation, false);
+	GetWorldTimerManager().SetTimer(GestureTimerHandle, this, &ARootMerchant::PlayIdle, (*Animation)->GetPlayLength(), false);
+}
+
+URootItemData* ARootMerchant::GetRareItem() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (!RootGameState || RootGameState->GetRareBoughtDay() == RootGameState->GetCurrentDay())
+	{
+		return nullptr;
+	}
+
+	// 저장을 다시 불러와 다시 뽑을 수 없도록 날짜로 정함
+	FRandomStream Random(HashCombine(GetTypeHash(RootGameState->GetWorldSeed()), GetTypeHash(RootGameState->GetCurrentDay())));
+	for (const FRootRareGoods& Goods : RareStock)
+	{
+		if (Random.FRand() < Goods.VisitChance && Goods.Item)
+		{
+			return Goods.Item;
+		}
+	}
+	return nullptr;
 }
 
 bool ARootMerchant::CanInteract(const APawn* Interactor) const
@@ -132,74 +233,50 @@ void ARootMerchant::Interact(APawn* Interactor)
 {
 	ARootPlayerController* PlayerController =
 		Interactor ? Cast<ARootPlayerController>(Interactor->GetController()) : nullptr;
-	ARootPlayerState* Customer = Interactor ? Interactor->GetPlayerState<ARootPlayerState>() : nullptr;
-	if (!PlayerController || !Customer)
+	if (!PlayerController || !Interactor->GetPlayerState<ARootPlayerState>() || PlayerController->IsModalOpen())
 	{
 		return;
 	}
 
-	PlayGreeting();
-	PlayerController->OpenMenu(LOCTEXT("ShopTitle", "떠돌이 비행선 상점"),
-		[WeakThis = TWeakObjectPtr<ARootMerchant>(this), WeakCustomer = TWeakObjectPtr<ARootPlayerState>(Customer)](URootMenuWidget& Menu)
-		{
-			if (WeakThis.IsValid() && WeakCustomer.IsValid())
-			{
-				WeakThis->BuildMenu(Menu, WeakCustomer.Get());
-			}
-		});
+	URootShopWidget* Shop = CreateWidget<URootShopWidget>(PlayerController, URootShopWidget::StaticClass());
+	Shop->SetMerchant(this);
+	PlayerController->OpenModal(Shop, PlayerController->GetInteractAction());
 }
 
-void ARootMerchant::BuildMenu(URootMenuWidget& Menu, ARootPlayerState* Customer) const
+void ARootMerchant::StartTalk(APlayerController* Customer)
 {
-	const TWeakObjectPtr<const ARootMerchant> WeakThis(this);
-	const TWeakObjectPtr<ARootPlayerState> WeakCustomer(Customer);
-	const URootInventoryComponent* Inventory = Customer->GetInventory();
-	const FText DetailFormat = LOCTEXT("Detail", "{0} 코인 (보유 {1})");
-
-	Menu.AddHeader(FText::Format(LOCTEXT("BuyHeader", "구매 (가진 코인 {0})"), FText::AsNumber(Customer->GetCoins())));
-	for (URootItemData* Item : Stock)
+	if (!Customer)
 	{
-		if (!Item || Item->BuyPrice <= 0)
-		{
-			continue;
-		}
-
-		Menu.AddEntry(Item->DisplayName,
-			FText::Format(DetailFormat, FText::AsNumber(Item->BuyPrice), FText::AsNumber(Inventory->GetItemCount(Item))),
-			CanBuy(*Customer, *Item),
-			[WeakThis, WeakCustomer, Item]()
-			{
-				if (WeakThis.IsValid())
-				{
-					WeakThis->Buy(WeakCustomer.Get(), Item);
-				}
-			},
-			Item->Description, Item->Icon);
+		return;
 	}
 
-	Menu.AddHeader(LOCTEXT("SellHeader", "판매"));
-	TArray<URootItemData*> SellableItems;
-	for (const FRootItemStack& Stack : Inventory->GetSlots())
+	// 상인 앞에 선 플레이어와 펫이 카메라를 가리지 않게 숨김
+	Customer->HiddenActors.AddUnique(Customer->GetPawn());
+	for (ARootPet* Pet : TActorRange<ARootPet>(GetWorld()))
 	{
-		if (!Stack.IsEmpty() && Stack.Item->SellPrice > 0)
-		{
-			SellableItems.AddUnique(Stack.Item.Get());
-		}
+		Customer->HiddenActors.AddUnique(Pet);
 	}
 
-	for (URootItemData* Item : SellableItems)
+	ShopLight->SetVisibility(true);
+	Customer->SetViewTargetWithBlend(this, RootShopViewBlendTime);
+}
+
+void ARootMerchant::EndTalk(APlayerController* Customer)
+{
+	ShopLight->SetVisibility(false);
+	if (!Customer)
 	{
-		Menu.AddEntry(Item->DisplayName,
-			FText::Format(DetailFormat, FText::AsNumber(Item->SellPrice), FText::AsNumber(Inventory->GetItemCount(Item))),
-			true,
-			[WeakThis, WeakCustomer, Item]()
-			{
-				if (WeakThis.IsValid())
-				{
-					WeakThis->Sell(WeakCustomer.Get(), Item);
-				}
-			},
-			Item->Description, Item->Icon);
+		return;
+	}
+
+	Customer->HiddenActors.Remove(Customer->GetPawn());
+	for (ARootPet* Pet : TActorRange<ARootPet>(GetWorld()))
+	{
+		Customer->HiddenActors.Remove(Pet);
+	}
+	if (Customer->GetPawn())
+	{
+		Customer->SetViewTargetWithBlend(Customer->GetPawn(), RootShopViewBlendTime);
 	}
 }
 
@@ -215,11 +292,18 @@ bool ARootMerchant::CanBuy(const ARootPlayerState& Buyer, const URootItemData& I
 	return bHasSpace && Buyer.GetCoins() >= Item.BuyPrice;
 }
 
-void ARootMerchant::Buy(ARootPlayerState* Buyer, URootItemData* Item) const
+bool ARootMerchant::Buy(ARootPlayerState* Buyer, URootItemData* Item) const
 {
-	if (!Buyer || !CanBuy(*Buyer, *Item) || !Buyer->SpendCoins(Item->BuyPrice))
+	const bool bRare = Item && Item == GetRareItem();
+	if (!Buyer || !Item || !CanBuy(*Buyer, *Item) || !Buyer->SpendCoins(Item->BuyPrice))
 	{
-		return;
+		return false;
+	}
+
+	if (bRare)
+	{
+		ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+		RootGameState->SetRareBoughtDay(RootGameState->GetCurrentDay());
 	}
 
 	URootInventoryComponent* Inventory = Buyer->GetInventory();
@@ -231,14 +315,42 @@ void ARootMerchant::Buy(ARootPlayerState* Buyer, URootItemData* Item) const
 	{
 		Inventory->AddItem(Item, 1);
 	}
+	return true;
 }
 
-void ARootMerchant::Sell(ARootPlayerState* Seller, URootItemData* Item) const
+bool ARootMerchant::BuyFurniture(ARootPlayerState* Buyer, URootBuildableData* Item) const
 {
-	if (Seller && Seller->GetInventory()->RemoveItem(Item, 1))
+	if (!Buyer || !Item || !Buyer->SpendCoins(Item->BuyPrice))
 	{
-		Seller->AddCoins(Item->SellPrice);
-		URootQuestComponent::Report(this, ERootQuestGoal::Sell, Item);
+		return false;
+	}
+
+	Buyer->AddFurniture(Item, 1);
+	return true;
+}
+
+void ARootMerchant::Sell(ARootPlayerState* Seller, const TArray<FRootItemStack>& Items) const
+{
+	if (!Seller)
+	{
+		return;
+	}
+
+	int32 Price = 0;
+	TArray<FRootItemStack> SoldItems;
+	for (const FRootItemStack& Stack : Items)
+	{
+		if (!Stack.IsEmpty() && Seller->GetInventory()->RemoveItem(Stack.Item, Stack.Count))
+		{
+			Price += Stack.Item->SellPrice * Stack.Count;
+			SoldItems.Add(Stack);
+		}
+	}
+
+	Seller->AddCoins(Price);
+	for (const FRootItemStack& Stack : SoldItems)
+	{
+		URootQuestComponent::Report(this, ERootQuestGoal::Sell, Stack.Item, Stack.Count);
 	}
 }
 

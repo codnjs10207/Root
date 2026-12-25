@@ -3,28 +3,40 @@
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
+#include "Audio/RootAudioSubsystem.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Combat/RootArmoryComponent.h"
 #include "Combat/RootHealthComponent.h"
+#include "Combat/RootWeaponData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootBatteryComponent.h"
+#include "Effect/RootCameraShake.h"
+#include "Effect/RootEffect.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/RootMotionSource.h"
+#include "Inventory/RootItemData.h"
 #include "Kismet/GameplayStatics.h"
 #include "Player/RootCharacter.h"
-#include "Quest/RootQuestComponent.h"
+#include "Player/RootPlayerController.h"
 #include "Skill/RootSkillComponent.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
+
+#define LOCTEXT_NAMESPACE "RootCombatComponent"
 
 namespace
 {
 	constexpr float RootPoseBlendIn = 0.08f;
 	constexpr float RootPoseBlendOut = 0.25f;
+
+	// 맞는 순간의 게임 속도
+	constexpr float RootHitStopSpeed = 0.05f;
+	constexpr float RootHitFlashTime = 0.09f;
 
 	// ABP_Unarmed에서 온몸을 바꾸는 슬롯
 	const FName RootFullBodySlot(TEXT("DefaultSlot"));
@@ -55,34 +67,22 @@ ARootPlayerState* URootCombatComponent::GetRootPlayerState() const
 	return GetCharacter()->GetPlayerState<ARootPlayerState>();
 }
 
-const FRootWeaponTier* URootCombatComponent::GetCurrentWeaponTier() const
-{
-	// 0단계가 기본 무기이므로 배열의 인덱스는 하나 작음
-	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
-	const int32 TierIndex = RootPlayerState ? RootPlayerState->GetWeaponTier() - 1 : INDEX_NONE;
-	return WeaponTiers.IsValidIndex(TierIndex) ? &WeaponTiers[TierIndex] : nullptr;
-}
-
-const FRootWeaponTier* URootCombatComponent::GetNextWeaponTier() const
+const URootWeaponData* URootCombatComponent::GetWeapon() const
 {
 	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
-	const int32 TierIndex = RootPlayerState ? RootPlayerState->GetWeaponTier() : INDEX_NONE;
-	return WeaponTiers.IsValidIndex(TierIndex) ? &WeaponTiers[TierIndex] : nullptr;
+	const URootItemData* Weapon = RootPlayerState ? RootPlayerState->GetArmory()->GetActiveWeapon() : nullptr;
+	return Weapon ? Weapon->WeaponData : nullptr;
 }
 
-void URootCombatComponent::UpgradeWeapon()
+const FRootWeaponTier* URootCombatComponent::GetWeaponTier() const
 {
-	const FRootWeaponTier* NextTier = GetNextWeaponTier();
-	if (NextTier && GetRootPlayerState()->GetInventory()->RemoveItems(NextTier->Cost))
-	{
-		GetRootPlayerState()->SetWeaponTier(GetRootPlayerState()->GetWeaponTier() + 1);
-		URootQuestComponent::Report(this, ERootQuestGoal::Upgrade);
-	}
+	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
+	return RootPlayerState ? RootPlayerState->GetArmory()->GetTier(RootPlayerState->GetArmory()->GetActiveWeapon()) : nullptr;
 }
 
 int32 URootCombatComponent::GetMiningBonus() const
 {
-	const FRootWeaponTier* Tier = GetCurrentWeaponTier();
+	const FRootWeaponTier* Tier = GetWeaponTier();
 	return Tier ? Tier->MiningBonus : 0;
 }
 
@@ -93,7 +93,8 @@ void URootCombatComponent::TryAttack()
 	{
 		return;
 	}
-	NextAttackTime = Now + AttackInterval;
+	const URootWeaponData* Weapon = GetWeapon();
+	NextAttackTime = Now + (Weapon ? Weapon->AttackInterval : AttackInterval);
 
 	// 카메라가 보는 쪽을 공격
 	ACharacter* Character = GetCharacter();
@@ -110,6 +111,7 @@ void URootCombatComponent::TryAttack()
 
 	PlayAttackAnimation();
 	OnAttackStarted.Broadcast();
+	URootAudioSubsystem::Play(this, ERootSound::Swing, 0.6f, 0.08f);
 	ConsumeBattery(AttackBatteryCost);
 	GetWorld()->GetTimerManager().SetTimer(
 		AttackHitTimerHandle, this, &URootCombatComponent::ApplyAttackHit, AttackHitDelay, false);
@@ -118,7 +120,7 @@ void URootCombatComponent::TryAttack()
 void URootCombatComponent::PlayAttackAnimation() const
 {
 	ACharacter* Character = GetCharacter();
-	const FRootWeaponTier* Tier = GetCurrentWeaponTier();
+	const FRootWeaponTier* Tier = GetWeaponTier();
 	if (UAnimMontage* Montage = Tier && Tier->AttackMontage ? Tier->AttackMontage.Get() : AttackMontage.Get())
 	{
 		Character->PlayAnimMontage(Montage);
@@ -186,8 +188,9 @@ void URootCombatComponent::SetGuarding(bool bNewGuarding)
 
 void URootCombatComponent::ApplyAttackHit()
 {
+	const URootWeaponData* Weapon = GetWeapon();
 	ACharacter* Character = GetCharacter();
-	const FVector Center = Character->GetActorLocation() + Character->GetActorForwardVector() * AttackReach;
+	const FVector Center = Character->GetActorLocation() + Character->GetActorForwardVector() * (Weapon ? Weapon->AttackReach : AttackReach);
 
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
@@ -196,7 +199,7 @@ void URootCombatComponent::ApplyAttackHit()
 	TArray<FOverlapResult> Overlaps;
 	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootAttack), false, Character);
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, FQuat::Identity, ObjectParams,
-		FCollisionShape::MakeSphere(AttackRadius), QueryParams);
+		FCollisionShape::MakeSphere(Weapon ? Weapon->AttackRadius : AttackRadius), QueryParams);
 
 	// 액터 하나에 콜리전이 여러 개여도 한 번만 맞게 함
 	TSet<AActor*> HitActors;
@@ -211,15 +214,40 @@ void URootCombatComponent::ApplyAttackHit()
 		}
 	}
 
-	const FRootWeaponTier* Tier = GetCurrentWeaponTier();
+	const FRootWeaponTier* Tier = GetWeaponTier();
 	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
 	const float SkillBonus = RootPlayerState ? RootPlayerState->GetSkills()->GetBonus(ERootSkill::AttackPower) : 0.0f;
 	const float Damage = (Tier ? Tier->AttackDamage : AttackDamage) * (1.0f + SkillBonus);
 
 	for (AActor* HitActor : HitActors)
 	{
+		const FVector HitLocation = FMath::Lerp(HitActor->GetActorLocation(), Center, 0.5f);
+		URootAudioSubsystem::PlayAt(this, ERootSound::Hit, HitLocation, 0.9f, 0.08f);
+		ARootEffect::Spawn(this, ERootEffect::Hit, HitLocation, Character->GetActorRotation());
+		ARootEffect::Flash(*HitActor, FLinearColor::White, 0.85f, RootHitFlashTime);
 		UGameplayStatics::ApplyDamage(HitActor, Damage, Character->GetController(), Character, nullptr);
 	}
+
+	if (!HitActors.IsEmpty())
+	{
+		URootCameraShake::Shake(this, 0.32f);
+		StartHitStop();
+	}
+}
+
+void URootCombatComponent::StartHitStop()
+{
+	if (HitStopTime <= 0.0f)
+	{
+		return;
+	}
+
+	// 타이머도 함께 느려지므로 느려진 만큼 짧게 맞춤
+	UGameplayStatics::SetGlobalTimeDilation(this, RootHitStopSpeed);
+	GetWorld()->GetTimerManager().SetTimer(HitStopTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		UGameplayStatics::SetGlobalTimeDilation(this, 1.0f);
+	}), HitStopTime * RootHitStopSpeed, false);
 }
 
 void URootCombatComponent::TryDash()
@@ -228,6 +256,13 @@ void URootCombatComponent::TryDash()
 	// 대시는 땅을 박차고 나가는 동작이므로 공중에서는 막음
 	if (Now < NextDashTime || GetCharacter()->GetCharacterMovement()->IsFalling())
 	{
+		return;
+	}
+
+	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
+	if (RootPlayerState && !RootPlayerState->GetBattery()->HasCharge(GetBatteryCost(DashBatteryCost)))
+	{
+		ARootPlayerController::ShowMessageTo(GetCharacter(), LOCTEXT("NoCharge", "배터리가 부족해 대시할 수 없습니다"));
 		return;
 	}
 	NextDashTime = Now + DashInterval;
@@ -264,6 +299,7 @@ void URootCombatComponent::TryDash()
 
 	PlayAnimation(DashAnimation, RootFullBodySlot, DashAnimationStart, DashAnimationRate, DashPoseTime);
 	GetWorld()->GetTimerManager().SetTimer(DashTimerHandle, this, &URootCombatComponent::EndDash, DashDuration, false);
+	URootAudioSubsystem::Play(this, ERootSound::Dash, 0.7f, 0.05f);
 	ConsumeBattery(DashBatteryCost);
 }
 
@@ -291,11 +327,19 @@ float URootCombatComponent::ModifyIncomingDamage(float Damage) const
 	return bGuarding ? ReducedDamage * GuardDamageScale : ReducedDamage;
 }
 
+float URootCombatComponent::GetBatteryCost(float Cost) const
+{
+	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
+	const float Saving = RootPlayerState ? RootPlayerState->GetSkills()->GetBonus(ERootSkill::BatteryEfficiency) : 0.0f;
+	return Cost * FMath::Max(1.0f - Saving, 0.0f);
+}
+
 void URootCombatComponent::ConsumeBattery(float Cost) const
 {
 	if (const ARootPlayerState* RootPlayerState = GetRootPlayerState())
 	{
-		const float Saving = RootPlayerState->GetSkills()->GetBonus(ERootSkill::BatteryEfficiency);
-		RootPlayerState->GetBattery()->Consume(Cost * FMath::Max(1.0f - Saving, 0.0f));
+		RootPlayerState->GetBattery()->Consume(GetBatteryCost(Cost));
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

@@ -1,15 +1,21 @@
 #include "UI/RootUIStyle.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
+#include "Components/Slider.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Engine/FontFace.h"
 #include "Engine/Texture2D.h"
+#include "Engine/World.h"
 #include "Fonts/CompositeFont.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateBrush.h"
@@ -23,6 +29,7 @@ namespace
 	constexpr float RootSlotPadding = 4.0f;
 	const FMargin RootPlatePadding(20.0f, 6.0f);
 	const FVector2D RootStoryWindowSize(1160.0, 560.0);
+	constexpr float RootToolTipWidth = 340.0f;
 
 	// 모서리는 그림의 크기 그대로 두고 가운데만 늘어나는 붓. EdgeSize는 모서리의 픽셀 크기
 	FSlateBrush MakeBoxBrush(UTexture2D* Texture, const FVector2D& TextureSize, float EdgeSize,
@@ -54,11 +61,6 @@ namespace
 		// "장마·뇌우"의 가운뎃점처럼 글꼴에 없는 글자는 엔진 기본 글꼴로 그림
 		Font->FallbackTypeface.Typeface = FCoreStyle::GetDefaultFont()->DefaultTypeface;
 		return Font;
-	}
-
-	void SetFontFace(UTextBlock& Text, const TSharedPtr<const FCompositeFont>& Font)
-	{
-		Text.SetFont(FSlateFontInfo(Font, Text.GetFont().Size, TEXT("Default")));
 	}
 
 	UBorder* FindBorder(const UWidget& Content)
@@ -95,6 +97,7 @@ URootUIStyle::URootUIStyle()
 	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonHoverFinder(TEXT("/Game/Root/Art/UI/T_UI_ButtonHover"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> BarBackFinder(TEXT("/Game/Root/Art/UI/T_UI_BarBack"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> BarFillFinder(TEXT("/Game/Root/Art/UI/T_UI_BarFill"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> SliderThumbFinder(TEXT("/Game/Root/Art/UI/T_UI_SliderThumb"));
 
 	FontFace = FontFinder.Object;
 	WindowTexture = WindowFinder.Object;
@@ -105,6 +108,7 @@ URootUIStyle::URootUIStyle()
 	ButtonHoverTexture = ButtonHoverFinder.Object;
 	BarBackTexture = BarBackFinder.Object;
 	BarFillTexture = BarFillFinder.Object;
+	SliderThumbTexture = SliderThumbFinder.Object;
 }
 
 FLinearColor URootUIStyle::GetTextColor()
@@ -130,13 +134,36 @@ void URootUIStyle::ApplyFonts(const UWidgetTree& WidgetTree)
 
 void URootUIStyle::ApplyText(UTextBlock& Text)
 {
-	const URootUIStyle* Style = GetDefault<URootUIStyle>();
-	if (Style->FontFace)
+	if (GetDefault<URootUIStyle>()->FontFace)
 	{
-		// 종료할 때 엔진보다 늦게 지워지지 않도록 일부러 해제하지 않음
-		static const TSharedPtr<const FCompositeFont>& Font = *new TSharedPtr<const FCompositeFont>(MakeFont(Style->FontFace));
-		SetFontFace(Text, Font);
+		Text.SetFont(GetFont(FMath::RoundToInt32(Text.GetFont().Size)));
 	}
+}
+
+FSlateFontInfo URootUIStyle::GetFont(int32 FontSize)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->FontFace)
+	{
+		return FCoreStyle::GetDefaultFontStyle("Regular", FontSize);
+	}
+
+	// 종료할 때 엔진보다 늦게 지워지지 않도록 일부러 해제하지 않음
+	static const TSharedPtr<const FCompositeFont>& Font = *new TSharedPtr<const FCompositeFont>(MakeFont(Style->FontFace));
+	return FSlateFontInfo(Font, FontSize, TEXT("Default"));
+}
+
+UTextBlock* URootUIStyle::CreateText(UWidgetTree& WidgetTree, const FText& Text, int32 FontSize)
+{
+	UTextBlock* TextBlock = WidgetTree.ConstructWidget<UTextBlock>();
+	TextBlock->SetText(Text);
+	TextBlock->SetColorAndOpacity(FSlateColor(GetTextColor()));
+
+	FSlateFontInfo Font = TextBlock->GetFont();
+	Font.Size = FontSize;
+	TextBlock->SetFont(Font);
+	ApplyText(*TextBlock);
+	return TextBlock;
 }
 
 void URootUIStyle::ApplyTitle(UTextBlock& Text)
@@ -183,8 +210,106 @@ void URootUIStyle::ApplySlot(const UWidget& Content)
 	Border->SetPadding(FMargin(RootSlotPadding));
 }
 
-void URootUIStyle::ApplyButton(UButton& Button)
+UBorder* URootUIStyle::CreateWindow(UWidgetTree& WidgetTree, UWidget& Content)
 {
+	UBorder* Border = WidgetTree.ConstructWidget<UBorder>();
+	Border->SetContent(&Content);
+	ApplyWindow(Content);
+	return Border;
+}
+
+UBorder* URootUIStyle::CreateSlot(UWidgetTree& WidgetTree, UWidget& Content)
+{
+	UBorder* Border = WidgetTree.ConstructWidget<UBorder>();
+	Border->SetContent(&Content);
+	ApplySlot(Content);
+	return Border;
+}
+
+UBorder* URootUIStyle::CreatePanel(UWidgetTree& WidgetTree, UWidget& Content, const FLinearColor& FillColor,
+	const FLinearColor& OutlineColor, float CornerRadius, const FMargin& Padding)
+{
+	UBorder* Panel = WidgetTree.ConstructWidget<UBorder>();
+	Panel->SetContent(&Content);
+	Panel->SetPadding(Padding);
+	SetPanelColors(*Panel, FillColor, OutlineColor, CornerRadius);
+	return Panel;
+}
+
+void URootUIStyle::SetPanelColors(UBorder& Panel, const FLinearColor& FillColor, const FLinearColor& OutlineColor, float CornerRadius,
+	float OutlineWidth)
+{
+	Panel.SetBrush(FSlateRoundedBoxBrush(FillColor, CornerRadius, OutlineColor, OutlineWidth));
+	Panel.SetBrushColor(FLinearColor::White);
+}
+
+void URootUIStyle::SetImageSize(UImage& Image, const FVector2D& Size)
+{
+	FSlateBrush Brush = Image.GetBrush();
+	Brush.SetImageSize(Size);
+	Image.SetBrush(Brush);
+}
+
+UImage* URootUIStyle::CreateImage(UWidgetTree& WidgetTree, UTexture2D* Texture, float Size)
+{
+	UImage* Image = WidgetTree.ConstructWidget<UImage>();
+	if (Texture)
+	{
+		Image->SetBrushFromTexture(Texture);
+	}
+	else
+	{
+		Image->SetVisibility(ESlateVisibility::Hidden);
+	}
+	SetImageSize(*Image, FVector2D(Size));
+	return Image;
+}
+
+UWidget* URootUIStyle::CreateToolTip(UWidgetTree& WidgetTree, const FText& Title, const FText& Body)
+{
+	UVerticalBox* Column = WidgetTree.ConstructWidget<UVerticalBox>();
+	UTextBlock* TitleText = CreateText(WidgetTree, Title, 18);
+	ApplyTitle(*TitleText);
+	Column->AddChildToVerticalBox(TitleText);
+	if (!Body.IsEmpty())
+	{
+		UTextBlock* BodyText = CreateText(WidgetTree, Body, 14);
+		BodyText->SetWrapTextAt(RootToolTipWidth);
+		Column->AddChildToVerticalBox(BodyText)->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+	}
+
+	return CreatePanel(WidgetTree, *Column, FLinearColor::FromSRGBColor(FColor(24, 17, 12, 240)),
+		FLinearColor::FromSRGBColor(FColor(190, 140, 70)), 2.0f, FMargin(16.0f, 12.0f));
+}
+
+void URootUIStyle::ApplyPlate(UBorder& Border)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (Style->SmallPlateTexture)
+	{
+		Border.SetBrush(MakePlateBrush(Style->SmallPlateTexture));
+		Border.SetPadding(FMargin(22.0f, 14.0f));
+	}
+}
+
+void URootUIStyle::ApplyKeyPlate(UBorder& Border)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (Style->ButtonTexture)
+	{
+		Border.SetBrush(MakeBoxBrush(Style->ButtonTexture, FVector2D(128.0, 56.0), 18.0f));
+		Border.SetPadding(FMargin(12.0f, 6.0f));
+	}
+}
+
+void URootUIStyle::ApplyButton(UButton& Button, bool bHighlighted)
+{
+	const UWorld* World = Button.GetWorld();
+	if (URootAudioSubsystem* Audio = World ? World->GetSubsystem<URootAudioSubsystem>() : nullptr)
+	{
+		Button.OnClicked.AddUniqueDynamic(Audio, &URootAudioSubsystem::PlayButtonSound);
+	}
+
 	const URootUIStyle* Style = GetDefault<URootUIStyle>();
 	if (!Style->ButtonTexture || !Style->ButtonHoverTexture)
 	{
@@ -194,7 +319,7 @@ void URootUIStyle::ApplyButton(UButton& Button)
 	const FVector2D TextureSize(128.0, 56.0);
 	constexpr float EdgeSize = 18.0f;
 	FButtonStyle ButtonStyle = Button.GetStyle();
-	ButtonStyle.SetNormal(MakeBoxBrush(Style->ButtonTexture, TextureSize, EdgeSize));
+	ButtonStyle.SetNormal(MakeBoxBrush(bHighlighted ? Style->ButtonHoverTexture : Style->ButtonTexture, TextureSize, EdgeSize));
 	ButtonStyle.SetHovered(MakeBoxBrush(Style->ButtonHoverTexture, TextureSize, EdgeSize));
 	ButtonStyle.SetPressed(MakeBoxBrush(Style->ButtonHoverTexture, TextureSize, EdgeSize, FLinearColor(0.5f, 0.5f, 0.5f)));
 	ButtonStyle.SetDisabled(MakeBoxBrush(Style->ButtonTexture, TextureSize, EdgeSize, FLinearColor(0.35f, 0.35f, 0.35f)));
@@ -227,6 +352,31 @@ void URootUIStyle::ApplyProgressBar(UProgressBar& Bar)
 	{
 		CanvasSlot->SetSize(FVector2D(CanvasSlot->GetSize().X, TextureSize.Y));
 	}
+}
+
+void URootUIStyle::ApplySlider(USlider& Slider)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->SliderThumbTexture)
+	{
+		return;
+	}
+
+	FSlateBrush Thumb;
+	Thumb.SetResourceObject(Style->SliderThumbTexture);
+	Thumb.ImageSize = FVector2D(20.0, 34.0);
+
+	FSlateBrush EmptyBar;
+	EmptyBar.DrawAs = ESlateBrushDrawType::NoDrawType;
+
+	FSliderStyle SliderStyle = Slider.GetWidgetStyle();
+	SliderStyle.SetNormalBarImage(EmptyBar);
+	SliderStyle.SetHoveredBarImage(EmptyBar);
+	SliderStyle.SetDisabledBarImage(EmptyBar);
+	SliderStyle.SetNormalThumbImage(Thumb);
+	SliderStyle.SetHoveredThumbImage(Thumb);
+	SliderStyle.SetDisabledThumbImage(Thumb);
+	Slider.SetWidgetStyle(SliderStyle);
 }
 
 void URootUIStyle::WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content)

@@ -13,6 +13,14 @@ void ARootHarvester::WorkOnTile(ARootFarmTile& Tile)
 	if (Tile.IsMature())
 	{
 		const FVector OutputLocation = GetActorLocation() + GetActorForwardVector() * GridSize;
+		FRootItemStack MutantStack;
+		MutantStack.Item = Tile.GetMutantItem();
+		MutantStack.Count = MutantStack.Item ? 1 : 0;
+
 		ARootItemPickup::SpawnDropAt(GetWorld(), Tile.TakeHarvest(), OutputLocation);
+		if (!MutantStack.IsEmpty())
+		{
+			ARootItemPickup::SpawnDropAt(GetWorld(), MutantStack, OutputLocation);
+		}
 	}
 }

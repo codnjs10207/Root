@@ -6,9 +6,12 @@
 
 class ARootGameState;
 class ARootPlayerState;
+class UImage;
 class UProgressBar;
 class URootWeatherData;
 class UTextBlock;
+class UTexture2D;
+class UVerticalBox;
 
 // 플레이 중 항상 보이는 화면. 날짜, 날씨, 내구도, 배터리, 코인, 씨앗, 상호작용 안내, 알림을 표시
 UCLASS(Abstract)
@@ -17,6 +20,8 @@ class ROOT_API URootHudWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	URootHudWidget(const FObjectInitializer& ObjectInitializer);
+
 	// 화면에 잠깐 나타났다 사라지는 알림
 	void ShowMessage(const FText& Message);
 
@@ -64,10 +69,22 @@ private:
 	// 글자가 하늘이나 바닥에 묻히지 않게 뒤에 판을 댐
 	void ApplyStyle();
 
+	// 날짜와 시각을 "Day 8  14:27"처럼 표시. 분이 바뀔 때만 글자를 고침
+	void UpdateClock();
 	void UpdateBars();
 	void UpdatePrompt();
 	void UpdateMessage(float DeltaTime);
 	void UpdateQuest();
+
+	// 왼쪽 위 상태 판 아래에 함께 다니는 펫의 이름을 표시
+	void UpdatePets();
+
+	// 오른쪽 위 코인 아래의 퀘스트 표시. 새 퀘스트가 생기면 노란 느낌표로 바뀜
+	void CreateQuestMark();
+
+	// 화면 위쪽 가운데에 보스의 이름과 내구도를 만듦. 싸우는 동안에만 보임
+	void CreateBossPanel();
+	void UpdateBoss();
 
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
@@ -78,5 +95,28 @@ private:
 	UFUNCTION()
 	void HandleCoinsChanged(int32 NewCoins);
 
+	UPROPERTY()
+	TObjectPtr<UTexture2D> QuestTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> NewQuestTexture;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> QuestMark;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> PetText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> BossPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> BossText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UProgressBar> BossBar;
+
 	float MessageTimeLeft = 0.0f;
+	int32 ShownDay = 0;
+	int32 ShownMinute = INDEX_NONE;
 };

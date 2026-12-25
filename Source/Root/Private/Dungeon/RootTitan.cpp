@@ -1,6 +1,7 @@
 #include "Dungeon/RootTitan.h"
 
 #include "Camera/CameraComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
 #include "Dungeon/RootPowerLine.h"
@@ -28,6 +29,13 @@ namespace
 	};
 	constexpr float RootSmileTime = 2.5f;
 
+	constexpr float RootEndingFieldOfView = 50.0f;
+	constexpr float RootTitleFieldOfView = 34.0f;
+
+	// 타이틀 카메라가 좌우로 천천히 오가는 폭(cm)과 한 번 오가는 시간(초)
+	constexpr float RootTitleSway = 350.0f;
+	constexpr float RootTitleSwayTime = 40.0f;
+
 	float GetEyeOpenness(float Time)
 	{
 		for (int32 Index = 1; Index < UE_ARRAY_COUNT(RootEyeKeys); ++Index)
@@ -51,6 +59,10 @@ namespace
 	// 지름 100cm인 공을 눌러 유리 앞에 덮은 렌즈. 눈웃음 메시보다 살짝 뒤에 있음
 	constexpr double RootEyeLightOffset = 150.0;
 	const FVector RootEyeLightScale(0.5, 9.8, 9.8);
+
+	// 얼굴 앞 오른쪽 아래에서 두 눈 사이를 비춤
+	const FVector RootFaceLightLocation(9000.0, 4200.0, -4200.0);
+	const FVector RootFaceLightTarget(2600.0, 0.0, -2700.0);
 
 	void SetGlowColor(UStaticMeshComponent& Part, const FLinearColor& Color)
 	{
@@ -119,9 +131,21 @@ ARootTitan::ARootTitan()
 		EyeSmiles.Add(EyeSmile);
 	}
 
+	FaceLight = CreateDefaultSubobject<USpotLightComponent>(TEXT("FaceLight"));
+	FaceLight->SetupAttachment(Head);
+	FaceLight->SetMobility(EComponentMobility::Movable);
+	FaceLight->SetRelativeLocationAndRotation(RootFaceLightLocation, (RootFaceLightTarget - RootFaceLightLocation).Rotation());
+	FaceLight->SetIntensityUnits(ELightUnits::Candelas);
+	FaceLight->SetIntensity(22000.0f);
+	FaceLight->SetLightColor(FLinearColor(1.0f, 0.60f, 0.30f));
+	FaceLight->SetInnerConeAngle(18.0f);
+	FaceLight->SetOuterConeAngle(34.0f);
+	FaceLight->SetAttenuationRadius(14000.0f);
+	FaceLight->SetCastShadows(false);
+
 	EndingCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("EndingCamera"));
 	EndingCamera->SetupAttachment(Head);
-	EndingCamera->SetFieldOfView(50.0f);
+	EndingCamera->SetFieldOfView(RootEndingFieldOfView);
 }
 
 void ARootTitan::OnConstruction(const FTransform& Transform)
@@ -154,10 +178,37 @@ void ARootTitan::HandlePowerRestored(FName PowerId)
 
 void ARootTitan::StartEndingShot()
 {
+	bTitleShot = false;
 	ShotElapsed = 0.0f;
+	EndingCamera->SetFieldOfView(RootEndingFieldOfView);
 	SetEyes(0.0f, false);
 	MoveEndingCamera(0.0f);
 	SetActorTickEnabled(true);
+}
+
+void ARootTitan::StartTitleShot()
+{
+	bTitleShot = true;
+	ShotElapsed = 0.0f;
+	EndingCamera->SetFieldOfView(RootTitleFieldOfView);
+	MoveTitleCamera();
+	SetActorTickEnabled(true);
+}
+
+void ARootTitan::StopTitleShot()
+{
+	if (bTitleShot)
+	{
+		bTitleShot = false;
+		SetActorTickEnabled(false);
+	}
+}
+
+void ARootTitan::MoveTitleCamera()
+{
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, TitleShotTarget - TitleShotLocation).GetSafeNormal();
+	const FVector Location = TitleShotLocation + Side * RootTitleSway * FMath::Sin(ShotElapsed * UE_TWO_PI / RootTitleSwayTime);
+	EndingCamera->SetRelativeLocationAndRotation(Location, (TitleShotTarget - Location).Rotation());
 }
 
 void ARootTitan::Tick(float DeltaSeconds)
@@ -165,6 +216,12 @@ void ARootTitan::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 
 	ShotElapsed += DeltaSeconds;
+	if (bTitleShot)
+	{
+		MoveTitleCamera();
+		return;
+	}
+
 	MoveEndingCamera(FMath::Min(ShotElapsed / EndingShotTime, 1.0f));
 
 	const float WakeTime = ShotElapsed - WakeDelay;

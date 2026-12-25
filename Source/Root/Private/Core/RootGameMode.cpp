@@ -1,11 +1,20 @@
 #include "Core/RootGameMode.h"
 
+#include "Combat/RootArmoryComponent.h"
 #include "Combat/RootHealthComponent.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
+#include "DayCycle/RootSleepComponent.h"
 #include "Dungeon/RootPowerLine.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Inventory/RootInventoryComponent.h"
+#include "Inventory/RootItemData.h"
+#include "Inventory/RootItemPickup.h"
+#include "Kismet/GameplayStatics.h"
+#include "Mail/RootLetterData.h"
+#include "Mail/RootMailComponent.h"
+#include "Pet/RootPet.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
@@ -14,12 +23,24 @@
 
 #define LOCTEXT_NAMESPACE "RootGameMode"
 
+namespace
+{
+	// 거신이 하루 사이에 방향을 바꾸는 가장 큰 각도
+	constexpr float RootMaxDailyTurn = 50.0f;
+
+	// 유물이 나왔을 때 희귀, 중간일 확률. 나머지는 흔함
+	constexpr float RootRareRelicChance = 0.12f;
+	constexpr float RootUncommonRelicChance = 0.30f;
+}
+
 ARootGameMode::ARootGameMode()
 {
 	DefaultPawnClass = ARootCharacter::StaticClass();
 	PlayerControllerClass = ARootPlayerController::StaticClass();
 	PlayerStateClass = ARootPlayerState::StaticClass();
 	GameStateClass = ARootGameState::StaticClass();
+	PetClass = ARootPet::StaticClass();
+	PrimaryActorTick.bCanEverTick = true;
 }
 
 void ARootGameMode::InitGameState()
@@ -29,6 +50,8 @@ void ARootGameMode::InitGameState()
 	if (const ARootGameState* RootGameState = GetGameState<ARootGameState>())
 	{
 		RootGameState->GetQuests()->SetQuests(MainQuests);
+		RootGameState->GetCommissions()->SetGoods(CommissionGoods);
+		RootGameState->GetMail()->SetLetters(Letters);
 	}
 }
 
@@ -37,21 +60,121 @@ void ARootGameMode::StartPlay()
 	Super::StartPlay();
 
 	const bool bLoaded = GetWorld()->GetSubsystem<URootSaveSubsystem>()->LoadProgress();
-	if (const ARootGameState* RootGameState = GetGameState<ARootGameState>())
+	if (ARootGameState* RootGameState = GetGameState<ARootGameState>())
 	{
+		// 새 게임이거나 예보가 없던 때의 저장
+		if (!RootGameState->IsSettled() && !RootGameState->GetTomorrow().IsSet())
+		{
+			const FRootForecast Today = MakeForecast(FMath::FRandRange(0.0f, 360.0f));
+			RootGameState->SetForecast(Today, MakeForecast(Today.Heading));
+		}
 		RootGameState->GetQuests()->Start();
+		RootGameState->GetMail()->Deliver();
 	}
-	if (bLoaded)
+	GrantStartingWeapon();
+
+	// 타이틀에서 새로 시작을 골라 맵을 다시 연 때에는 바로 이야기로 넘어감
+	const bool bStartNow = !bShowTitle || UGameplayStatics::HasOption(OptionsString, ARootPlayerController::SkipTitleOption);
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		ARootPlayerController* PlayerController = Cast<ARootPlayerController>(It->Get());
+		if (!PlayerController)
+		{
+			continue;
+		}
+
+		if (!bStartNow)
+		{
+			PlayerController->ShowTitle(bLoaded);
+		}
+		else if (!bLoaded)
+		{
+			PlayerController->ShowPrologue();
+		}
+		else
+		{
+			PlayerController->ShowGuide();
+		}
+	}
+}
+
+void ARootGameMode::GrantStartingWeapon() const
+{
+	const int32 TierIndex = GetWorld()->GetSubsystem<URootSaveSubsystem>()->GetLegacyWeaponTier();
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		const ARootPlayerState* RootPlayerState = It->Get()->GetPlayerState<ARootPlayerState>();
+		const bool bHasWeapon = RootPlayerState && RootPlayerState->GetInventory()->GetSlots().ContainsByPredicate(
+			[](const FRootItemStack& Stack) { return !Stack.IsEmpty() && Stack.Item->WeaponData; });
+		if (RootPlayerState && !bHasWeapon)
+		{
+			RootPlayerState->GetArmory()->GrantStartingWeapon(StartingWeapon, TierIndex);
+		}
+	}
+}
+
+void ARootGameMode::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	if (!RootGameState || !IsClockRunning())
 	{
 		return;
 	}
 
+	const float NewMinute = RootGameState->GetMinuteOfDay() + DeltaSeconds * MinutesPerSecond;
+	if (NewMinute < ARootGameState::MinutesPerDay)
+	{
+		RootGameState->SetMinuteOfDay(NewMinute);
+		return;
+	}
+
+	RootGameState->SetMinuteOfDay(NewMinute - ARootGameState::MinutesPerDay);
+	PassMidnight();
+}
+
+bool ARootGameMode::IsClockRunning() const
+{
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
-		if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(It->Get()))
+		const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(It->Get());
+		if (PlayerController && (PlayerController->IsWatchingScene() || PlayerController->IsModalOpen()
+			|| PlayerController->GetSleepComponent()->IsSleeping()))
 		{
-			PlayerController->ShowPrologue();
+			return false;
 		}
+	}
+
+	return true;
+}
+
+void ARootGameMode::PassMidnight()
+{
+	AdvanceDay();
+	GetWorld()->GetSubsystem<URootSaveSubsystem>()->SaveProgress();
+
+	const FText Message = FText::Format(LOCTEXT("Midnight", "자정이 지나 {0}일째가 되었습니다. 진행을 저장했습니다"),
+		FText::AsNumber(GetGameState<ARootGameState>()->GetCurrentDay()));
+	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
+	{
+		ARootPlayerController::ShowMessageTo(It->Get()->GetPawn(), Message);
+	}
+}
+
+void ARootGameMode::SkipToMorning()
+{
+	ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	if (!RootGameState)
+	{
+		return;
+	}
+
+	const bool bPassesMidnight = RootGameState->GetMinuteOfDay() >= WakeMinute;
+	RootGameState->SetMinuteOfDay(WakeMinute);
+	if (bPassesMidnight)
+	{
+		AdvanceDay();
 	}
 }
 
@@ -65,7 +188,44 @@ void ARootGameMode::AdvanceDay()
 
 	// 작물은 지난 날의 날씨로 자라야 하므로 날짜를 먼저 넘긴 뒤 날씨를 바꿈
 	RootGameState->AdvanceDay();
-	ApplyWeather(PickRandomWeather());
+	const FRootForecast Today = RootGameState->GetTomorrow();
+	RootGameState->SetForecast(Today,
+		RootGameState->IsSettled() ? MakeSettledForecast(Today.Heading) : MakeForecast(Today.Heading));
+	RootGameState->GetCommissions()->HandleNewDay(RootGameState->GetCurrentDay());
+	RootGameState->GetMail()->Deliver();
+	ApplyWeather(Today.Weather);
+}
+
+void ARootGameMode::SettleIn(URootWeatherData* Region)
+{
+	ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	if (!RootGameState || !ARootPowerLine::AreAllRestored(GetWorld()))
+	{
+		return;
+	}
+
+	const FRootForecast Today = RootGameState->GetToday();
+
+	// 이미 그 지역에 있으면 걷지 않고 그대로 머무름
+	const bool bAlreadyThere = RootGameState->IsSettled()
+		? RootGameState->GetSettledRegion() == Region
+		: RootGameState->GetCurrentWeather() == Region;
+	RootGameState->SetSettlement(true, Region);
+	FRootForecast Tomorrow = bAlreadyThere
+		? MakeSettledForecast(Today.Heading)
+		: MakeForecast(Today.Heading);
+	Tomorrow.Weather = Region;
+	RootGameState->SetForecast(Today, Tomorrow);
+}
+
+void ARootGameMode::Depart()
+{
+	ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	if (RootGameState && RootGameState->IsSettled())
+	{
+		RootGameState->SetSettlement(false, nullptr);
+		RootGameState->SetForecast(RootGameState->GetToday(), MakeForecast(RootGameState->GetToday().Heading));
+	}
 }
 
 void ARootGameMode::ReturnToBase(AController* Player)
@@ -132,6 +292,85 @@ void ARootGameMode::RestorePower(FName PowerId)
 	}
 }
 
+void ARootGameMode::DropRareItems(const AActor& Enemy) const
+{
+	const ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	const float ChanceScale = RootGameState && RootGameState->IsNight() ? NightDropScale : 1.0f;
+	for (const FRootRareDrop& Drop : RareDrops)
+	{
+		if (Drop.Item && FMath::FRand() < Drop.Chance * ChanceScale)
+		{
+			FRootItemStack Stack;
+			Stack.Item = Drop.Item;
+			Stack.Count = 1;
+			ARootItemPickup::SpawnDrop(&Enemy, Stack);
+		}
+	}
+}
+
+URootItemData* ARootGameMode::PickRelic() const
+{
+	const float Roll = FMath::FRand();
+	ERootRelicRank Rank = ERootRelicRank::Common;
+	if (Roll < RootRareRelicChance)
+	{
+		Rank = ERootRelicRank::Rare;
+	}
+	else if (Roll < RootRareRelicChance + RootUncommonRelicChance)
+	{
+		Rank = ERootRelicRank::Uncommon;
+	}
+
+	TArray<URootItemData*> Candidates;
+	TArray<URootItemData*> Unfound;
+	TArray<URootItemData*> UnfoundInOtherRanks;
+	const ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	for (URootItemData* Relic : Relics)
+	{
+		if (!Relic)
+		{
+			continue;
+		}
+
+		const bool bSameRank = Relic->RelicRank == Rank;
+		if (bSameRank)
+		{
+			Candidates.Add(Relic);
+		}
+		bool bFound = RootGameState && RootGameState->IsExhibited(Relic);
+		for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It && !bFound; ++It)
+		{
+			const ARootPlayerState* RootPlayerState = It->Get()->GetPlayerState<ARootPlayerState>();
+			bFound = RootPlayerState && RootPlayerState->GetInventory()->GetItemCount(Relic) > 0;
+		}
+		if (!bFound)
+		{
+			(bSameRank ? Unfound : UnfoundInOtherRanks).Add(Relic);
+		}
+	}
+
+	// 이 등급을 모두 찾았으면 다른 등급에서 아직 찾지 못한 것을 줌
+	const TArray<URootItemData*>& Fallback = UnfoundInOtherRanks.IsEmpty() ? Candidates : UnfoundInOtherRanks;
+	const TArray<URootItemData*>& Pool = Unfound.IsEmpty() ? Fallback : Unfound;
+	return Pool.IsEmpty() ? nullptr : Pool[FMath::RandRange(0, Pool.Num() - 1)];
+}
+
+void ARootGameMode::DropRelic(const AActor& Mineral) const
+{
+	if (FMath::FRand() >= RelicChance)
+	{
+		return;
+	}
+
+	if (URootItemData* Relic = PickRelic())
+	{
+		FRootItemStack Stack;
+		Stack.Item = Relic;
+		Stack.Count = 1;
+		ARootItemPickup::SpawnDrop(&Mineral, Stack);
+	}
+}
+
 void ARootGameMode::CycleWeather()
 {
 	const ARootGameState* RootGameState = GetGameState<ARootGameState>();
@@ -153,6 +392,31 @@ URootWeatherData* ARootGameMode::PickRandomWeather() const
 	}
 
 	return WeatherPool[FMath::RandRange(0, WeatherPool.Num() - 1)];
+}
+
+FRootForecast ARootGameMode::MakeForecast(float PreviousHeading) const
+{
+	FRootForecast Forecast;
+	Forecast.Weather = PickRandomWeather();
+	Forecast.Distance = FMath::FRandRange(TravelDistanceRange.X, TravelDistanceRange.Y);
+	Forecast.Heading = FRotator::ClampAxis(PreviousHeading + FMath::FRandRange(-RootMaxDailyTurn, RootMaxDailyTurn));
+	return Forecast;
+}
+
+FRootForecast ARootGameMode::MakeSettledForecast(float Heading) const
+{
+	FRootForecast Forecast;
+	Forecast.Weather = GetGameState<ARootGameState>()->GetSettledRegion();
+	if (FMath::FRand() >= SettledWeatherChance)
+	{
+		// 맑은 날은 nullptr이므로 맑은 고원이 아니면 맑음도 후보에 들어감
+		TArray<URootWeatherData*> Others = { nullptr };
+		Others.Append(ObjectPtrDecay(WeatherPool));
+		Others.Remove(Forecast.Weather);
+		Forecast.Weather = Others.IsEmpty() ? Forecast.Weather.Get() : Others[FMath::RandRange(0, Others.Num() - 1)];
+	}
+	Forecast.Heading = Heading;
+	return Forecast;
 }
 
 void ARootGameMode::ApplyWeather(URootWeatherData* NewWeather)

@@ -38,6 +38,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Inventory")
 	bool RemoveItem(const URootItemData* Item, int32 Count);
 
+	// 한 칸에서만 뺌
+	void TakeFromSlot(int32 SlotIndex, int32 Count);
+
+	// 같은 아이템이면 합치고, 다르면 두 칸을 서로 바꿈
+	void MoveSlot(int32 FromIndex, int32 ToIndex);
+
+	// 같은 아이템을 한 묶음으로 모으고 종류와 이름 순서로 앞에서부터 채움
+	void Sort();
+
+	// Target에 이미 있는 아이템만 들어가는 만큼 옮기고, 옮긴 개수를 반환
+	int32 MoveMatchingTo(URootInventoryComponent& Target);
+
 	bool HasItems(const TArray<FRootItemStack>& Items) const;
 
 	// 하나라도 모자라면 아무것도 빼지 않고 false 반환

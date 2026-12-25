@@ -89,9 +89,11 @@ private:
 	URootInventoryComponent* GetInventory() const;
 
 	void BuildMenu(URootMenuWidget& Menu);
+	void AddFurnitureEntries(URootMenuWidget& Menu);
 	void AddModeEntry(URootMenuWidget& Menu, const FText& Name, const FText& Detail, EMode NewMode);
 	void StartMode(EMode NewMode);
 	void StartPlacing(URootBuildableData* Data);
+	void SetFurnitureFootprint(const URootBuildableData& Data);
 	void StartRelocating();
 
 	void Place();
@@ -100,6 +102,9 @@ private:
 
 	bool GetView(FVector& OutLocation, FVector& OutDirection) const;
 	bool TraceView(FHitResult& OutHit) const;
+
+	// 집 안에서 벽이나 다른 가구의 옆면을 바라보면 그 앞의 바닥을 대신 씀
+	void DropToFloorIndoors(FHitResult& InOutHit) const;
 
 	// 옮기는 중인 대상은 자기 자신이나 함께 움직일 것에 막히지 않게 함
 	void IgnoreHeldActors(FCollisionQueryParams& QueryParams) const;
@@ -117,6 +122,9 @@ private:
 	double GetHeightAboveFloor(const AActor& Actor) const;
 	FVector SnapToGrid(const FVector& Location) const;
 	bool CanPlaceAt(const FTransform& Transform) const;
+
+	// 집 안에 두는 것과 농장에 두는 것을 가림
+	bool IsPlacementAllowedAt(const FVector& Location) const;
 	bool CanArriveAt(const FTransform& TargetTransform) const;
 
 	UPROPERTY(Transient)

@@ -18,7 +18,7 @@
 
 namespace
 {
-	constexpr float RootDropScatterRadius = 60.0f;
+	constexpr float RootDropScatterRadius = 90.0f;
 	constexpr float RootDropTraceDistance = 500.0f;
 }
 

@@ -1,0 +1,67 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/GameUserSettings.h"
+#include "RootUserSettings.generated.h"
+
+// 설정 창에서 바꾸는 값. 저장 파일과 따로 GameUserSettings.ini에 남음
+// 창 모드와 화면 품질은 부모 클래스의 값을 그대로 씀
+UCLASS()
+class ROOT_API URootUserSettings : public UGameUserSettings
+{
+	GENERATED_BODY()
+
+public:
+	static URootUserSettings& Get();
+
+	virtual void SetToDefaults() override;
+	virtual void ApplyNonResolutionSettings() override;
+
+	// 소리와 조작처럼 이 게임이 더한 값만 기본값으로 되돌림
+	void ResetGameSettings();
+
+	float GetEffectVolume() const { return MasterVolume * EffectVolume; }
+	float GetAmbientVolume() const { return MasterVolume * AmbientVolume; }
+	float GetInterfaceVolume() const { return MasterVolume * InterfaceVolume; }
+
+	// 배경음은 효과음보다 뒤에 깔리도록 전체적으로 낮춤
+	float GetMusicVolume() const { return MasterVolume * MusicVolume * 0.6f; }
+
+	// 아래 음량은 모두 0에서 1
+	UPROPERTY(Config)
+	float MasterVolume = 0.8f;
+
+	UPROPERTY(Config)
+	float MusicVolume = 0.6f;
+
+	UPROPERTY(Config)
+	float EffectVolume = 0.9f;
+
+	UPROPERTY(Config)
+	float AmbientVolume = 0.8f;
+
+	UPROPERTY(Config)
+	float InterfaceVolume = 0.7f;
+
+	UPROPERTY(Config)
+	bool bMuteInBackground = true;
+
+	// 1이 기본 속도
+	UPROPERTY(Config)
+	float MouseSensitivity = 1.0f;
+
+	UPROPERTY(Config)
+	bool bInvertLook = false;
+
+	UPROPERTY(Config)
+	bool bCameraShake = true;
+
+	UPROPERTY(Config)
+	bool bShowMinimap = true;
+
+	// 저장하고, 에디터가 아니면 창 모드와 화면 품질까지 적용
+	void Commit();
+
+private:
+	void ApplyBackgroundVolume() const;
+};

@@ -1,15 +1,18 @@
 #include "DayCycle/RootSleepComponent.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/UserWidget.h"
+#include "Combat/RootHealthComponent.h"
 #include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
+#include "Core/RootPlayerState.h"
+#include "DayCycle/RootBatteryComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "Kismet/GameplayStatics.h"
+#include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveSubsystem.h"
-#include "Sound/SoundBase.h"
 #include "UI/RootSleepWidget.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRootSleep, Log, All);
@@ -27,7 +30,7 @@ URootSleepComponent::URootSleepComponent()
 	PrimaryComponentTick.bStartWithTickEnabled = false;
 }
 
-void URootSleepComponent::StartSleep(bool bForced)
+void URootSleepComponent::StartSleep()
 {
 	ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwner());
 	if (bSleeping || !PlayerController || !PlayerController->IsLocalController())
@@ -35,12 +38,10 @@ void URootSleepComponent::StartSleep(bool bForced)
 		return;
 	}
 
-	// 창을 연 채로 방전되면 창을 닫고 잠듦
 	PlayerController->CloseModal();
 
 	bSleeping = true;
-	bDayAdvanced = false;
-	bReturnToBase = bForced;
+	bMorningCame = false;
 	ElapsedTime = 0.0f;
 	SetPawnInputEnabled(false);
 	SetComponentTickEnabled(true);
@@ -61,10 +62,7 @@ void URootSleepComponent::StartSleep(bool bForced)
 		SleepWidget->AddToViewport(RootSleepWidgetZOrder);
 	}
 
-	if (TravelSound)
-	{
-		UGameplayStatics::PlaySound2D(this, TravelSound);
-	}
+	URootAudioSubsystem::Play(this, ERootSound::TitanStep);
 }
 
 void URootSleepComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -78,9 +76,9 @@ void URootSleepComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 
 	ElapsedTime += DeltaTime;
 
-	if (!bDayAdvanced && ElapsedTime >= FadeDuration + DarkDuration * 0.5f)
+	if (!bMorningCame && ElapsedTime >= FadeDuration + DarkDuration * 0.5f)
 	{
-		AdvanceDay();
+		WakeUp();
 	}
 
 	const float FadeInStartTime = FadeDuration + DarkDuration;
@@ -98,18 +96,24 @@ void URootSleepComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 	}
 }
 
-void URootSleepComponent::AdvanceDay()
+void URootSleepComponent::WakeUp()
 {
-	bDayAdvanced = true;
+	bMorningCame = true;
+
+	// 새벽에 자면 날짜가 바뀌지 않으므로 충전과 수리는 여기서 따로 함
+	const APlayerController* PlayerController = Cast<APlayerController>(GetOwner());
+	if (const ARootPlayerState* RootPlayerState = PlayerController->GetPlayerState<ARootPlayerState>())
+	{
+		RootPlayerState->GetBattery()->Charge(1.0f);
+	}
+	if (const ARootCharacter* RootCharacter = Cast<ARootCharacter>(PlayerController->GetPawn()))
+	{
+		RootCharacter->GetHealth()->RestoreFull();
+	}
 
 	if (ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
 	{
-		if (bReturnToBase)
-		{
-			RootGameMode->ReturnToBase(Cast<AController>(GetOwner()));
-		}
-
-		RootGameMode->AdvanceDay();
+		RootGameMode->SkipToMorning();
 		URootQuestComponent::Report(this, ERootQuestGoal::Sleep);
 		GetWorld()->GetSubsystem<URootSaveSubsystem>()->SaveProgress();
 	}

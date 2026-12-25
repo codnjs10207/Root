@@ -34,6 +34,9 @@ struct FRootFarmTileState
 
 	UPROPERTY()
 	bool bRusted = false;
+
+	UPROPERTY()
+	bool bMutant = false;
 };
 
 // 회로 기판 한 칸. E키로 심기, 물 주기, 수확을 상황에 맞게 실행
@@ -52,6 +55,9 @@ public:
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
 
 	bool IsMature() const;
+
+	// 희귀 변이로 자랐을 때 함께 얻는 아이템. 변이가 아니면 nullptr
+	URootItemData* GetMutantItem() const;
 
 	// 자동화 시설이 사용
 	void WaterIfNeeded();
@@ -138,6 +144,9 @@ private:
 	bool bProtected = false;
 
 	bool bRusted = false;
+
+	// 다 자라는 날 정해지는 희귀 변이
+	bool bMutant = false;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> PlaceholderCropMesh;

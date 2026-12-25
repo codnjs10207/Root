@@ -1,135 +1,317 @@
 #include "UI/RootMapWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
+#include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/HorizontalBox.h"
+#include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
+#include "Components/ProgressBar.h"
+#include "Components/SizeBox.h"
+#include "Components/Spacer.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
+#include "Core/RootGameState.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Farming/RootCropData.h"
+#include "Farming/RootFarmTile.h"
 #include "GameFramework/Pawn.h"
+#include "Inventory/RootItemData.h"
 #include "Map/RootMapArea.h"
-#include "Map/RootMapMarkerComponent.h"
+#include "UI/RootButton.h"
+#include "UI/RootMapView.h"
 #include "UI/RootUIStyle.h"
+#include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootMapWidget"
+
+namespace
+{
+	const FVector2D RootMapViewSize(1130.0, 800.0);
+	constexpr float RootMapSideWidth = 380.0f;
+	constexpr float RootMapRefreshInterval = 0.5f;
+	const FLinearColor RootMapNoteColor = FLinearColor::FromSRGBColor(FColor(190, 172, 140));
+
+	FText DescribeWeather(const URootWeatherData* Weather)
+	{
+		return Weather ? Weather->DisplayName : LOCTEXT("Clear", "맑음");
+	}
+
+	// 농장 전체에서 작물 한 종류가 자라는 모습
+	struct FRootCropSummary
+	{
+		URootCropData* Crop = nullptr;
+		int32 Count = 0;
+		int32 MatureCount = 0;
+
+		// 아직 다 자라지 않은 것 가운데 가장 많이 자란 날수
+		int32 BestGrownDays = 0;
+	};
+}
 
 void URootMapWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
-	URootUIStyle::ApplyFonts(*WidgetTree);
-	URootUIStyle::ApplyWindow(*AreaText);
+	UCanvasPanel* Canvas = WidgetTree->ConstructWidget<UCanvasPanel>();
+	WidgetTree->RootWidget = Canvas;
+
+	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+	UCanvasPanelSlot* WindowSlot = Canvas->AddChildToCanvas(URootUIStyle::CreateWindow(*WidgetTree, *Column));
+	WindowSlot->SetAnchors(FAnchors(0.5f, 0.5f));
+	WindowSlot->SetAlignment(FVector2D(0.5, 0.5));
+	WindowSlot->SetPosition(FVector2D::ZeroVector);
+	WindowSlot->SetAutoSize(true);
+
+	UHorizontalBox* TitleRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Column->AddChildToVerticalBox(TitleRow)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 14.0f));
+	UTextBlock* Title = URootUIStyle::CreateText(*WidgetTree, LOCTEXT("Title", "지도"), 30);
+	URootUIStyle::ApplyTitle(*Title);
+	UHorizontalBoxSlot* TitleSlot = TitleRow->AddChildToHorizontalBox(Title);
+	TitleSlot->SetPadding(FMargin(0.0f, 0.0f, 36.0f, 0.0f));
+	TitleSlot->SetVerticalAlignment(VAlign_Center);
+	TabRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	TitleRow->AddChildToHorizontalBox(TabRow)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	TitleRow->AddChildToHorizontalBox(URootButton::Create(*WidgetTree, LOCTEXT("Close", "닫기"), 18, [this]()
+	{
+		if (OnClosed)
+		{
+			OnClosed();
+		}
+	}));
+
+	UHorizontalBox* Body = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Column->AddChildToVerticalBox(Body);
+
+	View = CreateWidget<URootMapView>(this, URootMapView::StaticClass());
+	View->SetVisibility(ESlateVisibility::Visible);
+	USizeBox* ViewBox = WidgetTree->ConstructWidget<USizeBox>();
+	ViewBox->SetWidthOverride(RootMapViewSize.X);
+	ViewBox->SetHeightOverride(RootMapViewSize.Y);
+	ViewBox->SetContent(View);
+	Body->AddChildToHorizontalBox(ViewBox)->SetPadding(FMargin(0.0f, 0.0f, 32.0f, 0.0f));
+
+	USizeBox* SideBox = WidgetTree->ConstructWidget<USizeBox>();
+	SideBox->SetWidthOverride(RootMapSideWidth);
+	UVerticalBox* Side = WidgetTree->ConstructWidget<UVerticalBox>();
+	SideBox->SetContent(Side);
+	Body->AddChildToHorizontalBox(SideBox);
+	CreateSide(*Side);
+}
+
+void URootMapWidget::CreateSide(UVerticalBox& Column)
+{
+	UVerticalBox* Info = WidgetTree->ConstructWidget<UVerticalBox>();
+	AreaText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 22);
 	URootUIStyle::ApplyTitle(*AreaText);
+	Info->AddChildToVerticalBox(AreaText);
+	StatusText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 16);
+	Info->AddChildToVerticalBox(StatusText)->SetPadding(FMargin(0.0f, 10.0f, 0.0f, 0.0f));
+	Column.AddChildToVerticalBox(URootUIStyle::CreatePanel(*WidgetTree, *Info, FLinearColor::FromSRGBColor(FColor(24, 17, 12, 220)),
+		FLinearColor::FromSRGBColor(FColor(190, 140, 70)), 2.0f, FMargin(20.0f, 16.0f)));
 
-	DefaultBrush = MapImage->GetBrush();
+	const auto AddHeader = [this, &Column](const FText& Text)
+	{
+		UTextBlock* Header = URootUIStyle::CreateText(*WidgetTree, Text, 19);
+		URootUIStyle::ApplyTitle(*Header);
+		Column.AddChildToVerticalBox(Header)->SetPadding(FMargin(0.0f, 18.0f, 0.0f, 8.0f));
+	};
 
-	// 위쪽이 월드의 +X이므로 Yaw만큼 돌리면 바라보는 방향이 됨
-	PlayerText = AddMarkerText();
-	PlayerText->SetText(INVTEXT("▲"));
-	PlayerText->SetColorAndOpacity(FSlateColor(PlayerColor));
+	AddHeader(LOCTEXT("TypeHeader", "표시할 것"));
+	for (int32 Index = 0; Index < URootMapView::PinTypeCount; ++Index)
+	{
+		const ERootMapPinType Type = static_cast<ERootMapPinType>(Index);
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		UImage* Dot = WidgetTree->ConstructWidget<UImage>();
+		Dot->SetBrush(FSlateRoundedBoxBrush(URootMapView::GetTypeColor(Type), 8.0f));
+		URootUIStyle::SetImageSize(*Dot, FVector2D(16.0, 16.0));
+		UHorizontalBoxSlot* DotSlot = Row->AddChildToHorizontalBox(Dot);
+		DotSlot->SetPadding(FMargin(0.0f, 0.0f, 14.0f, 0.0f));
+		DotSlot->SetVerticalAlignment(VAlign_Center);
+		Row->AddChildToHorizontalBox(URootUIStyle::CreateText(*WidgetTree, URootMapView::GetTypeName(Type), 16))
+			->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		UTextBlock* CountText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 16);
+		URootUIStyle::ApplyTitle(*CountText);
+		Row->AddChildToHorizontalBox(CountText);
+		TypeCounts.Add(CountText);
+
+		URootButton* Button = URootButton::CreateWithContent(*WidgetTree, *Row, FMargin(16.0f, 5.0f), [this, Type]()
+		{
+			View->SetTypeShown(Type, !View->IsTypeShown(Type));
+			RefreshSide();
+		});
+		Column.AddChildToVerticalBox(Button)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 4.0f));
+		TypeButtons.Add(Button);
+	}
+
+	AddHeader(LOCTEXT("CropHeader", "자라는 작물"));
+	CropList = WidgetTree->ConstructWidget<UVerticalBox>();
+	Column.AddChildToVerticalBox(CropList);
+
+	Column.AddChildToVerticalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	UTextBlock* Note = URootUIStyle::CreateText(*WidgetTree, LOCTEXT("Note", "마우스 휠로 확대, 끌어서 이동"), 14);
+	Note->SetColorAndOpacity(FSlateColor(RootMapNoteColor));
+	Column.AddChildToVerticalBox(Note);
+}
+
+void URootMapWidget::NativeConstruct()
+{
+	Super::NativeConstruct();
+
+	CreateAreaTabs();
+	ShowArea(0);
+	RefreshCrops();
+}
+
+void URootMapWidget::CreateAreaTabs()
+{
+	TabRow->ClearChildren();
+	AreaButtons.Reset();
+	Areas.Reset();
+
+	const APawn* PlayerPawn = GetOwningPlayerPawn();
+	ARootMapArea* CurrentArea = PlayerPawn ? ARootMapArea::FindAt(GetWorld(), PlayerPawn->GetActorLocation()) : nullptr;
+	if (CurrentArea)
+	{
+		Areas.Add(CurrentArea);
+	}
+	for (ARootMapArea* Area : TActorRange<ARootMapArea>(GetWorld()))
+	{
+		Areas.AddUnique(Area);
+	}
+
+	for (int32 Index = 0; Index < Areas.Num(); ++Index)
+	{
+		URootButton* Button = URootButton::Create(*WidgetTree, Areas[Index]->GetAreaName(), 17, [this, Index]() { ShowArea(Index); });
+		CastChecked<UHorizontalBox>(TabRow)->AddChildToHorizontalBox(Button)->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));
+		AreaButtons.Add(Button);
+	}
+}
+
+void URootMapWidget::ShowArea(int32 AreaIndex)
+{
+	if (!Areas.IsValidIndex(AreaIndex))
+	{
+		AreaText->SetText(LOCTEXT("NoArea", "지도에 없는 곳"));
+		return;
+	}
+
+	for (int32 Index = 0; Index < AreaButtons.Num(); ++Index)
+	{
+		AreaButtons[Index]->SetSelected(Index == AreaIndex);
+	}
+
+	ARootMapArea* Area = Areas[AreaIndex];
+	const APawn* PlayerPawn = GetOwningPlayerPawn();
+	Area->CapturePicture(PlayerPawn ? PlayerPawn->GetActorLocation() : Area->GetActorLocation());
+	AreaText->SetText(Area->GetAreaName());
+	View->ShowArea(Area);
+	RefreshSide();
 }
 
 void URootMapWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
-	Refresh();
+	// 시계와 펫처럼 계속 바뀌는 것만 자주 갱신. 그림은 열 때 한 번 찍음
+	RefreshTime += InDeltaTime;
+	if (RefreshTime >= RootMapRefreshInterval)
+	{
+		RefreshTime = 0.0f;
+		View->Refresh();
+		RefreshSide();
+	}
 }
 
-void URootMapWidget::Refresh()
+void URootMapWidget::RefreshSide()
 {
-	const APawn* PlayerPawn = GetOwningPlayerPawn();
-	ARootMapArea* NewArea = nullptr;
-	for (ARootMapArea* Candidate : TActorRange<ARootMapArea>(GetWorld()))
+	if (const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
-		if (PlayerPawn && Candidate->ContainsLocation(PlayerPawn->GetActorLocation()))
+		const int32 Minute = FMath::FloorToInt32(RootGameState->GetMinuteOfDay());
+		const FText Clock = FText::FromString(FString::Printf(TEXT("%02d:%02d"), Minute / 60, Minute % 60));
+		StatusText->SetText(FText::Format(LOCTEXT("Status", "{0}일째, {1}\n{2}. 내일은 {3} 예상"), RootGameState->GetCurrentDay(), Clock,
+			DescribeWeather(RootGameState->GetCurrentWeather()), DescribeWeather(RootGameState->GetTomorrow().Weather)));
+	}
+
+	for (int32 Index = 0; Index < TypeButtons.Num(); ++Index)
+	{
+		const ERootMapPinType Type = static_cast<ERootMapPinType>(Index);
+		TypeButtons[Index]->SetSelected(View->IsTypeShown(Type));
+		TypeButtons[Index]->SetRenderOpacity(View->IsTypeShown(Type) ? 1.0f : 0.5f);
+		TypeCounts[Index]->SetText(FText::AsNumber(View->CountPins(Type)));
+	}
+}
+
+void URootMapWidget::RefreshCrops()
+{
+	TArray<FRootCropSummary> Summaries;
+	for (const ARootFarmTile* Tile : TActorRange<ARootFarmTile>(GetWorld()))
+	{
+		const FRootFarmTileState State = Tile->GetState();
+		if (!State.Crop)
 		{
-			NewArea = Candidate;
-			break;
+			continue;
+		}
+
+		FRootCropSummary* Summary = Summaries.FindByPredicate(
+			[&State](const FRootCropSummary& Candidate) { return Candidate.Crop == State.Crop; });
+		if (!Summary)
+		{
+			Summary = &Summaries.AddDefaulted_GetRef();
+			Summary->Crop = State.Crop;
+		}
+		++Summary->Count;
+		if (State.GrownDays >= State.Crop->GrowthDays)
+		{
+			++Summary->MatureCount;
+		}
+		else
+		{
+			Summary->BestGrownDays = FMath::Max(Summary->BestGrownDays, State.GrownDays);
 		}
 	}
 
-	if (NewArea != Area || !NewArea)
+	CropList->ClearChildren();
+	if (Summaries.IsEmpty())
 	{
-		Area = NewArea;
-		AreaText->SetText(Area ? Area->GetAreaName() : LOCTEXT("NoArea", "지도에 없는 곳"));
-		MapImage->SetBrush(DefaultBrush);
-		if (Area && Area->GetMapTexture())
-		{
-			MapImage->SetBrushFromTexture(Area->GetMapTexture());
-		}
+		CropList->AddChildToVerticalBox(URootUIStyle::CreateText(*WidgetTree, LOCTEXT("NoCrops", "심은 작물이 없습니다"), 16));
 	}
-
-	UpdateMarkers();
-}
-
-void URootMapWidget::UpdateMarkers()
-{
-	int32 MarkerCount = 0;
-	if (Area)
+	for (const FRootCropSummary& Summary : Summaries)
 	{
-		for (const AActor* Actor : TActorRange<AActor>(GetWorld()))
-		{
-			const URootMapMarkerComponent* Marker = Actor->FindComponentByClass<URootMapMarkerComponent>();
-			if (!Marker || !Marker->IsShown() || !Area->ContainsLocation(Actor->GetActorLocation()))
-			{
-				continue;
-			}
+		const int32 DaysLeft = Summary.Crop->GrowthDays - Summary.BestGrownDays;
+		const FText Progress = Summary.MatureCount > 0
+			? FText::Format(LOCTEXT("Ready", "수확 {0}개"), Summary.MatureCount)
+			: FText::Format(LOCTEXT("DaysLeft", "{0}일 남음"), DaysLeft);
 
-			UTextBlock* MarkerText = GetMarkerText(MarkerCount++);
-			MarkerText->SetText(FText::Format(INVTEXT("● {0}"), Marker->GetLabel()));
-			MarkerText->SetColorAndOpacity(FSlateColor(Marker->GetColor()));
-			MarkerText->SetVisibility(ESlateVisibility::HitTestInvisible);
-			PlaceMarker(*MarkerText, Area->GetMapPosition(Actor->GetActorLocation()));
-		}
+		UHorizontalBox* NameRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+		NameRow->AddChildToHorizontalBox(URootUIStyle::CreateText(*WidgetTree,
+			FText::Format(LOCTEXT("CropName", "{0} {1}칸"), Summary.Crop->DisplayName, Summary.Count), 16))
+			->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		NameRow->AddChildToHorizontalBox(URootUIStyle::CreateText(*WidgetTree, Progress, 15));
+
+		UProgressBar* Bar = WidgetTree->ConstructWidget<UProgressBar>();
+		URootUIStyle::ApplyProgressBar(*Bar);
+		Bar->SetFillColorAndOpacity(URootMapView::GetTypeColor(ERootMapPinType::Crop));
+		Bar->SetPercent(Summary.MatureCount > 0 ? 1.0f : static_cast<float>(Summary.BestGrownDays) / Summary.Crop->GrowthDays);
+		USizeBox* BarBox = WidgetTree->ConstructWidget<USizeBox>();
+		BarBox->SetHeightOverride(16.0f);
+		BarBox->SetContent(Bar);
+
+		UVerticalBox* TextColumn = WidgetTree->ConstructWidget<UVerticalBox>();
+		TextColumn->AddChildToVerticalBox(NameRow);
+		TextColumn->AddChildToVerticalBox(BarBox)->SetPadding(FMargin(0.0f, 5.0f, 0.0f, 0.0f));
+
+		UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
+		UTexture2D* CropIcon = Summary.Crop->HarvestItem ? Summary.Crop->HarvestItem->Icon : nullptr;
+		Row->AddChildToHorizontalBox(URootUIStyle::CreateImage(*WidgetTree, CropIcon, 44.0f))->SetPadding(FMargin(0.0f, 0.0f, 14.0f, 0.0f));
+		Row->AddChildToHorizontalBox(TextColumn)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+		CropList->AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 8.0f));
 	}
-
-	for (int32 Index = MarkerCount; Index < MarkerTexts.Num(); ++Index)
-	{
-		MarkerTexts[Index]->SetVisibility(ESlateVisibility::Collapsed);
-	}
-
-	const APawn* PlayerPawn = GetOwningPlayerPawn();
-	const bool bShowPlayer = Area && PlayerPawn;
-	PlayerText->SetVisibility(bShowPlayer ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	if (bShowPlayer)
-	{
-		PlaceMarker(*PlayerText, Area->GetMapPosition(PlayerPawn->GetActorLocation()));
-		PlayerText->SetRenderTransformAngle(PlayerPawn->GetActorRotation().Yaw);
-	}
-}
-
-UTextBlock* URootMapWidget::GetMarkerText(int32 Index)
-{
-	if (!MarkerTexts.IsValidIndex(Index))
-	{
-		MarkerTexts.Add(AddMarkerText());
-	}
-
-	return MarkerTexts[Index];
-}
-
-UTextBlock* URootMapWidget::AddMarkerText()
-{
-	UTextBlock* MarkerText = WidgetTree->ConstructWidget<UTextBlock>();
-
-	FSlateFontInfo Font = MarkerText->GetFont();
-	Font.Size = MarkerFontSize;
-	MarkerText->SetFont(Font);
-	URootUIStyle::ApplyText(*MarkerText);
-	MapCanvas->AddChildToCanvas(MarkerText)->SetAutoSize(true);
-	return MarkerText;
-}
-
-void URootMapWidget::PlaceMarker(UTextBlock& MarkerText, const FVector2D& MapPosition)
-{
-	// 앵커를 비율로 옮기면 지도 위젯의 크기를 몰라도 됨
-	UCanvasPanelSlot* CanvasSlot = CastChecked<UCanvasPanelSlot>(MarkerText.Slot);
-	CanvasSlot->SetAnchors(FAnchors(MapPosition.X, MapPosition.Y));
-	CanvasSlot->SetAlignment(FVector2D(0.5, 0.5));
-	CanvasSlot->SetPosition(FVector2D::ZeroVector);
 }
 
 #undef LOCTEXT_NAMESPACE

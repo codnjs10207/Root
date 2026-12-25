@@ -2,9 +2,12 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
+#include "Player/RootAppearanceComponent.h"
 #include "RootPlayerState.generated.h"
 
+class URootArmoryComponent;
 class URootBatteryComponent;
+class URootBuildableData;
 class URootInventoryComponent;
 class URootSkillComponent;
 
@@ -26,9 +29,7 @@ public:
 
 	URootSkillComponent* GetSkills() const { return Skills; }
 
-	// 강화하지 않은 무기는 0
-	int32 GetWeaponTier() const { return WeaponTier; }
-	void SetWeaponTier(int32 NewWeaponTier) { WeaponTier = NewWeaponTier; }
+	URootArmoryComponent* GetArmory() const { return Armory; }
 
 	// 강화하지 않은 농사 도구는 0
 	int32 GetToolTier() const { return ToolTier; }
@@ -44,6 +45,23 @@ public:
 
 	void RestoreCoins(int32 SavedCoins);
 
+	// 사 두고 아직 놓지 않은 가구
+	int32 GetFurnitureCount(const URootBuildableData* Furniture) const;
+	const TMap<TObjectPtr<URootBuildableData>, int32>& GetFurniture() const { return OwnedFurniture; }
+
+	// Count가 음수면 뺌. 가진 것보다 많이 뺄 수 없음
+	void AddFurniture(URootBuildableData* Furniture, int32 Count);
+	void RestoreFurniture(const TMap<TObjectPtr<URootBuildableData>, int32>& SavedFurniture) { OwnedFurniture = SavedFurniture; }
+
+	// 여러 펫을 데리고 다닐 때의 안내를 이미 보았는지
+	bool HasSeenCompanionNotice() const { return bSeenCompanionNotice; }
+	void SetSeenCompanionNotice(bool bNewSeen) { bSeenCompanionNotice = bNewSeen; }
+
+	const FRootAppearance& GetAppearance() const { return Appearance; }
+	void SetAppearance(const FRootAppearance& NewAppearance);
+
+	FSimpleMulticastDelegate OnAppearanceChanged;
+
 	UPROPERTY(BlueprintAssignable, Category = "Coins")
 	FRootCoinsChangedSignature OnCoinsChanged;
 
@@ -57,6 +75,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Skill")
 	TObjectPtr<URootSkillComponent> Skills;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
+	TObjectPtr<URootArmoryComponent> Armory;
+
 private:
 	void SetCoins(int32 NewCoins);
 
@@ -64,6 +85,12 @@ private:
 	UPROPERTY(Transient)
 	int32 Coins = 0;
 
-	int32 WeaponTier = 0;
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<URootBuildableData>, int32> OwnedFurniture;
+
+	UPROPERTY(Transient)
+	FRootAppearance Appearance;
+
 	int32 ToolTier = 0;
+	bool bSeenCompanionNotice = false;
 };

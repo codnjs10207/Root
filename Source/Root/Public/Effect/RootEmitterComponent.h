@@ -50,6 +50,14 @@ struct FRootEmitterSettings
 	UPROPERTY(EditAnywhere, Category = "Emitter")
 	FVector AlignAxis = FVector::ZeroVector;
 
+	// 1초에 도는 각도. AlignAxis가 0일 때 입자마다 다른 축으로 돎
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (Units = "deg"))
+	float SpinSpeed = 0.0f;
+
+	// 비워 두면 빛나는 반투명 머티리얼. Color 파라미터가 있으면 색을 맞춤
+	UPROPERTY(EditAnywhere, Category = "Emitter")
+	TObjectPtr<UMaterialInterface> Material;
+
 	// 주인 액터의 원점보다 낮아지면 사라짐
 	UPROPERTY(EditAnywhere, Category = "Emitter")
 	bool bStopAtFloor = false;
@@ -75,6 +83,9 @@ public:
 
 	void SetEmitting(bool bNewEmitting);
 
+	// 최대 개수만큼 한꺼번에 뿜음
+	void Burst();
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UPROPERTY(EditAnywhere, Category = "Emitter")
@@ -88,6 +99,7 @@ private:
 	{
 		FVector Location = FVector::ZeroVector;
 		FVector Velocity = FVector::ZeroVector;
+		FVector SpinAxis = FVector::UpVector;
 		float Age = 0.0f;
 		bool bAlive = false;
 	};

@@ -47,7 +47,7 @@ void ARootBed::Interact(APawn* Interactor)
 
 FText ARootBed::GetInteractionText(const APawn* Interactor) const
 {
-	return LOCTEXT("Sleep", "충전하고 하루 마치기");
+	return LOCTEXT("Sleep", "충전하고 아침까지 자기");
 }
 
 URootSleepComponent* ARootBed::GetSleepComponent(const APawn* Interactor)

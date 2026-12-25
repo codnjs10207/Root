@@ -18,6 +18,10 @@ public:
 	bool LoadProgress();
 	void SaveProgress();
 	void DeleteProgress();
+	bool HasProgress() const;
+
+	// 무기가 아이템이 되기 전에 저장한 강화 단계. 그런 저장이 아니면 0
+	int32 GetLegacyWeaponTier() const { return LegacyWeaponTier; }
 
 	// 주운 아이템이나 연 상자가 다시 나타나지 않도록 남은 개수를 기록
 	void RecordRemaining(const AActor* Source, int32 RemainingCount);
@@ -35,4 +39,6 @@ private:
 
 	UPROPERTY(Transient)
 	TMap<FName, FTransform> MovedActors;
+
+	int32 LegacyWeaponTier = 0;
 };

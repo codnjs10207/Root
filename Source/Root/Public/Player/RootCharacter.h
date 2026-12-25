@@ -5,6 +5,7 @@
 #include "RootCharacter.generated.h"
 
 class UCameraComponent;
+class URootAppearanceComponent;
 class URootBuildComponent;
 class URootCombatComponent;
 class URootEquipmentComponent;
@@ -27,6 +28,7 @@ public:
 	URootHealthComponent* GetHealth() const { return Health; }
 	URootCombatComponent* GetCombat() const { return Combat; }
 	URootBuildComponent* GetBuild() const { return Build; }
+	const URootAppearanceComponent* GetAppearance() const { return Appearance; }
 	URootFarmToolComponent* GetFarmTool() const { return FarmTool; }
 
 	// 웅덩이처럼 Source 안에 있는 동안 이동 속도를 바꿈. 겹치면 가장 느린 것을 적용
@@ -60,18 +62,25 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Combat")
 	TObjectPtr<URootEquipmentComponent> Equipment;
 
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Appearance")
+	TObjectPtr<URootAppearanceComponent> Appearance;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Building")
 	TObjectPtr<URootBuildComponent> Build;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Farming")
 	TObjectPtr<URootFarmToolComponent> FarmTool;
 
+	// 이만큼 걸을 때마다 발소리가 한 번 남
+	UPROPERTY(EditDefaultsOnly, Category = "Audio", meta = (ClampMin = "10", Units = "cm"))
+	float FootstepDistance = 165.0f;
+
 private:
 	void Move(const FInputActionValue& Value);
 	void Look(const FInputActionValue& Value);
 	void Interact();
 	void QuickSwitch();
-	void ToggleInventory();
+	void OpenBag();
 	void Attack();
 	void StartGuard();
 	void StopGuard();
@@ -81,12 +90,21 @@ private:
 	void OpenBuildMenu();
 	void OpenSkillMenu();
 	void OpenJournal();
-	void ToggleMap();
+	void OpenMap();
 
 	// 스킬, 웅덩이, 날씨에 맞춰 이동 속도와 바닥의 미끄러운 정도를 다시 계산
 	void UpdateMovement();
 
+	// 퀵슬롯에서 고른 무기를 팔에 보여 줌
+	void UpdateWeapon();
+
+	// 거울에서 고른 색과 장식을 보여 줌
+	void UpdateAppearance();
+
 	void HandleHealthDepleted(AController* Killer);
+
+	UFUNCTION()
+	void HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity);
 
 	UFUNCTION()
 	void HandleDayChanged(int32 NewDay);
@@ -95,4 +113,5 @@ private:
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
 	TMap<TWeakObjectPtr<const AActor>, float> SpeedModifiers;
+	float WalkedDistance = 0.0f;
 };

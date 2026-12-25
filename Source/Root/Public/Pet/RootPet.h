@@ -6,6 +6,7 @@
 #include "TimerManager.h"
 #include "RootPet.generated.h"
 
+class ARootEnemy;
 class UMaterialInterface;
 class UPointLightComponent;
 class URootEmitterComponent;
@@ -22,6 +23,10 @@ struct FRootPetState
 {
 	GENERATED_BODY()
 
+	// 이름을 저장하지 않던 때의 저장에서는 비어 있음
+	UPROPERTY()
+	FText PetName;
+
 	UPROPERTY()
 	TObjectPtr<URootPetElementData> Element;
 
@@ -33,6 +38,10 @@ struct FRootPetState
 
 	UPROPERTY()
 	bool bFollowing = false;
+
+	// 끄고 켜기가 없던 때의 저장에서는 켜져 있음
+	UPROPERTY()
+	bool bSmelting = true;
 
 	UPROPERTY()
 	bool bDyed = false;
@@ -51,7 +60,24 @@ class ROOT_API ARootPet : public ACharacter, public IRootInteractable
 	GENERATED_BODY()
 
 public:
+	// 함께 데리고 다닐 수 있는 펫의 수
+	static constexpr int32 MaxFollowing = 3;
+
 	ARootPet();
+
+	// 게임 모드에 지정된 펫을 새로 만듦. 알에서 깨어날 때와 저장을 불러올 때 씀
+	// 따라다니는 펫이 광석에서 더 찾아낸 광물의 수. 광석을 캘 때마다 확률로 정함
+	static int32 RollExtraOre(const UWorld* World);
+
+	static ARootPet* SpawnHatched(UWorld* World, URootPetElementData* HatchElement, const FTransform& Transform);
+
+	static TArray<ARootPet*> GetFollowing(const UWorld* World);
+
+	// 함께 다니는 펫의 수에 따른 한 마리의 공격력 비율. 혼자면 1
+	static float GetCompanionDamageScale(int32 FollowingCount);
+
+	const FText& GetPetName() const { return PetName; }
+	bool IsFollowing() const { return bFollowing; }
 
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
@@ -59,11 +85,14 @@ public:
 	FRootPetState GetState() const;
 	void RestoreState(const FRootPetState& State);
 
+	// 이미 MaxFollowing만큼 데리고 다니면 false
+	bool TryFollow();
+
 	// 곁으로 불러 따라오게 함
 	void CallTo(const APawn* Caller);
 
 	// 따라오지 않고 지금 자리에 머물게 함
-	void Stay() { bFollowing = false; }
+	void Stay() { SetFollowing(false); }
 
 	// 자동화 시설에 공급하는 전력. 따라다니는 동안에는 0
 	float GetPowerOutput() const;
@@ -114,6 +143,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Pet", meta = (ClampMin = "0", Units = "cm"))
 	float WorkRadius = 700.0f;
 
+	// 따라다니는 펫이 가까운 적을 공격하는 간격과 피해. 속성과 관계없이 같음
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.2", Units = "s"))
+	float AttackInterval = 1.6f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0"))
+	float AttackDamage = 6.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0", Units = "cm"))
+	float AttackRange = 600.0f;
+
 private:
 	void BuildMenu(URootMenuWidget& Menu, const APawn* Interactor);
 	URootPetElementData* FindElementForFood(const URootItemData* Food) const;
@@ -131,7 +170,14 @@ private:
 	bool IsFreezing() const;
 	void UpdateFreezing();
 
+	// 처음으로 여러 마리가 함께 다니게 되면 공격력이 나뉜다는 안내를 띄움
+	void SetFollowing(bool bNewFollowing);
+
 	void UpdateFollow();
+	void Attack();
+	bool HasClearShot(const AActor& Target) const;
+	ARootEnemy* FindNearestEnemy(float Range) const;
+	void StrikeEnemy(ARootEnemy& Enemy, float Damage);
 	void Work();
 	void Smelt() const;
 	void FireLaser();
@@ -155,12 +201,17 @@ private:
 
 	int32 FeedCount = 0;
 	bool bFollowing = false;
+
+	// 화염 펫이 가방의 고철을 주괴로 녹일지. 돌보기 메뉴에서 바꿈
+	bool bSmelting = true;
 	bool bFrozen = false;
 
 	bool bDyed = false;
 	FLinearColor DyeColor = FLinearColor::White;
 
 	FTimerHandle FollowTimerHandle;
+	FTimerHandle AttackTimerHandle;
 	FTimerHandle WorkTimerHandle;
 	FTimerHandle LaserTimerHandle;
+	FTimerHandle EvolveTimerHandle;
 };

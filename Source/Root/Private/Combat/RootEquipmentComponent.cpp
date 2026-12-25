@@ -9,6 +9,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ReferenceSkeleton.h"
+#include "Player/RootPlayerBody.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -23,18 +24,6 @@ namespace
 	constexpr float RootArcDelay = 0.08f;
 
 	const FName RootOpacityParameter(TEXT("Opacity"));
-
-	// 기본 자세에서 뼈의 위치와 방향을 메시 기준으로 구함
-	FTransform GetReferenceTransform(const FReferenceSkeleton& Skeleton, int32 BoneIndex)
-	{
-		FTransform Result = FTransform::Identity;
-		for (int32 Index = BoneIndex; Index != INDEX_NONE; Index = Skeleton.GetParentIndex(Index))
-		{
-			Result *= Skeleton.GetRefBonePose()[Index];
-		}
-
-		return Result;
-	}
 }
 
 URootEquipmentComponent::URootEquipmentComponent()
@@ -61,10 +50,10 @@ void URootEquipmentComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (USkeletalMeshComponent* Body = FindVisibleBody())
+	if (USkeletalMeshComponent* Body = RootPlayerBody::FindVisible(*CastChecked<ACharacter>(GetOwner())))
 	{
-		AttachToForearm(*Body, CutterMesh, TEXT("r"), false, 0.75f, CutterOffset, CutterScale);
-		AttachToForearm(*Body, ShieldMesh, TEXT("l"), true, 0.5f, ShieldOffset, ShieldScale);
+		Cutter = AttachToForearm(*Body, CutterMesh, TEXT("r"), false, 0.75f, CutterOffset, CutterScale);
+		Shield = AttachToForearm(*Body, ShieldMesh, TEXT("l"), true, 0.5f, ShieldOffset, ShieldScale);
 	}
 
 	Arc = CreateEffect(ArcMesh, ArcMaterial);
@@ -78,24 +67,7 @@ void URootEquipmentComponent::BeginPlay()
 	}
 }
 
-USkeletalMeshComponent* URootEquipmentComponent::FindVisibleBody() const
-{
-	const ACharacter* Character = CastChecked<ACharacter>(GetOwner());
-
-	TInlineComponentArray<USkeletalMeshComponent*> Bodies;
-	Character->GetComponents(Bodies);
-	for (USkeletalMeshComponent* Body : Bodies)
-	{
-		if (Body != Character->GetMesh() && Body->GetBoneIndex(TEXT("lowerarm_r")) != INDEX_NONE)
-		{
-			return Body;
-		}
-	}
-
-	return Character->GetMesh();
-}
-
-void URootEquipmentComponent::AttachToForearm(USkeletalMeshComponent& Body, UStaticMesh* Mesh, const TCHAR* Side,
+UStaticMeshComponent* URootEquipmentComponent::AttachToForearm(USkeletalMeshComponent& Body, UStaticMesh* Mesh, const TCHAR* Side,
 	bool bFaceOutward, float AlongArm, float Offset, float Scale)
 {
 	const FName ArmBone(*FString::Printf(TEXT("lowerarm_%s"), Side));
@@ -103,7 +75,7 @@ void URootEquipmentComponent::AttachToForearm(USkeletalMeshComponent& Body, USta
 	const USkeletalMesh* BodyMesh = Body.GetSkeletalMeshAsset();
 	if (!BodyMesh || !Mesh)
 	{
-		return;
+		return nullptr;
 	}
 
 	const FReferenceSkeleton& Skeleton = BodyMesh->GetRefSkeleton();
@@ -111,13 +83,13 @@ void URootEquipmentComponent::AttachToForearm(USkeletalMeshComponent& Body, USta
 	const int32 HandIndex = Skeleton.FindBoneIndex(HandBone);
 	if (ArmIndex == INDEX_NONE || HandIndex == INDEX_NONE)
 	{
-		return;
+		return nullptr;
 	}
 
 	// 뼈마다 축의 방향이 다르므로, 기본 자세의 팔꿈치와 손목 위치로 방향을 정함
-	const FTransform ArmTransform = GetReferenceTransform(Skeleton, ArmIndex);
+	const FTransform ArmTransform = RootPlayerBody::GetReferenceTransform(Skeleton, ArmIndex);
 	const FVector Elbow = ArmTransform.GetLocation();
-	const FVector Wrist = GetReferenceTransform(Skeleton, HandIndex).GetLocation();
+	const FVector Wrist = RootPlayerBody::GetReferenceTransform(Skeleton, HandIndex).GetLocation();
 	const FVector Along = (Wrist - Elbow).GetSafeNormal();
 	const FVector Outward = FVector::VectorPlaneProject(FVector::UpVector, Along).GetSafeNormal();
 	const FMatrix Rotation = bFaceOutward
@@ -128,6 +100,7 @@ void URootEquipmentComponent::AttachToForearm(USkeletalMeshComponent& Body, USta
 	UStaticMeshComponent* Component = CreateMesh(Mesh, &Body, ArmBone);
 	Component->SetMaterial(0, EquipmentMaterial);
 	Component->SetRelativeTransform(Desired.GetRelativeTransform(ArmTransform));
+	return Component;
 }
 
 UStaticMeshComponent* URootEquipmentComponent::CreateMesh(UStaticMesh* Mesh, USceneComponent* Parent, FName Socket)
@@ -156,6 +129,25 @@ UStaticMeshComponent* URootEquipmentComponent::CreateEffect(UStaticMesh* Mesh, T
 	}
 
 	return Component;
+}
+
+void URootEquipmentComponent::ShowWeapon(UStaticMesh* WeaponMesh)
+{
+	if (Cutter)
+	{
+		Cutter->SetStaticMesh(WeaponMesh);
+	}
+}
+
+void URootEquipmentComponent::SetEquipmentVisible(bool bVisible)
+{
+	for (UStaticMeshComponent* Component : { Cutter.Get(), Shield.Get() })
+	{
+		if (Component)
+		{
+			Component->SetVisibility(bVisible);
+		}
+	}
 }
 
 void URootEquipmentComponent::HandleAttackStarted()

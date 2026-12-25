@@ -2,22 +2,30 @@
 
 #include "Blueprint/WidgetTree.h"
 #include "Building/RootBuildComponent.h"
+#include "Combat/RootBoilerBoss.h"
 #include "Combat/RootHealthComponent.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
 #include "Components/ProgressBar.h"
 #include "Components/TextBlock.h"
+#include "Components/VerticalBox.h"
+#include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootBatteryComponent.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "Interaction/RootInteractionComponent.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Pet/RootPet.h"
 #include "Player/RootCharacter.h"
 #include "Quest/RootQuestComponent.h"
 #include "UI/RootUIStyle.h"
+#include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootHudWidget"
@@ -26,6 +34,20 @@ namespace
 {
 	// 알림이 사라지기 전 서서히 투명해지는 시간(초)
 	constexpr float RootMessageFadeTime = 0.5f;
+
+	// 새 퀘스트의 느낌표는 평소 아이콘보다 아주 살짝 큼
+	constexpr float RootQuestMarkSize = 52.0f;
+	constexpr float RootNewQuestMarkSize = 58.0f;
+	constexpr double RootPetPlateGap = 10.0;
+}
+
+URootHudWidget::URootHudWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	static ConstructorHelpers::FObjectFinder<UTexture2D> QuestFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Quest"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> NewQuestFinder(TEXT("/Game/Root/Art/Icons/T_Icon_QuestNew"));
+	QuestTexture = QuestFinder.Object;
+	NewQuestTexture = NewQuestFinder.Object;
 }
 
 void URootHudWidget::NativeOnInitialized()
@@ -33,6 +55,8 @@ void URootHudWidget::NativeOnInitialized()
 	Super::NativeOnInitialized();
 
 	ApplyStyle();
+	CreateQuestMark();
+	CreateBossPanel();
 }
 
 void URootHudWidget::NativeConstruct()
@@ -82,9 +106,12 @@ void URootHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
+	UpdateClock();
 	UpdateBars();
 	UpdatePrompt();
 	UpdateMessage(InDeltaTime);
+	UpdateBoss();
+	UpdatePets();
 }
 
 void URootHudWidget::ShowMessage(const FText& Message)
@@ -133,6 +160,15 @@ void URootHudWidget::ApplyStyle()
 		const FVector2D TopLeft = DaySlot->GetPosition() - Margin;
 		const FVector2D BottomRight = BatterySlot->GetPosition() + BatterySlot->GetSize() + Margin;
 		URootUIStyle::AddPlateBehind(*WidgetTree, *Canvas, TopLeft, BottomRight - TopLeft);
+
+		PetText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 16);
+		UCanvasPanelSlot* PetSlot = Canvas->AddChildToCanvas(PetText);
+		PetSlot->SetAutoSize(true);
+		URootUIStyle::WrapInPlate(*WidgetTree, *PetText);
+
+		// 감쌀 때 여백만큼 밀려나므로 판의 자리는 감싼 뒤에 정함
+		CastChecked<UCanvasPanelSlot>(URootUIStyle::GetPlate(*PetText).Slot)
+			->SetPosition(FVector2D(TopLeft.X, BottomRight.Y + RootPetPlateGap));
 	}
 
 	URootUIStyle::WrapInPlate(*WidgetTree, *CoinText);
@@ -143,6 +179,27 @@ void URootHudWidget::ApplyStyle()
 	{
 		URootUIStyle::WrapInPlate(*WidgetTree, *QuestText);
 	}
+}
+
+void URootHudWidget::UpdateClock()
+{
+	const ARootGameState* RootGameState = GetRootGameState();
+	if (!RootGameState)
+	{
+		return;
+	}
+
+	const int32 Day = RootGameState->GetCurrentDay();
+	const int32 Minute = FMath::FloorToInt32(RootGameState->GetMinuteOfDay());
+	if (Day == ShownDay && Minute == ShownMinute)
+	{
+		return;
+	}
+
+	ShownDay = Day;
+	ShownMinute = Minute;
+	DayText->SetText(FText::Format(LOCTEXT("Day", "Day {0}  {1}"), FText::AsNumber(Day),
+		FText::FromString(FString::Printf(TEXT("%02d:%02d"), Minute / 60, Minute % 60))));
 }
 
 void URootHudWidget::UpdateBars()
@@ -156,6 +213,90 @@ void URootHudWidget::UpdateBars()
 	{
 		HealthBar->SetPercent(RootCharacter->GetHealth()->GetHealthRatio());
 	}
+}
+
+void URootHudWidget::CreateQuestMark()
+{
+	UWidget* Plate = QuestText ? &URootUIStyle::GetPlate(*QuestText) : nullptr;
+	const UCanvasPanelSlot* PlateSlot = Plate ? Cast<UCanvasPanelSlot>(Plate->Slot) : nullptr;
+	if (!PlateSlot)
+	{
+		return;
+	}
+
+	// 할 일이 몇 줄이든 글자를 가리지 않도록 퀘스트 판의 바로 아래에 쌓음
+	UCanvasPanel* Canvas = CastChecked<UCanvasPanel>(Plate->GetParent());
+	const FAnchorData Layout = PlateSlot->GetLayout();
+	Plate->RemoveFromParent();
+	UVerticalBox* Stack = WidgetTree->ConstructWidget<UVerticalBox>();
+	Stack->AddChildToVerticalBox(Plate)->SetHorizontalAlignment(HAlign_Right);
+	UCanvasPanelSlot* StackSlot = Canvas->AddChildToCanvas(Stack);
+	StackSlot->SetLayout(Layout);
+	StackSlot->SetAutoSize(true);
+
+	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>();
+	Column->SetVisibility(ESlateVisibility::HitTestInvisible);
+	UVerticalBoxSlot* ColumnSlot = Stack->AddChildToVerticalBox(Column);
+	ColumnSlot->SetHorizontalAlignment(HAlign_Right);
+	ColumnSlot->SetPadding(FMargin(0.0f, 8.0f, 6.0f, 0.0f));
+	QuestMark = URootUIStyle::CreateImage(*WidgetTree, QuestTexture, RootQuestMarkSize);
+	Column->AddChildToVerticalBox(QuestMark)->SetHorizontalAlignment(HAlign_Center);
+
+	UTextBlock* KeyText = URootUIStyle::CreateText(*WidgetTree, INVTEXT("J"), 16);
+	KeyText->SetShadowOffset(FVector2D(1.0, 1.0));
+	KeyText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
+	Column->AddChildToVerticalBox(KeyText)->SetHorizontalAlignment(HAlign_Center);
+}
+
+void URootHudWidget::CreateBossPanel()
+{
+	UCanvasPanel* Canvas = Cast<UCanvasPanel>(WidgetTree->RootWidget);
+	if (!Canvas)
+	{
+		return;
+	}
+
+	BossPanel = WidgetTree->ConstructWidget<UVerticalBox>();
+	UCanvasPanelSlot* PanelSlot = Canvas->AddChildToCanvas(BossPanel);
+	PanelSlot->SetAnchors(FAnchors(0.5f, 0.0f));
+	PanelSlot->SetAlignment(FVector2D(0.5, 0.0));
+	PanelSlot->SetPosition(FVector2D(0.0, 36.0));
+	PanelSlot->SetSize(FVector2D(620.0, 66.0));
+
+	BossText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 22);
+	BossText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTitleColor()));
+	BossText->SetShadowOffset(FVector2D(1.5, 1.5));
+	BossText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
+	BossPanel->AddChildToVerticalBox(BossText)->SetHorizontalAlignment(HAlign_Center);
+
+	BossBar = WidgetTree->ConstructWidget<UProgressBar>();
+	URootUIStyle::ApplyProgressBar(*BossBar);
+	BossBar->SetFillColorAndOpacity(FLinearColor(0.85f, 0.16f, 0.06f));
+	UVerticalBoxSlot* BarSlot = BossPanel->AddChildToVerticalBox(BossBar);
+	BarSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+	BarSlot->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 0.0f));
+
+	BossPanel->SetVisibility(ESlateVisibility::Collapsed);
+}
+
+void URootHudWidget::UpdateBoss()
+{
+	if (!BossPanel)
+	{
+		return;
+	}
+
+	for (const ARootBoilerBoss* Boss : TActorRange<ARootBoilerBoss>(GetWorld()))
+	{
+		if (Boss->IsFighting())
+		{
+			BossText->SetText(Boss->GetBossName());
+			BossBar->SetPercent(Boss->GetHealthRatio());
+			BossPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+			return;
+		}
+	}
+	BossPanel->SetVisibility(ESlateVisibility::Collapsed);
 }
 
 void URootHudWidget::UpdatePrompt()
@@ -196,7 +337,23 @@ void URootHudWidget::UpdateMessage(float DeltaTime)
 void URootHudWidget::UpdateQuest()
 {
 	const ARootGameState* RootGameState = GetRootGameState();
-	if (!QuestText || !RootGameState)
+	if (!RootGameState)
+	{
+		return;
+	}
+
+	if (QuestMark)
+	{
+		const bool bNew = RootGameState->GetQuests()->HasNewQuest();
+		UTexture2D* Texture = bNew ? NewQuestTexture : QuestTexture;
+		if (Texture)
+		{
+			QuestMark->SetBrushFromTexture(Texture);
+			URootUIStyle::SetImageSize(*QuestMark, FVector2D(bNew ? RootNewQuestMarkSize : RootQuestMarkSize));
+		}
+	}
+
+	if (!QuestText)
 	{
 		return;
 	}
@@ -207,14 +364,34 @@ void URootHudWidget::UpdateQuest()
 		TrackerText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
 }
 
-void URootHudWidget::HandleWeatherChanged(URootWeatherData* NewWeather)
+void URootHudWidget::UpdatePets()
 {
-	// 날씨는 매일 아침 갱신되므로 날짜도 여기서 함께 바꿈
-	if (const ARootGameState* RootGameState = GetRootGameState())
+	if (!PetText)
 	{
-		DayText->SetText(FText::Format(LOCTEXT("Day", "Day {0}"), FText::AsNumber(RootGameState->GetCurrentDay())));
+		return;
 	}
 
+	TArray<FText> Lines;
+	for (const ARootPet* Pet : ARootPet::GetFollowing(GetWorld()))
+	{
+		Lines.Add(Pet->GetPetName());
+	}
+
+	UWidget& PetPlate = URootUIStyle::GetPlate(*PetText);
+	if (Lines.IsEmpty())
+	{
+		PetPlate.SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	Lines.Insert(FText::Format(LOCTEXT("Pets", "함께 다니는 펫 {0}/{1}"),
+		FText::AsNumber(Lines.Num()), FText::AsNumber(ARootPet::MaxFollowing)), 0);
+	PetText->SetText(FText::Join(INVTEXT("\n"), Lines));
+	PetPlate.SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void URootHudWidget::HandleWeatherChanged(URootWeatherData* NewWeather)
+{
 	WeatherText->SetText(NewWeather ? NewWeather->DisplayName : LOCTEXT("Clear", "맑음"));
 }
 

@@ -6,9 +6,7 @@
 #include "TimerManager.h"
 #include "RootStorageBox.generated.h"
 
-class ARootPlayerState;
 class UBoxComponent;
-class URootMenuWidget;
 
 // 옆에 떨어진 아이템을 빨아들여 보관하는 상자. 컨베이어 끝에 놓음
 UCLASS()
@@ -36,10 +34,6 @@ protected:
 
 private:
 	void CollectItems();
-	void BuildMenu(URootMenuWidget& Menu, ARootPlayerState* User);
-
-	// From에서 To로 들어가는 만큼만 옮김
-	static void MoveItem(URootInventoryComponent& From, URootInventoryComponent& To, URootItemData* Item);
 
 	FTimerHandle CollectTimerHandle;
 };

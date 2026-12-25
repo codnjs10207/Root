@@ -2,6 +2,8 @@
 
 #include "Building/RootBuilding.h"
 #include "Building/RootBuildZone.h"
+#include "Building/RootCabinInterior.h"
+#include "Building/RootCommunicator.h"
 #include "Components/MeshComponent.h"
 #include "Components/SceneComponent.h"
 #include "Dungeon/RootPortal.h"
@@ -52,6 +54,12 @@ bool RootRelocation::CanRelocate(const AActor& Target)
 	if (Target.IsA<ARootBuilding>() || Target.IsA<ARootFarmGrid>() || Target.IsA<ARootPet>())
 	{
 		return true;
+	}
+
+	// 집의 벽과 통신기는 늘 제자리에 있음
+	if (Target.IsA<ARootCabinInterior>() || Target.IsA<ARootCommunicator>())
+	{
+		return false;
 	}
 
 	if (Target.IsA<APawn>() || !Target.FindComponentByClass<UMeshComponent>())

@@ -56,6 +56,16 @@ ARootBuilding* ARootBuilding::Spawn(UWorld* World, URootBuildableData* BuildingD
 	return Building;
 }
 
+TArray<FRootItemStack> ARootBuilding::GetRefund() const
+{
+	return Data ? Data->Cost : TArray<FRootItemStack>();
+}
+
+FIntPoint ARootBuilding::GetSizeInTiles() const
+{
+	return Data ? Data->SizeInTiles : FIntPoint::ZeroValue;
+}
+
 bool ARootBuilding::IsPowered() const
 {
 	if (PowerDemand <= 0.0f)

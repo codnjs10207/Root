@@ -6,7 +6,6 @@
 
 class UDirectionalLightComponent;
 class UMaterialInterface;
-class USoundBase;
 class UStaticMeshComponent;
 class URootWeatherParticleComponent;
 
@@ -52,9 +51,6 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Storm", meta = (ClampMin = "0"))
 	float FlashIntensity = 3.0f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Storm")
-	TObjectPtr<USoundBase> ThunderSound;
 
 private:
 	void ScheduleLightning();

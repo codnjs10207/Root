@@ -4,15 +4,19 @@
 #include "UObject/Object.h"
 #include "RootUIStyle.generated.h"
 
+class UBorder;
 class UButton;
 class UCanvasPanel;
 class UFontFace;
+class UImage;
 class UProgressBar;
+class USlider;
 class UTextBlock;
 class UTexture2D;
 class UWidget;
 class UWidgetTree;
 struct FSlateBrush;
+struct FSlateFontInfo;
 
 // 모든 창이 함께 쓰는 스팀펑크 모양. 위젯을 처음 만들 때 한 번 입히고, 그림이 없으면 디자이너의 모습을 그대로 둠
 UCLASS()
@@ -30,6 +34,12 @@ public:
 	static void ApplyFonts(const UWidgetTree& WidgetTree);
 
 	static void ApplyText(UTextBlock& Text);
+
+	// 위젯 없이 직접 그리는 글에 쓰는 본문 글꼴
+	static FSlateFontInfo GetFont(int32 FontSize);
+
+	// 디자이너 없이 C++에서 만드는 창의 글
+	static UTextBlock* CreateText(UWidgetTree& WidgetTree, const FText& Text, int32 FontSize);
 	static void ApplyTitle(UTextBlock& Text);
 
 	// Content를 감싼 Border를 톱니 틀 창으로 바꿈
@@ -38,8 +48,35 @@ public:
 	// Content를 감싼 Border를 아이템 칸으로 바꿈
 	static void ApplySlot(const UWidget& Content);
 
-	static void ApplyButton(UButton& Button);
+	// 내용을 넣은 톱니 틀 창과 아이템 칸을 새로 만듦
+	static UBorder* CreateWindow(UWidgetTree& WidgetTree, UWidget& Content);
+	static UBorder* CreateSlot(UWidgetTree& WidgetTree, UWidget& Content);
+
+	// 가는 테두리를 두른 단색 판
+	static UBorder* CreatePanel(UWidgetTree& WidgetTree, UWidget& Content, const FLinearColor& FillColor,
+		const FLinearColor& OutlineColor, float CornerRadius, const FMargin& Padding);
+	static void SetPanelColors(UBorder& Panel, const FLinearColor& FillColor, const FLinearColor& OutlineColor, float CornerRadius,
+		float OutlineWidth = 2.0f);
+
+	// UImage::SetDesiredSizeOverride는 화면에 오르기 전에는 무시되므로 브러시의 크기를 바꿈
+	static void SetImageSize(UImage& Image, const FVector2D& Size);
+
+	// 그림이 없으면 자리만 차지함
+	static UImage* CreateImage(UWidgetTree& WidgetTree, UTexture2D* Texture, float Size);
+
+	// 커서를 대면 뜨는 설명. Body가 비어 있으면 제목만 보임
+	static UWidget* CreateToolTip(UWidgetTree& WidgetTree, const FText& Title, const FText& Body);
+
+	// 작은 판과, 키 이름을 담는 버튼 모양의 판
+	static void ApplyPlate(UBorder& Border);
+	static void ApplyKeyPlate(UBorder& Border);
+
+	// bHighlighted면 마우스를 올린 것처럼 밝은 그림을 씀. 눌렀을 때의 소리도 함께 연결
+	static void ApplyButton(UButton& Button, bool bHighlighted = false);
 	static void ApplyProgressBar(UProgressBar& Bar);
+
+	// 손잡이만 그림. 채워지는 막대는 뒤에 진행 막대를 따로 놓아야 함
+	static void ApplySlider(USlider& Slider);
 
 	// 캔버스에 놓인 위젯을 작은 판으로 감쌈. 판의 크기는 내용에 맞춰짐
 	static void WrapInPlate(UWidgetTree& WidgetTree, const UWidget& Content);
@@ -81,4 +118,7 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BarFillTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> SliderThumbTexture;
 };

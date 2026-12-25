@@ -45,7 +45,7 @@ void URootMenuEntryWidget::CreateIconImage()
 	UHorizontalBox* Row = WidgetTree->ConstructWidget<UHorizontalBox>();
 
 	IconImage = WidgetTree->ConstructWidget<UImage>();
-	IconImage->SetDesiredSizeOverride(FVector2D(IconSize));
+	URootUIStyle::SetImageSize(*IconImage, FVector2D(IconSize));
 	IconImage->SetVisibility(ESlateVisibility::Collapsed);
 	UHorizontalBoxSlot* IconSlot = Row->AddChildToHorizontalBox(IconImage);
 	IconSlot->SetPadding(FMargin(0.0f, 0.0f, 12.0f, 0.0f));

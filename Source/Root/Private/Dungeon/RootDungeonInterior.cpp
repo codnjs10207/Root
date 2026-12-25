@@ -5,10 +5,15 @@
 #include "Components/PointLightComponent.h"
 #include "Components/PostProcessComponent.h"
 #include "Components/SceneComponent.h"
+#include "Dungeon/RootDungeonSpawnComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInterface.h"
 #include "Math/RandomStream.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Weather/RootWeatherParticleComponent.h"
 
 // 다른 파일의 이름과 겹치지 않도록 이름을 붙인 네임스페이스 사용
 namespace RootDungeonLayout
@@ -85,7 +90,7 @@ namespace RootDungeonLayout
 		{ -2700.0f, 0.0f, 260.0f }, { -2400.0f, 0.0f, 120.0f }, { -1900.0f, -500.0f, 130.0f }, { -1900.0f, 500.0f, 130.0f },
 		{ -1600.0f, -500.0f, 130.0f }, { -1600.0f, 500.0f, 130.0f }, { -100.0f, -300.0f, 130.0f }, { 100.0f, 0.0f, 200.0f },
 		{ 600.0f, 0.0f, 150.0f }, { 900.0f, 400.0f, 130.0f }, { 900.0f, 600.0f, 130.0f }, { 900.0f, 800.0f, 130.0f },
-		{ 1400.0f, 0.0f, 200.0f }, { 2600.0f, 0.0f, 130.0f }
+		{ 1400.0f, 0.0f, 200.0f }, { 2600.0f, 0.0f, 130.0f }, { 2980.0f, 0.0f, 260.0f }
 	};
 }
 
@@ -93,11 +98,14 @@ ARootDungeonInterior::ARootDungeonInterior()
 {
 	using namespace RootDungeonLayout;
 
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SceneRoot->SetMobility(EComponentMobility::Static);
 	SetRootComponent(SceneRoot);
+
+	Spawner = CreateDefaultSubobject<URootDungeonSpawnComponent>(TEXT("Spawner"));
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> CubeMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PlainWallMesh(TEXT("/Game/Root/Art/Dungeon/SM_Dungeon_WallA.SM_Dungeon_WallA"));
@@ -187,6 +195,21 @@ ARootDungeonInterior::ARootDungeonInterior()
 		AmberLights.Add(CreateLight(*FString::Printf(TEXT("AmberLight%d"), Index), Location, FLinearColor(1.0f, 0.46f, 0.12f), 1000.0f));
 	}
 
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DustMesh(TEXT("/Game/Root/Art/Weather/SM_Weather_Ember.SM_Weather_Ember"));
+	Dust = CreateDefaultSubobject<URootWeatherParticleComponent>(TEXT("Dust"));
+	Dust->SetupAttachment(SceneRoot);
+	Dust->SetStaticMesh(DustMesh.Object);
+	Dust->Settings.Count = 260;
+	Dust->Settings.Velocity = FVector(9.0f, 5.0f, -4.0f);
+	Dust->Settings.Scale = FVector(0.022f);
+	Dust->Settings.ScaleVariation = 0.6f;
+	Dust->Settings.Extent = FVector(1100.0f, 1100.0f, 350.0f);
+	Dust->Settings.SwayDistance = 22.0f;
+	Dust->Settings.SpinSpeed = 30.0f;
+	Dust->Settings.Color = FLinearColor(0.9f, 0.62f, 0.38f);
+	Dust->Settings.Glow = 0.35f;
+	Dust->Settings.Opacity = 0.5f;
+
 	// 후처리 컴포넌트는 부모 상자 안에서만 적용됨. 거리 계산에 필요하므로 충돌은 켜고 모든 채널을 무시
 	ExposureBounds = CreateDefaultSubobject<UBoxComponent>(TEXT("ExposureBounds"));
 	ExposureBounds->SetupAttachment(SceneRoot);
@@ -271,6 +294,42 @@ void ARootDungeonInterior::OnConstruction(const FTransform& Transform)
 	Settings.AutoExposureApplyPhysicalCameraExposure = false;
 	Settings.bOverride_AutoExposureBias = true;
 	Settings.AutoExposureBias = FMath::Log2(Brightness);
+}
+
+void ARootDungeonInterior::BeginPlay()
+{
+	Spawner->SetLayout(FVector2D(RootDungeonLayout::HalfLength, RootDungeonLayout::HalfWidth), RootDungeonLayout::DividerX);
+
+	Super::BeginPlay();
+
+	Dust->SpawnParticles();
+	SetOccupied(false);
+}
+
+void ARootDungeonInterior::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	if (const APawn* PlayerPawn = PlayerController ? PlayerController->GetPawn() : nullptr)
+	{
+		FVector Center = PlayerPawn->GetActorLocation();
+		Center.Z = GetActorLocation().Z + Dust->Settings.Extent.Z;
+		Dust->SetWorldLocation(Center);
+		Dust->Advance(DeltaSeconds);
+	}
+}
+
+bool ARootDungeonInterior::Contains(const AActor& Actor) const
+{
+	return ExposureBounds->Bounds.GetBox().IsInsideOrOn(Actor.GetActorLocation());
+}
+
+void ARootDungeonInterior::SetOccupied(bool bOccupied)
+{
+	SetActorTickEnabled(bOccupied);
+	Dust->SetVisibility(bOccupied);
+	Spawner->SetOccupied(bOccupied);
 }
 
 void ARootDungeonInterior::PlaceShell()

@@ -6,7 +6,9 @@
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RootGameMode.h"
 #include "Core/RootPlayerState.h"
+#include "Effect/RootEffect.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -62,7 +64,7 @@ void ARootEnemy::BeginPlay()
 void ARootEnemy::Think()
 {
 	// 준비 동작 중에는 제자리에 멈춤
-	if (GetWorldTimerManager().IsTimerActive(WindupTimerHandle))
+	if (IsWindingUp())
 	{
 		return;
 	}
@@ -74,14 +76,24 @@ void ARootEnemy::Think()
 		return;
 	}
 
-	if (GetDistanceTo(Target) > AttackRange)
+	if (GetDistanceTo(Target) > GetAttackReach())
 	{
 		MoveTowards(Target);
 	}
-	else if (GetWorld()->GetTimeSeconds() >= NextAttackTime)
+	else if (IsAttackReady())
 	{
 		StartAttack(Target);
 	}
+}
+
+bool ARootEnemy::IsWindingUp() const
+{
+	return GetWorldTimerManager().IsTimerActive(WindupTimerHandle);
+}
+
+bool ARootEnemy::IsAttackReady() const
+{
+	return GetWorld()->GetTimeSeconds() >= NextAttackTime;
 }
 
 APawn* ARootEnemy::FindTarget() const
@@ -184,6 +196,7 @@ void ARootEnemy::PerformAttack(APawn* Target)
 void ARootEnemy::HandleDepleted(AController* Killer)
 {
 	URootQuestComponent::Report(this, ERootQuestGoal::DefeatEnemy);
+	ARootEffect::Spawn(this, ERootEffect::Break, GetActorLocation());
 
 	if (const ARootPlayerState* RootPlayerState = Killer ? Killer->GetPlayerState<ARootPlayerState>() : nullptr)
 	{
@@ -193,6 +206,10 @@ void ARootEnemy::HandleDepleted(AController* Killer)
 	for (const FRootItemStack& Stack : Loot)
 	{
 		ARootItemPickup::SpawnDrop(this, Stack);
+	}
+	if (const ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
+	{
+		RootGameMode->DropRareItems(*this);
 	}
 
 	Destroy();

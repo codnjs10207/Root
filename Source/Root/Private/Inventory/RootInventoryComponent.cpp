@@ -96,6 +96,121 @@ bool URootInventoryComponent::RemoveItem(const URootItemData* Item, int32 Count)
 	return true;
 }
 
+void URootInventoryComponent::TakeFromSlot(int32 SlotIndex, int32 Count)
+{
+	if (!Slots.IsValidIndex(SlotIndex) || Slots[SlotIndex].IsEmpty() || Count <= 0)
+	{
+		return;
+	}
+
+	FRootItemStack& Slot = Slots[SlotIndex];
+	Slot.Count -= FMath::Min(Count, Slot.Count);
+	if (Slot.Count == 0)
+	{
+		Slot.Item = nullptr;
+	}
+	OnInventoryChanged.Broadcast();
+}
+
+void URootInventoryComponent::MoveSlot(int32 FromIndex, int32 ToIndex)
+{
+	if (FromIndex == ToIndex || !Slots.IsValidIndex(FromIndex) || !Slots.IsValidIndex(ToIndex) || Slots[FromIndex].IsEmpty())
+	{
+		return;
+	}
+
+	FRootItemStack& From = Slots[FromIndex];
+	FRootItemStack& To = Slots[ToIndex];
+	const int32 Moved = !To.IsEmpty() && To.Item == From.Item
+		? FMath::Clamp(From.Item->MaxStack - To.Count, 0, From.Count)
+		: 0;
+	if (Moved > 0)
+	{
+		To.Count += Moved;
+		From.Count -= Moved;
+		if (From.Count == 0)
+		{
+			From.Item = nullptr;
+		}
+	}
+	else
+	{
+		Swap(From, To);
+	}
+	OnInventoryChanged.Broadcast();
+}
+
+void URootInventoryComponent::Sort()
+{
+	TArray<FRootItemStack> Totals;
+	for (const FRootItemStack& Slot : Slots)
+	{
+		if (Slot.IsEmpty())
+		{
+			continue;
+		}
+
+		FRootItemStack* Total = Totals.FindByPredicate([&Slot](const FRootItemStack& Other) { return Other.Item == Slot.Item; });
+		if (Total)
+		{
+			Total->Count += Slot.Count;
+		}
+		else
+		{
+			Totals.Add(Slot);
+		}
+	}
+
+	Totals.StableSort([](const FRootItemStack& A, const FRootItemStack& B)
+	{
+		return A.Item->ItemType != B.Item->ItemType
+			? A.Item->ItemType < B.Item->ItemType
+			: A.Item->DisplayName.CompareTo(B.Item->DisplayName) < 0;
+	});
+
+	TArray<FRootItemStack> Sorted;
+	for (FRootItemStack& Total : Totals)
+	{
+		const int32 MaxStack = FMath::Max(Total.Item->MaxStack, 1);
+		while (Total.Count > 0)
+		{
+			FRootItemStack& Stack = Sorted.Add_GetRef(Total);
+			Stack.Count = FMath::Min(Total.Count, MaxStack);
+			Total.Count -= Stack.Count;
+		}
+	}
+
+	// 최대 묶음 수가 줄어든 뒤의 저장이라면 칸이 모자랄 수 있으므로 그대로 둠
+	if (Sorted.Num() <= Slots.Num())
+	{
+		Sorted.SetNum(Slots.Num());
+		Slots = MoveTemp(Sorted);
+		OnInventoryChanged.Broadcast();
+	}
+}
+
+int32 URootInventoryComponent::MoveMatchingTo(URootInventoryComponent& Target)
+{
+	TArray<URootItemData*> Items;
+	for (const FRootItemStack& Slot : Slots)
+	{
+		if (!Slot.IsEmpty() && Target.GetItemCount(Slot.Item) > 0)
+		{
+			Items.AddUnique(Slot.Item.Get());
+		}
+	}
+
+	int32 Moved = 0;
+	for (URootItemData* Item : Items)
+	{
+		const int32 Added = Target.AddItem(Item, GetItemCount(Item));
+		RemoveItem(Item, Added);
+		Moved += Added;
+	}
+
+	return Moved;
+}
+
 int32 URootInventoryComponent::GetItemCount(const URootItemData* Item) const
 {
 	int32 Total = 0;

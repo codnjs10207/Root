@@ -6,6 +6,7 @@
 #include "RootPortal.generated.h"
 
 class URootMapMarkerComponent;
+class URootSuctionComponent;
 class UStaticMeshComponent;
 
 // 거신 머리와 내부 던전을 잇는 출입구
@@ -29,6 +30,16 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	// 포털로 감겨 들어가는 청록빛과 보랏빛 바람 줄기, 고철 조각
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<URootSuctionComponent> CyanWind;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<URootSuctionComponent> VioletWind;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
+	TObjectPtr<URootSuctionComponent> Scraps;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
 	TObjectPtr<URootMapMarkerComponent> MapMarker;

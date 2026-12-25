@@ -1,6 +1,7 @@
 #include "Pet/RootPet.h"
 
 #include "AIController.h"
+#include "Audio/RootAudioSubsystem.h"
 #include "Building/RootHeater.h"
 #include "Combat/RootEnemy.h"
 #include "Combat/RootLaserDamageType.h"
@@ -8,9 +9,11 @@
 #include "Components/PointLightComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "Dungeon/RootMineral.h"
+#include "Effect/RootEffect.h"
 #include "Effect/RootEmitterComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -37,12 +40,19 @@
 
 namespace
 {
+	// 진화할 때 몸이 빛나는 시간과, 그 사이에 모습이 바뀌는 순간(초)
+	constexpr float RootEvolveFlashTime = 1.3f;
+	constexpr float RootEvolveChangeTime = 1.1f;
+
 	constexpr float RootPetFollowInterval = 0.3f;
 	constexpr float RootPetFollowDistance = 220.0f;
 
 	// 이보다 멀어지면 걸어오지 않고 곁에 나타남. 던전 출입구를 지날 때도 따라오게 함
 	constexpr float RootPetTeleportDistance = 2500.0f;
 	constexpr float RootPetLaserVisibleTime = 0.25f;
+
+	// 함께 다니는 펫이 한 마리 늘 때마다 줄어드는 공격력의 비율
+	constexpr float RootCompanionPenalty = 0.15f;
 
 	// 속성별 메시는 텍스처에 색이 들어 있어, 머티리얼이 색을 바꾸지 않는 회색을 넣음
 	const FLinearColor RootPetTextureColor(0.4f, 0.4f, 0.4f);
@@ -116,6 +126,87 @@ ARootPet::ARootPet()
 	MapMarker->SetMarker(LOCTEXT("MapLabel", "펫"), FLinearColor(1.0f, 0.5f, 0.7f));
 }
 
+ARootPet* ARootPet::SpawnHatched(UWorld* World, URootPetElementData* HatchElement, const FTransform& Transform)
+{
+	const ARootGameMode* GameMode = World ? World->GetAuthGameMode<ARootGameMode>() : nullptr;
+	if (!GameMode)
+	{
+		return nullptr;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	ARootPet* Pet = World->SpawnActor<ARootPet>(GameMode->GetPetClass(), Transform, SpawnParameters);
+	if (Pet)
+	{
+		Pet->Element = HatchElement;
+		if (HatchElement)
+		{
+			Pet->PetName = FText::Format(LOCTEXT("HatchedName", "{0} 로봇"), HatchElement->DisplayName);
+		}
+		Pet->ApplyElement();
+	}
+	return Pet;
+}
+
+TArray<ARootPet*> ARootPet::GetFollowing(const UWorld* World)
+{
+	TArray<ARootPet*> Pets;
+	for (ARootPet* Pet : TActorRange<ARootPet>(World))
+	{
+		if (Pet->bFollowing)
+		{
+			Pets.Add(Pet);
+		}
+	}
+	return Pets;
+}
+
+int32 ARootPet::RollExtraOre(const UWorld* World)
+{
+	int32 ExtraCount = 0;
+	for (const ARootPet* Pet : GetFollowing(World))
+	{
+		const URootPetElementData* PetElement = Pet->Element;
+		if (PetElement && PetElement->Ability == ERootPetAbility::Prospector && FMath::FRand() < PetElement->ExtraOreChance)
+		{
+			++ExtraCount;
+		}
+	}
+	return ExtraCount;
+}
+
+bool ARootPet::TryFollow()
+{
+	SetFollowing(bFollowing || GetFollowing(GetWorld()).Num() < MaxFollowing);
+	return bFollowing;
+}
+
+float ARootPet::GetCompanionDamageScale(int32 FollowingCount)
+{
+	return FMath::Max(1.0f - RootCompanionPenalty * FMath::Max(FollowingCount - 1, 0), 0.0f);
+}
+
+void ARootPet::SetFollowing(bool bNewFollowing)
+{
+	bFollowing = bNewFollowing;
+	const int32 FollowingCount = GetFollowing(GetWorld()).Num();
+	ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetWorld()->GetFirstPlayerController());
+	ARootPlayerState* RootPlayerState = PlayerController ? PlayerController->GetPlayerState<ARootPlayerState>() : nullptr;
+	if (!bFollowing || FollowingCount < 2 || !RootPlayerState || RootPlayerState->HasSeenCompanionNotice())
+	{
+		return;
+	}
+
+	RootPlayerState->SetSeenCompanionNotice(true);
+	PlayerController->ShowNotice(LOCTEXT("CompanionTitle", "펫이 함께 싸웁니다"),
+		FText::Format(LOCTEXT("CompanionNotice",
+			"따라다니는 펫은 모두 가까운 적을 공격합니다. 여러 마리를 데리고 다니면 한 마리의 공격력은 낮아집니다.\n\n"
+			"한 마리 100%, 두 마리 {0}%씩, 세 마리 {1}%씩"),
+			FText::AsNumber(FMath::RoundToInt32(GetCompanionDamageScale(2) * 100.0f)),
+			FText::AsNumber(FMath::RoundToInt32(GetCompanionDamageScale(3) * 100.0f))));
+}
+
 void ARootPet::BeginPlay()
 {
 	Super::BeginPlay();
@@ -126,6 +217,7 @@ void ARootPet::BeginPlay()
 	}
 
 	GetWorldTimerManager().SetTimer(FollowTimerHandle, this, &ARootPet::UpdateFollow, RootPetFollowInterval, true);
+	GetWorldTimerManager().SetTimer(AttackTimerHandle, this, &ARootPet::Attack, AttackInterval, true);
 	ApplyElement();
 }
 
@@ -167,13 +259,46 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 		bFollowing ? LOCTEXT("Stay", "여기서 기다려") : LOCTEXT("Follow", "따라와"),
 		bFollowing ? LOCTEXT("NowFollowing", "따라오는 중") : LOCTEXT("NowStaying", "머무는 중"),
 		true,
-		[WeakThis = TWeakObjectPtr<ARootPet>(this)]()
+		[WeakThis = TWeakObjectPtr<ARootPet>(this), WeakOwner = TWeakObjectPtr<const APawn>(Interactor)]()
 		{
-			if (WeakThis.IsValid())
+			if (!WeakThis.IsValid())
 			{
-				WeakThis->bFollowing = !WeakThis->bFollowing;
+				return;
+			}
+
+			if (WeakThis->bFollowing)
+			{
+				WeakThis->Stay();
+			}
+			else if (!WeakThis->TryFollow() && WeakOwner.IsValid())
+			{
+				ARootPlayerController::ShowMessageTo(WeakOwner.Get(), FText::Format(
+					LOCTEXT("TooMany", "펫은 {0}마리까지 데리고 다닐 수 있습니다"), FText::AsNumber(MaxFollowing)));
 			}
 		});
+
+	const int32 FollowingCount = GetFollowing(GetWorld()).Num();
+	if (bFollowing && FollowingCount > 1)
+	{
+		Menu.AddText(FText::Format(LOCTEXT("CompanionDamage", "{0}마리가 함께 다녀 한 마리의 공격력이 {1}%입니다"),
+			FText::AsNumber(FollowingCount),
+			FText::AsNumber(FMath::RoundToInt32(GetCompanionDamageScale(FollowingCount) * 100.0f))));
+	}
+
+	if (Element && Element->Ability == ERootPetAbility::Furnace && !Element->SmeltInput.IsEmpty())
+	{
+		Menu.AddEntry(
+			bSmelting ? LOCTEXT("StopSmelting", "고철 녹이지 마") : LOCTEXT("StartSmelting", "고철을 주괴로 녹여 줘"),
+			bSmelting ? LOCTEXT("NowSmelting", "가방의 고철을 녹이는 중") : LOCTEXT("NowKeeping", "고철을 모으는 중"),
+			true,
+			[WeakThis = TWeakObjectPtr<ARootPet>(this)]()
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->bSmelting = !WeakThis->bSmelting;
+				}
+			});
+	}
 
 	const ARootPlayerState* RootPlayerState = Interactor->GetPlayerState<ARootPlayerState>();
 	if (!RootPlayerState)
@@ -182,6 +307,12 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 	}
 
 	AddDyeEntries(Menu, Interactor);
+
+	if (Element && Element->bKeepsElement)
+	{
+		Menu.AddText(LOCTEXT("KeepsElement", "하나뿐인 몸이라 먹이로 속성이 바뀌지 않습니다"));
+		return;
+	}
 
 	Menu.AddHeader(LOCTEXT("FoodHeader", "먹이 주기"));
 
@@ -303,6 +434,7 @@ void ARootPet::Feed(URootItemData* Food, const APawn* Feeder)
 		FeedCount = 0;
 	}
 
+	URootAudioSubsystem::PlayAt(this, ERootSound::Pet, GetActorLocation(), 0.8f, 0.05f);
 	++FeedCount;
 	if (FeedCount < FeedCountToEvolve)
 	{
@@ -312,7 +444,11 @@ void ARootPet::Feed(URootItemData* Food, const APawn* Feeder)
 	Element = FoodElement;
 	FeedingElement = nullptr;
 	FeedCount = 0;
-	ApplyElement();
+
+	// 온몸이 빛에 싸인 동안 새 모습으로 바뀜
+	ARootEffect::Spawn(this, ERootEffect::Evolve, GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	ARootEffect::Flash(*this, FLinearColor(1.0f, 0.8f, 0.6f), 0.95f, RootEvolveFlashTime);
+	GetWorldTimerManager().SetTimer(EvolveTimerHandle, this, &ARootPet::ApplyElement, RootEvolveChangeTime, false);
 	URootQuestComponent::Report(this, ERootQuestGoal::EvolvePet, Element);
 	ARootPlayerController::ShowMessageTo(Feeder,
 		FText::Format(LOCTEXT("Evolved", "{0}: {1} 속성으로 진화했습니다"), PetName, Element->DisplayName));
@@ -459,7 +595,8 @@ APawn* ARootPet::GetPlayerPawn() const
 
 void ARootPet::CallTo(const APawn* Caller)
 {
-	bFollowing = true;
+	SetFollowing(true);
+	URootAudioSubsystem::Play(this, ERootSound::Pet, 0.6f, 0.05f);
 
 	// 플레이어 뒤쪽에 나타남. 막혀 있으면 엔진이 가까운 빈자리를 찾음
 	const FVector Location = Caller->GetActorLocation() - Caller->GetActorForwardVector() * RootPetFollowDistance * 0.6f;
@@ -512,6 +649,8 @@ void ARootPet::Work()
 		// 전력은 시설이 GetPowerOutput으로 직접 확인
 		ShockEnemy();
 		break;
+	case ERootPetAbility::Prospector:
+		// 광석을 캘 때 RollExtraOre로 확인
 	case ERootPetAbility::None:
 		break;
 	}
@@ -523,7 +662,7 @@ void ARootPet::Smelt() const
 	const ARootPlayerState* RootPlayerState = PlayerPawn ? PlayerPawn->GetPlayerState<ARootPlayerState>() : nullptr;
 	const FRootItemStack& Input = Element->SmeltInput;
 	const FRootItemStack& Output = Element->SmeltOutput;
-	if (!RootPlayerState || Input.IsEmpty() || Output.IsEmpty() || GetDistanceTo(PlayerPawn) > WorkRadius)
+	if (!bSmelting || !RootPlayerState || Input.IsEmpty() || Output.IsEmpty() || GetDistanceTo(PlayerPawn) > WorkRadius)
 	{
 		return;
 	}
@@ -570,22 +709,54 @@ void ARootPet::ShockEnemy()
 		return;
 	}
 
+	if (ARootEnemy* Target = FindNearestEnemy(WorkRadius))
+	{
+		StrikeEnemy(*Target, Element->OverchargeDamage);
+	}
+}
+
+void ARootPet::Attack()
+{
+	if (!bFollowing)
+	{
+		return;
+	}
+
+	if (ARootEnemy* Target = FindNearestEnemy(AttackRange))
+	{
+		StrikeEnemy(*Target, AttackDamage);
+	}
+}
+
+bool ARootPet::HasClearShot(const AActor& Target) const
+{
+	return !GetWorld()->LineTraceTestByObjectType(
+		GetActorLocation(), Target.GetActorLocation(), FCollisionObjectQueryParams(ECC_WorldStatic));
+}
+
+ARootEnemy* ARootPet::FindNearestEnemy(float Range) const
+{
 	ARootEnemy* Target = nullptr;
-	float NearestDistance = WorkRadius;
+	float NearestDistance = Range;
 	for (ARootEnemy* Enemy : TActorRange<ARootEnemy>(GetWorld()))
 	{
 		const float Distance = GetDistanceTo(Enemy);
-		if (Distance <= NearestDistance)
+		if (Distance <= NearestDistance && HasClearShot(*Enemy))
 		{
 			NearestDistance = Distance;
 			Target = Enemy;
 		}
 	}
-	if (Target)
-	{
-		ShowBeamTo(Target->GetActorLocation());
-		UGameplayStatics::ApplyDamage(Target, Element->OverchargeDamage, GetController(), this, nullptr);
-	}
+	return Target;
+}
+
+void ARootPet::StrikeEnemy(ARootEnemy& Enemy, float Damage)
+{
+	ShowBeamTo(Enemy.GetActorLocation());
+
+	// 함께 다니는 펫이 많을수록 한 마리의 공격은 약해짐
+	const float DamageScale = GetCompanionDamageScale(bFollowing ? GetFollowing(GetWorld()).Num() : 1);
+	UGameplayStatics::ApplyDamage(&Enemy, Damage * DamageScale, GetController(), this, nullptr);
 }
 
 void ARootPet::ShowBeamTo(const FVector& Location)
@@ -607,10 +778,12 @@ void ARootPet::HideLaser()
 FRootPetState ARootPet::GetState() const
 {
 	FRootPetState State;
+	State.PetName = PetName;
 	State.Element = Element;
 	State.FeedingElement = FeedingElement;
 	State.FeedCount = FeedCount;
 	State.bFollowing = bFollowing;
+	State.bSmelting = bSmelting;
 	State.bDyed = bDyed;
 	State.DyeColor = DyeColor;
 	State.Transform = GetActorTransform();
@@ -619,10 +792,15 @@ FRootPetState ARootPet::GetState() const
 
 void ARootPet::RestoreState(const FRootPetState& State)
 {
+	if (!State.PetName.IsEmpty())
+	{
+		PetName = State.PetName;
+	}
 	Element = State.Element;
 	FeedingElement = State.FeedingElement;
 	FeedCount = State.FeedCount;
 	bFollowing = State.bFollowing;
+	bSmelting = State.bSmelting;
 	bDyed = State.bDyed;
 	DyeColor = State.DyeColor;
 	SetActorLocationAndRotation(State.Transform.GetLocation(), State.Transform.GetRotation(), false, nullptr,

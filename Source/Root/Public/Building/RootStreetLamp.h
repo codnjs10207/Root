@@ -17,9 +17,16 @@ public:
 	ARootStreetLamp();
 
 protected:
+	virtual void BeginPlay() override;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lamp")
 	TObjectPtr<UStaticMeshComponent> Mesh;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Lamp")
 	TObjectPtr<UPointLightComponent> LampLight;
+
+private:
+	// 가로등의 불은 밤에만 켬
+	UFUNCTION()
+	void HandleNightChanged(bool bNewNight);
 };

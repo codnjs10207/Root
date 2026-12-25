@@ -1,10 +1,15 @@
 #include "Building/RootCabin.h"
 
+#include "Building/RootCabinInterior.h"
+#include "Building/RootDoor.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RootGameState.h"
 #include "Effect/RootEmitterComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "Materials/MaterialInterface.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 ARootCabin::ARootCabin()
@@ -52,4 +57,28 @@ void ARootCabin::BeginPlay()
 	Super::BeginPlay();
 
 	Smoke->SetEmitting(true);
+	Door = ARootDoor::Spawn(*this, FTransform(DoorOffset), NSLOCTEXT("RootCabin", "Enter", "집에 들어가기"));
+	GetWorldTimerManager().SetTimer(ConnectTimer, this, &ARootCabin::ConnectDoor, 0.5f, true, 0.0f);
+
+	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
+	{
+		RootGameState->OnNightChanged.AddDynamic(this, &ARootCabin::HandleNightChanged);
+		HandleNightChanged(RootGameState->IsNight());
+	}
+}
+
+void ARootCabin::ConnectDoor()
+{
+	const ARootCabinInterior* Interior = ARootCabinInterior::Find(GetWorld());
+	if (Interior && Interior->GetDoor())
+	{
+		Door->SetOtherSide(Interior->GetDoor());
+		Interior->GetDoor()->SetOtherSide(Door);
+		GetWorldTimerManager().ClearTimer(ConnectTimer);
+	}
+}
+
+void ARootCabin::HandleNightChanged(bool bNewNight)
+{
+	WindowLight->SetVisibility(bNewNight);
 }

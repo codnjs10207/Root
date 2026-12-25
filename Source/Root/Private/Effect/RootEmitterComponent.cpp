@@ -32,7 +32,7 @@ void URootEmitterComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInstanceDynamic* Material = CreateDynamicMaterialInstance(0, ParticleMaterial))
+	if (UMaterialInstanceDynamic* Material = CreateDynamicMaterialInstance(0, Settings.Material ? Settings.Material.Get() : ParticleMaterial.Get()))
 	{
 		Material->SetVectorParameterValue(TEXT("Color"), Settings.Color);
 		Material->SetScalarParameterValue(TEXT("Glow"), Settings.Glow);
@@ -51,6 +51,15 @@ void URootEmitterComponent::SetEmitting(bool bNewEmitting)
 	{
 		SetComponentTickEnabled(true);
 	}
+}
+
+void URootEmitterComponent::Burst()
+{
+	for (FParticle& Particle : Particles)
+	{
+		SpawnParticle(Particle);
+	}
+	SetComponentTickEnabled(!Particles.IsEmpty());
 }
 
 void URootEmitterComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -108,6 +117,7 @@ void URootEmitterComponent::SpawnParticle(FParticle& Particle) const
 
 	Particle.Location = WorldNozzle.GetLocation();
 	Particle.Velocity = Direction * FMath::FRandRange(Settings.MinSpeed, FMath::Max(Settings.MinSpeed, Settings.MaxSpeed));
+	Particle.SpinAxis = Settings.SpinSpeed != 0.0f ? FMath::VRand() : FVector::UpVector;
 	Particle.Age = 0.0f;
 	Particle.bAlive = true;
 }
@@ -117,7 +127,7 @@ FTransform URootEmitterComponent::GetParticleTransform(const FParticle& Particle
 	const float Progress = FMath::Clamp(Particle.Age / Settings.Life, 0.0f, 1.0f);
 	const float Fade = FMath::Min((1.0f - Progress) / RootParticleFadeRatio, 1.0f);
 	const FQuat Rotation = Settings.AlignAxis.IsNearlyZero()
-		? FQuat::Identity
+		? FQuat(Particle.SpinAxis, FMath::DegreesToRadians(Settings.SpinSpeed) * Particle.Age)
 		: FQuat::FindBetweenVectors(Settings.AlignAxis, Particle.Velocity);
 
 	return FTransform(Rotation, Particle.Location, FMath::Lerp(Settings.StartScale, Settings.EndScale, Progress) * Fade);

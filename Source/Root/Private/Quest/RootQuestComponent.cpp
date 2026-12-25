@@ -9,8 +9,6 @@
 #include "Inventory/RootItemPickup.h"
 #include "Player/RootPlayerController.h"
 #include "Skill/RootSkillComponent.h"
-#include "UI/RootMenuWidget.h"
-#include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootQuest"
 
@@ -58,6 +56,11 @@ void URootQuestComponent::AddRecord(ERootQuestGoal Goal, UPrimaryDataAsset* Targ
 	UpdateQuests();
 }
 
+bool URootQuestComponent::HasRecord(ERootQuestGoal Goal) const
+{
+	return State.Records.ContainsByPredicate([Goal](const FRootQuestRecord& Record) { return Record.Goal == Goal; });
+}
+
 const URootQuestData* URootQuestComponent::GetCurrentQuest() const
 {
 	for (const TObjectPtr<URootQuestData>& Quest : Quests)
@@ -69,6 +72,21 @@ const URootQuestData* URootQuestComponent::GetCurrentQuest() const
 	}
 
 	return nullptr;
+}
+
+bool URootQuestComponent::HasNewQuest() const
+{
+	const URootQuestData* Quest = GetCurrentQuest();
+	return Quest && Quest != State.SeenQuest;
+}
+
+void URootQuestComponent::MarkSeen()
+{
+	if (HasNewQuest())
+	{
+		State.SeenQuest = Quests[Quests.IndexOfByKey(GetCurrentQuest())];
+		OnQuestChanged.Broadcast();
+	}
 }
 
 int32 URootQuestComponent::GetProgress(const FRootQuestObjective& Objective) const
@@ -164,41 +182,6 @@ void URootQuestComponent::GiveReward(const URootQuestData& Quest) const
 			}
 		}
 		ARootPlayerController::ShowMessageTo(PlayerPawn, Message);
-	}
-}
-
-void URootQuestComponent::BuildMenu(URootMenuWidget& Menu) const
-{
-	const URootWeatherData* Weather = GetGameState()->GetCurrentWeather();
-	Menu.AddHeader(FText::Format(LOCTEXT("TodayHeader", "Day {0}, 오늘의 날씨: {1}"),
-		FText::AsNumber(GetGameState()->GetCurrentDay()), Weather ? Weather->DisplayName : LOCTEXT("Clear", "맑음")));
-	if (Weather && !Weather->Description.IsEmpty())
-	{
-		Menu.AddText(Weather->Description);
-	}
-
-	if (const URootQuestData* Quest = GetCurrentQuest())
-	{
-		Menu.AddHeader(FText::Format(LOCTEXT("CurrentHeader", "진행 중: {0}"), Quest->Title));
-		Menu.AddText(Quest->Description);
-		Menu.AddText(DescribeObjectives(*Quest));
-	}
-	else
-	{
-		Menu.AddHeader(LOCTEXT("NoQuest", "진행 중인 퀘스트가 없습니다"));
-	}
-
-	if (!State.CompletedQuests.IsEmpty())
-	{
-		Menu.AddHeader(LOCTEXT("CompletedHeader", "완료한 퀘스트"));
-		for (const TObjectPtr<URootQuestData>& Quest : State.CompletedQuests)
-		{
-			// 저장한 뒤 에셋을 지웠으면 비어 있음
-			if (Quest)
-			{
-				Menu.AddText(Quest->Title);
-			}
-		}
 	}
 }
 

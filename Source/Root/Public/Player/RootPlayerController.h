@@ -4,12 +4,14 @@
 #include "GameFramework/PlayerController.h"
 #include "RootPlayerController.generated.h"
 
+enum class ERootSkyPlace : uint8;
 class UInputAction;
 class UInputMappingContext;
 class URootEndingWidget;
+class URootGuideWidget;
 class URootHudWidget;
-class URootInventoryWidget;
-class URootMapWidget;
+class URootQuickSlotWidget;
+class URootMinimapWidget;
 class URootMenuWidget;
 class URootPrologueWidget;
 class URootSleepComponent;
@@ -23,6 +25,9 @@ class ROOT_API ARootPlayerController : public APlayerController
 
 public:
 	ARootPlayerController();
+
+	// 맵을 다시 열 때 타이틀을 건너뛰게 하는 옵션의 이름
+	static const FString SkipTitleOption;
 
 	UInputAction* GetMoveAction() const { return MoveAction; }
 	UInputAction* GetLookAction() const { return LookAction; }
@@ -43,21 +48,41 @@ public:
 
 	URootSleepComponent* GetSleepComponent() const { return SleepComponent; }
 
-	void ToggleInventory();
-	void ToggleMap();
+	void OpenBag();
+	void OpenMap();
+
+	// 이동 중 화면을 보여 주는 동안 맵을 불러오고, 다 되면 그곳의 선착장으로 옮김. 게임 속의 시간은 흐르지 않음
+	void StartVoyage(ERootSkyPlace Destination);
 
 	// 목록 창을 엶. BuildContent는 항목을 누를 때마다 다시 불림
 	// ToggleAction은 다시 누르면 창을 닫는 키. 비워 두면 상호작용(E) 키
 	void OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent, const UInputAction* ToggleAction = nullptr);
 	void OpenSystemMenu();
+	void OpenSettings();
+
+	// bHasSave면 이어 하기를 함께 보여 줌
+	void ShowTitle(bool bHasSave);
+
+	// 타이틀에서 고른 대로 시작. 저장이 있는데 새로 시작하면 저장을 지우고 맵을 다시 엶
+	void LeaveTitle(bool bNewGame);
+	void ShowGuide();
 	void ShowPrologue();
+
+	// 프롤로그 창을 다 넘기면 비행선에서 뛰어내리는 장면을 보여 줌
+	void PlayLanding();
+	void FinishLanding();
 	void ShowEnding();
 
 	// 마우스로 조작하는 창. 하나만 열 수 있고, 열린 동안 캐릭터 조작을 멈춤
 	// ToggleAction이 없는 창(프롤로그, 엔딩)은 키로 닫히지 않고 창 안의 버튼으로만 닫힘
 	void OpenModal(UUserWidget* Widget, const UInputAction* ToggleAction = nullptr);
 	void CloseModal();
+	// 확인 버튼만 있는 안내 창. 열려 있던 창은 닫음
+	void ShowNotice(const FText& Title, const FText& Text);
 	bool IsModalOpen() const { return ModalWidget != nullptr; }
+
+	// 타이틀이나 엔딩처럼 캐릭터가 아닌 곳을 비추는 동안 true
+	bool IsWatchingScene() const { return bWatchingScene; }
 
 	// TargetPawn을 조종하는 플레이어의 화면에 알림을 표시
 	static void ShowMessageTo(const APawn* TargetPawn, const FText& Message);
@@ -143,9 +168,6 @@ protected:
 	TSubclassOf<URootHudWidget> HudWidgetClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	TSubclassOf<URootInventoryWidget> InventoryWidgetClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<URootMenuWidget> MenuWidgetClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
@@ -158,15 +180,24 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI")
 	TSubclassOf<URootPrologueWidget> PrologueWidgetClass;
 
-	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	TSubclassOf<URootMapWidget> MapWidgetClass;
-
 private:
 	void CreateWidgets();
+	void FinishVoyage(ERootSkyPlace Destination);
 	void OpenEndingWidget();
 
-	// 거신의 얼굴을 보던 화면을 캐릭터로 되돌림
+	void ReopenLevel(const FString& Options = FString());
+
+	// HUD를 숨기고 카메라가 달린 액터의 눈으로 봄
+	void WatchScene(AActor& CameraActor);
+
+	// 장면을 보던 화면을 캐릭터로 되돌림
 	void ReturnViewToPawn();
+
+	// 지금 있는 곳에 맞춰 배경음과 안개를 바꿈
+	void UpdateSurroundings();
+	void ToggleControls();
+	void ToggleMinimap();
+	void SelectQuickSlot(int32 SlotIndex);
 
 	// 창이 열린 동안에는 캐릭터의 입력이 꺼지므로 닫는 키는 컨트롤러가 받음
 	void HandleToggleAction(const FInputActionInstance& Instance);
@@ -178,15 +209,23 @@ private:
 	TObjectPtr<URootHudWidget> HudWidget;
 
 	UPROPERTY(Transient)
-	TObjectPtr<URootInventoryWidget> InventoryWidget;
+	TObjectPtr<URootQuickSlotWidget> QuickSlotWidget;
 
 	UPROPERTY(Transient)
-	TObjectPtr<URootMapWidget> MapWidget;
+	TObjectPtr<URootMinimapWidget> MinimapWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootGuideWidget> GuideWidget;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ModalWidget;
 
 	FTimerHandle EndingTimer;
+	FTimerHandle SurroundingsTimer;
+	bool bWatchingScene = false;
+	bool bWasInDungeon = false;
+	bool bWasInHeartRoom = false;
+	bool bWasInCabin = false;
 
 	// 다시 누르면 ModalWidget을 닫는 키
 	UPROPERTY(Transient)

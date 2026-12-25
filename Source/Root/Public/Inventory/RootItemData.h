@@ -4,7 +4,11 @@
 #include "Engine/DataAsset.h"
 #include "RootItemData.generated.h"
 
+class URootBuildableData;
+class URootChestData;
 class URootCropData;
+class URootPetElementData;
+class URootWeaponData;
 class UStaticMesh;
 class UTexture2D;
 
@@ -15,7 +19,29 @@ enum class ERootItemType : uint8
 	Crop,
 	Material,
 	Tool,
-	Consumable
+	Consumable,
+
+	// 던전에서 캔 닫힌 보물 상자
+	Chest,
+	Key,
+
+	// 부화기에 넣는 펫의 알
+	Egg,
+
+	// 퀵슬롯에 등록해 쓰는 무기
+	Weapon,
+
+	// 광석에서 가끔 나와 박물관에 전시하는 유물
+	Relic
+};
+
+// 유물이 얼마나 드문지
+UENUM(BlueprintType)
+enum class ERootRelicRank : uint8
+{
+	Common,
+	Uncommon,
+	Rare
 };
 
 // 아이템 종류 하나의 고정 정보. 에디터에서 종류마다 데이터 에셋(DA_)으로 생성
@@ -38,6 +64,39 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
 		meta = (EditCondition = "ItemType == ERootItemType::Seed", EditConditionHides))
 	TObjectPtr<URootCropData> CropToPlant;
+
+	// 이 상자의 등급별 확률과 내용물
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Chest", EditConditionHides))
+	TObjectPtr<URootChestData> ChestData;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Weapon", EditConditionHides))
+	TObjectPtr<URootWeaponData> WeaponData;
+
+	// 이 알에서 태어나는 펫의 속성. 비어 있으면 무속성
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Egg", EditConditionHides))
+	TObjectPtr<URootPetElementData> HatchElement;
+
+	// 부화기에서 깨어나기까지 걸리는 날
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (ClampMin = "1", EditCondition = "ItemType == ERootItemType::Egg", EditConditionHides))
+	int32 HatchDays = 2;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Relic", EditConditionHides))
+	ERootRelicRank RelicRank = ERootRelicRank::Common;
+
+	// 박물관에 처음 전시할 때 받는 코인
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (ClampMin = "0", EditCondition = "ItemType == ERootItemType::Relic", EditConditionHides))
+	int32 ExhibitReward = 0;
+
+	// 처음 전시할 때 함께 받아 집에 놓을 수 있는 모형
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",
+		meta = (EditCondition = "ItemType == ERootItemType::Relic", EditConditionHides))
+	TObjectPtr<URootBuildableData> ExhibitReplica;
 
 	// 쓰면 회복하는 내구도 (예: 나노 수리 키트)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item",

@@ -2,14 +2,22 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Effect/RootSuctionComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "Map/RootMapMarkerComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "Quest/RootQuestComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootPortal"
+
+namespace
+{
+	// SM_Portal에서 소용돌이의 한가운데
+	const FVector RootPortalCenter(0.0, 0.0, 121.0);
+}
 
 ARootPortal::ARootPortal()
 {
@@ -24,6 +32,30 @@ ARootPortal::ARootPortal()
 	Mesh->SetupAttachment(SceneRoot);
 	Mesh->SetStaticMesh(PortalMesh.Object);
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> WindMesh(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> ScrapMesh(TEXT("/Engine/BasicShapes/Cube.Cube"));
+	CyanWind = CreateDefaultSubobject<URootSuctionComponent>(TEXT("CyanWind"));
+	CyanWind->SetupAttachment(SceneRoot);
+	CyanWind->SetRelativeLocation(RootPortalCenter);
+	CyanWind->SetStaticMesh(WindMesh.Object);
+	CyanWind->Color = FLinearColor(0.12f, 0.85f, 1.0f);
+
+	VioletWind = CreateDefaultSubobject<URootSuctionComponent>(TEXT("VioletWind"));
+	VioletWind->SetupAttachment(SceneRoot);
+	VioletWind->SetRelativeLocation(RootPortalCenter);
+	VioletWind->SetStaticMesh(WindMesh.Object);
+	VioletWind->Color = FLinearColor(0.45f, 0.22f, 1.0f);
+
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> ScrapMaterial(TEXT("/Game/Root/Art/Props/M_Portal.M_Portal"));
+	Scraps = CreateDefaultSubobject<URootSuctionComponent>(TEXT("Scraps"));
+	Scraps->SetupAttachment(SceneRoot);
+	Scraps->SetRelativeLocation(RootPortalCenter);
+	Scraps->SetStaticMesh(ScrapMesh.Object);
+	Scraps->SolidMaterial = ScrapMaterial.Object;
+	Scraps->Count = 10;
+	Scraps->TrailSegments = 0;
+	Scraps->Size = 8.0f;
 
 	MapMarker = CreateDefaultSubobject<URootMapMarkerComponent>(TEXT("MapMarker"));
 	MapMarker->SetMarker(LOCTEXT("MapLabel", "출입구"), FLinearColor(0.8f, 0.4f, 1.0f));

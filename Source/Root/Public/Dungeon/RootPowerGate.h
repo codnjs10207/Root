@@ -17,6 +17,9 @@ public:
 
 	virtual void Tick(float DeltaTime) override;
 
+	// 동력이 들어와 열렸거나 열리는 중인지 확인
+	bool IsPowered() const;
+
 protected:
 	virtual void BeginPlay() override;
 

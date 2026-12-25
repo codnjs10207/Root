@@ -1,18 +1,24 @@
 #include "Player/RootCharacter.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Building/RootBuildComponent.h"
 #include "Camera/CameraComponent.h"
+#include "Combat/RootArmoryComponent.h"
 #include "Combat/RootCombatComponent.h"
 #include "Combat/RootEquipmentComponent.h"
 #include "Combat/RootHealthComponent.h"
+#include "Combat/RootWeaponData.h"
 #include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
+#include "Core/RootUserSettings.h"
 #include "DayCycle/RootBatteryComponent.h"
 #include "DayCycle/RootSleepComponent.h"
-#include "EnhancedInputComponent.h"
+#include "Effect/RootCameraShake.h"
+#include "Effect/RootEffect.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "EnhancedInputComponent.h"
 #include "Farming/RootFarmToolComponent.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -21,9 +27,11 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Pet/RootPet.h"
+#include "Player/RootAppearanceComponent.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
+#include "UI/RootJournalWidget.h"
 #include "UI/RootMenuWidget.h"
 #include "Weather/RootWeatherData.h"
 
@@ -46,6 +54,7 @@ ARootCharacter::ARootCharacter()
 	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
 	Combat = CreateDefaultSubobject<URootCombatComponent>(TEXT("Combat"));
 	Equipment = CreateDefaultSubobject<URootEquipmentComponent>(TEXT("Equipment"));
+	Appearance = CreateDefaultSubobject<URootAppearanceComponent>(TEXT("Appearance"));
 	Build = CreateDefaultSubobject<URootBuildComponent>(TEXT("Build"));
 	FarmTool = CreateDefaultSubobject<URootFarmToolComponent>(TEXT("FarmTool"));
 
@@ -66,6 +75,7 @@ void ARootCharacter::BeginPlay()
 	Super::BeginPlay();
 
 	Health->OnDepleted.AddUObject(this, &ARootCharacter::HandleHealthDepleted);
+	OnCharacterMovementUpdated.AddDynamic(this, &ARootCharacter::HandleMovementUpdated);
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
@@ -84,19 +94,51 @@ float ARootCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageE
 		return 0.0f;
 	}
 
-	return Super::TakeDamage(Combat->ModifyIncomingDamage(DamageAmount), DamageEvent, EventInstigator, DamageCauser);
+	const float Damage = Combat->ModifyIncomingDamage(DamageAmount);
+	if (Damage > 0.0f)
+	{
+		URootCameraShake::Shake(this, Combat->IsGuarding() ? 0.25f : 0.5f);
+
+		// 방패로 막았으면 푸른빛, 그대로 맞았으면 붉은빛
+		const FLinearColor FlashColor = Combat->IsGuarding() ? FLinearColor(0.1f, 0.6f, 1.0f) : FLinearColor(1.0f, 0.08f, 0.03f);
+		ARootEffect::Flash(*this, FlashColor, 0.45f, 0.12f);
+	}
+	return Super::TakeDamage(Damage, DamageEvent, EventInstigator, DamageCauser);
 }
 
 void ARootCharacter::PossessedBy(AController* NewController)
 {
 	Super::PossessedBy(NewController);
 
-	if (const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
+	if (ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
 	{
 		RootPlayerState->GetSkills()->OnSkillsChanged.RemoveAll(this);
 		RootPlayerState->GetSkills()->OnSkillsChanged.AddUObject(this, &ARootCharacter::UpdateMovement);
 		UpdateMovement();
+
+		RootPlayerState->GetArmory()->OnArmoryChanged.RemoveAll(this);
+		RootPlayerState->GetArmory()->OnArmoryChanged.AddUObject(this, &ARootCharacter::UpdateWeapon);
+		UpdateWeapon();
+
+		RootPlayerState->OnAppearanceChanged.RemoveAll(this);
+		RootPlayerState->OnAppearanceChanged.AddUObject(this, &ARootCharacter::UpdateAppearance);
+		UpdateAppearance();
 	}
+}
+
+void ARootCharacter::UpdateAppearance()
+{
+	if (const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
+	{
+		Appearance->Apply(RootPlayerState->GetAppearance());
+	}
+}
+
+void ARootCharacter::UpdateWeapon()
+{
+	const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
+	const URootItemData* Weapon = RootPlayerState ? RootPlayerState->GetArmory()->GetActiveWeapon() : nullptr;
+	Equipment->ShowWeapon(Weapon ? Weapon->WeaponData->Mesh.Get() : nullptr);
 }
 
 void ARootCharacter::UpdateMovement()
@@ -196,7 +238,7 @@ void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 
 	if (UInputAction* InventoryAction = PlayerController->GetInventoryAction())
 	{
-		EnhancedInput->BindAction(InventoryAction, ETriggerEvent::Started, this, &ARootCharacter::ToggleInventory);
+		EnhancedInput->BindAction(InventoryAction, ETriggerEvent::Started, this, &ARootCharacter::OpenBag);
 	}
 
 	if (UInputAction* AttackAction = PlayerController->GetAttackAction())
@@ -242,7 +284,7 @@ void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputCompo
 
 	if (UInputAction* MapAction = PlayerController->GetMapAction())
 	{
-		EnhancedInput->BindAction(MapAction, ETriggerEvent::Started, this, &ARootCharacter::ToggleMap);
+		EnhancedInput->BindAction(MapAction, ETriggerEvent::Started, this, &ARootCharacter::OpenMap);
 	}
 }
 
@@ -265,8 +307,10 @@ void ARootCharacter::Look(const FInputActionValue& Value)
 {
 	const FVector2D Input = Value.Get<FVector2D>();
 
-	AddControllerYawInput(Input.X);
-	AddControllerPitchInput(Input.Y);
+	const URootUserSettings& Settings = URootUserSettings::Get();
+
+	AddControllerYawInput(Input.X * Settings.MouseSensitivity);
+	AddControllerPitchInput(Input.Y * Settings.MouseSensitivity * (Settings.bInvertLook ? -1.0f : 1.0f));
 }
 
 void ARootCharacter::Interact()
@@ -288,11 +332,11 @@ void ARootCharacter::QuickSwitch()
 	}
 }
 
-void ARootCharacter::ToggleInventory()
+void ARootCharacter::OpenBag()
 {
 	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
 	{
-		PlayerController->ToggleInventory();
+		PlayerController->OpenBag();
 	}
 }
 
@@ -341,7 +385,7 @@ void ARootCharacter::UseConsumable()
 	const bool bHurt = Health->GetHealthRatio() < 1.0f;
 	const bool bNeedsCharge = Battery->GetChargeRatio() < 1.0f;
 
-	// 배터리는 항상 줄고 있으므로 다쳤을 때는 회복 아이템을 먼저 찾음
+	// 배터리는 저절로 충전되므로 다쳤을 때는 회복 아이템을 먼저 찾음
 	const URootItemData* ItemToUse = nullptr;
 	for (const FRootItemStack& Stack : Inventory->GetSlots())
 	{
@@ -375,9 +419,22 @@ void ARootCharacter::UseConsumable()
 
 void ARootCharacter::CallPets()
 {
+	TArray<ARootPet*> Pets;
 	for (ARootPet* Pet : TActorRange<ARootPet>(GetWorld()))
 	{
-		Pet->CallTo(this);
+		Pets.Add(Pet);
+	}
+
+	// 이미 따라오던 펫을 먼저 부르고, 남은 자리는 가까운 펫부터 채움
+	Pets.Sort([this](const ARootPet& Left, const ARootPet& Right)
+	{
+		return Left.IsFollowing() != Right.IsFollowing()
+			? Left.IsFollowing()
+			: GetSquaredDistanceTo(&Left) < GetSquaredDistanceTo(&Right);
+	});
+	for (int32 Index = 0; Index < FMath::Min(Pets.Num(), ARootPet::MaxFollowing); ++Index)
+	{
+		Pets[Index]->CallTo(this);
 	}
 }
 
@@ -408,29 +465,36 @@ void ARootCharacter::OpenSkillMenu()
 
 void ARootCharacter::OpenJournal()
 {
-	ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController());
-	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-	if (!PlayerController || !RootGameState)
+	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
+	{
+		PlayerController->OpenModal(
+			CreateWidget<URootJournalWidget>(PlayerController, URootJournalWidget::StaticClass()), PlayerController->GetJournalAction());
+	}
+}
+
+void ARootCharacter::OpenMap()
+{
+	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
+	{
+		PlayerController->OpenMap();
+	}
+}
+
+void ARootCharacter::HandleMovementUpdated(float DeltaSeconds, FVector OldLocation, FVector OldVelocity)
+{
+	// 대시는 바닥을 미끄러지는 동작이라 발소리를 내지 않음
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	const float Moved = FVector::Dist2D(OldLocation, GetActorLocation());
+	if (!Movement->IsMovingOnGround() || Movement->CurrentRootMotion.HasActiveRootMotionSources() || Moved > FootstepDistance)
 	{
 		return;
 	}
 
-	PlayerController->OpenMenu(LOCTEXT("JournalTitle", "일지"),
-		[WeakQuests = TWeakObjectPtr<URootQuestComponent>(RootGameState->GetQuests())](URootMenuWidget& Menu)
-		{
-			if (WeakQuests.IsValid())
-			{
-				WeakQuests->BuildMenu(Menu);
-			}
-		},
-		PlayerController->GetJournalAction());
-}
-
-void ARootCharacter::ToggleMap()
-{
-	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController()))
+	WalkedDistance += Moved;
+	if (WalkedDistance >= FootstepDistance)
 	{
-		PlayerController->ToggleMap();
+		WalkedDistance = 0.0f;
+		URootAudioSubsystem::Play(this, ERootSound::Footstep, 0.35f, 0.12f);
 	}
 }
 

@@ -21,8 +21,20 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
+	// 준비 동작을 시작함. 대상을 바라보고 제자리에 멈춤
+	virtual void StartAttack(APawn* Target);
+
 	// 준비 동작이 끝난 순간 호출. 기본은 사거리 안의 대상에게 바로 피해를 줌
 	virtual void PerformAttack(APawn* Target);
+
+	virtual void HandleDepleted(AController* Killer);
+
+	// 이 거리 안에 들어오면 더 다가가지 않고 공격함
+	virtual float GetAttackReach() const { return AttackRange; }
+
+	bool IsWindingUp() const;
+	bool IsAttackReady() const;
+	APawn* FindTarget() const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy")
 	TObjectPtr<URootHealthComponent> Health;
@@ -63,12 +75,9 @@ protected:
 
 private:
 	void Think();
-	APawn* FindTarget() const;
 	void MoveTowards(AActor* Target);
 	void ReturnHome();
-	void StartAttack(APawn* Target);
 	void FinishWindup();
-	void HandleDepleted(AController* Killer);
 
 	FVector HomeLocation = FVector::ZeroVector;
 	TWeakObjectPtr<APawn> AttackTarget;

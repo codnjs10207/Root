@@ -1,5 +1,6 @@
 #include "Dungeon/RootPowerGate.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
@@ -37,10 +38,17 @@ void ARootPowerGate::BeginPlay()
 	}
 }
 
+bool ARootPowerGate::IsPowered() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	return RootGameState && RootGameState->GetRestoredPowerIds().Contains(PowerId);
+}
+
 void ARootPowerGate::HandlePowerRestored(FName RestoredId)
 {
 	if (RestoredId == PowerId)
 	{
+		URootAudioSubsystem::PlayAt(this, ERootSound::Door, GetActorLocation());
 		SetActorTickEnabled(true);
 	}
 }

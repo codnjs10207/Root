@@ -1,9 +1,11 @@
 #include "Farming/RootFarmTile.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
+#include "Effect/RootEffect.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -26,6 +28,9 @@
 namespace
 {
 	const FName RootTileColorParameter(TEXT("Color"));
+
+	// 타일 판의 윗면
+	const FVector RootTileTop(0.0, 0.0, 8.0);
 
 	// 윤활유를 준 타일은 1, 아니면 0. 타일 머티리얼이 회로에 불을 켜는 데 사용
 	const FName RootTileWateredParameter(TEXT("Watered"));
@@ -110,6 +115,11 @@ bool ARootFarmTile::IsMature() const
 	return Crop && GrownDays >= Crop->GrowthDays;
 }
 
+URootItemData* ARootFarmTile::GetMutantItem() const
+{
+	return Crop && bMutant ? Crop->RareHarvestItem.Get() : nullptr;
+}
+
 const FRootWeatherCropEffect* ARootFarmTile::GetWeatherEffect() const
 {
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
@@ -159,6 +169,8 @@ void ARootFarmTile::PerformAction(ETileAction Action, APawn* Interactor)
 		break;
 	case ETileAction::Water:
 		SetWatered(true);
+		URootAudioSubsystem::PlayAt(this, ERootSound::Water, GetActorLocation(), 0.7f, 0.06f);
+		ARootEffect::Spawn(this, ERootEffect::Water, GetActorLocation() + RootTileTop);
 		URootQuestComponent::Report(this, ERootQuestGoal::Water, Crop);
 		break;
 	case ETileAction::Protect:
@@ -223,6 +235,10 @@ FText ARootFarmTile::GetInteractionText(const APawn* Interactor) const
 		return FText::Format(LOCTEXT("Protect", "{0}에 {1} 사용"),
 			Crop->DisplayName, GetProtectionItem()->DisplayName);
 	case ETileAction::Harvest:
+		if (bMutant)
+		{
+			return FText::Format(LOCTEXT("HarvestMutant", "희귀 변이 {0} 수확"), Crop->DisplayName);
+		}
 		return FText::Format(bRusted ? LOCTEXT("HarvestRusted", "녹슨 {0} 수확") : LOCTEXT("Harvest", "{0} 수확"), Crop->DisplayName);
 	case ETileAction::None:
 		break;
@@ -239,6 +255,7 @@ FRootFarmTileState ARootFarmTile::GetState() const
 	State.bWatered = bWatered;
 	State.bProtected = bProtected;
 	State.bRusted = bRusted;
+	State.bMutant = bMutant;
 	return State;
 }
 
@@ -248,6 +265,7 @@ void ARootFarmTile::RestoreState(const FRootFarmTileState& State)
 	GrownDays = Crop ? State.GrownDays : 0;
 	bProtected = State.bProtected;
 	bRusted = State.bRusted;
+	bMutant = State.bMutant;
 	SetWatered(State.bWatered);
 	UpdateCropVisual();
 }
@@ -265,7 +283,9 @@ void ARootFarmTile::Plant(APawn* Interactor)
 	Crop = NewCrop;
 	GrownDays = 0;
 	bRusted = false;
+	bMutant = false;
 	UpdateCropVisual();
+	URootAudioSubsystem::PlayAt(this, ERootSound::Plant, GetActorLocation(), 0.8f, 0.06f);
 	URootQuestComponent::Report(this, ERootQuestGoal::Plant, Crop);
 }
 
@@ -294,6 +314,7 @@ FRootItemStack ARootFarmTile::TakeHarvest()
 		Crop = nullptr;
 		GrownDays = 0;
 		bRusted = false;
+		bMutant = false;
 		UpdateCropVisual();
 	}
 
@@ -316,7 +337,8 @@ void ARootFarmTile::Harvest(APawn* Interactor)
 
 	// 다 들어가지 않으면 수확하지 않고 작물을 남겨 둠
 	URootInventoryComponent* Inventory = RootPlayerState->GetInventory();
-	if (!Inventory->HasSpaceFor(HarvestStack.Item, HarvestStack.Count))
+	const URootItemData* MutantItem = GetMutantItem();
+	if (!Inventory->HasSpaceFor(HarvestStack.Item, HarvestStack.Count) || (MutantItem && !Inventory->HasSpaceFor(MutantItem, 1)))
 	{
 		ARootPlayerController::ShowMessageTo(Interactor, LOCTEXT("InventoryFull", "가방이 가득 찼습니다"));
 		return;
@@ -325,13 +347,16 @@ void ARootFarmTile::Harvest(APawn* Interactor)
 	Inventory->AddItem(HarvestStack.Item, HarvestStack.Count);
 	FText Message = FText::Format(LOCTEXT("Harvested", "+{0} {1}"), FText::AsNumber(HarvestStack.Count), HarvestStack.Item->DisplayName);
 
-	const float RareChance = Crop->RareHarvestChance + Skills->GetBonus(ERootSkill::RareChance);
-	if (Crop->RareHarvestItem && FMath::FRand() < RareChance && Inventory->AddItem(Crop->RareHarvestItem, 1) > 0)
+	// 변이의 모습이 있는 작물은 자랄 때 이미 정해졌으므로, 여기서는 스킬이 늘려 주는 확률만 봄
+	const float RareChance = (Crop->MutantMesh ? 0.0f : Crop->RareHarvestChance) + Skills->GetBonus(ERootSkill::RareChance);
+	if (Crop->RareHarvestItem && (MutantItem || FMath::FRand() < RareChance) && Inventory->AddItem(Crop->RareHarvestItem, 1) > 0)
 	{
 		Message = FText::Format(LOCTEXT("RareHarvested", "{0}, 희귀한 {1} 발견!"), Message, Crop->RareHarvestItem->DisplayName);
 	}
 	ARootPlayerController::ShowMessageTo(Interactor, Message);
 
+	URootAudioSubsystem::PlayAt(this, ERootSound::Harvest, GetActorLocation(), 0.8f, 0.04f);
+	ARootEffect::Spawn(this, ERootEffect::Harvest, GetActorLocation() + RootTileTop);
 	const int32 Experience = Crop->HarvestExperience;
 	TakeHarvest();
 	Skills->AddExperience(Experience);
@@ -380,6 +405,7 @@ void ARootFarmTile::HandleDayChanged(int32 NewDay)
 	if (Crop && bWatered && !IsMature() && !IsGrowthStopped())
 	{
 		++GrownDays;
+		bMutant = IsMature() && Crop->MutantMesh && FMath::FRand() < Crop->RareHarvestChance;
 		UpdateCropVisual();
 	}
 
@@ -410,7 +436,7 @@ void ARootFarmTile::UpdateCropVisual()
 	{
 		// 마지막 메시는 다 자랐을 때만 나오도록 내림
 		const int32 StageIndex = FMath::FloorToInt32(Growth * (Crop->StageMeshes.Num() - 1));
-		CropMesh->SetStaticMesh(Crop->StageMeshes[StageIndex]);
+		CropMesh->SetStaticMesh(bMutant && Crop->MutantMesh ? Crop->MutantMesh : Crop->StageMeshes[StageIndex]);
 		CropMesh->SetRelativeScale3D(FVector::OneVector);
 		CropMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 5.0f));
 

@@ -1,0 +1,150 @@
+#include "Audio/RootAudioSubsystem.h"
+
+#include "Components/AudioComponent.h"
+#include "Core/RootUserSettings.h"
+#include "Engine/World.h"
+#include "Kismet/GameplayStatics.h"
+#include "Sound/SoundAttenuation.h"
+#include "Sound/SoundWave.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+	constexpr float RootMusicFadeTime = 2.0f;
+
+	const TCHAR* RootSoundNames[] =
+	{
+		TEXT("Footstep"), TEXT("Swing"), TEXT("Hit"), TEXT("Dash"), TEXT("Plant"), TEXT("Water"), TEXT("Harvest"), TEXT("Coin"),
+		TEXT("Button"), TEXT("Window"), TEXT("Door"), TEXT("Craft"), TEXT("Pet"), TEXT("Thunder"), TEXT("TitanStep"),
+		TEXT("BirdSong"), TEXT("BirdFly")
+	};
+	static_assert(UE_ARRAY_COUNT(RootSoundNames) == static_cast<int32>(ERootSound::Count));
+
+	const TCHAR* RootMusicNames[] = { TEXT("Title"), TEXT("Farm"), TEXT("Dungeon"), TEXT("Plaza"), TEXT("PlazaNight") };
+	static_assert(UE_ARRAY_COUNT(RootMusicNames) == static_cast<int32>(ERootMusic::Count));
+
+	USoundWave* FindSoundAsset(const TCHAR* Folder, const TCHAR* Prefix, const TCHAR* Name)
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Root/Audio/%s/%s%s.%s%s"), Folder, Prefix, Name, Prefix, Name);
+		return ConstructorHelpers::FObjectFinderOptional<USoundWave>(*Path).Get();
+	}
+
+	// 설정 창에서 정한 소리의 갈래별 크기
+	float GetVolume(ERootSound Sound)
+	{
+		const URootUserSettings& Settings = URootUserSettings::Get();
+		switch (Sound)
+		{
+		case ERootSound::Button:
+		case ERootSound::Window:
+			return Settings.GetInterfaceVolume();
+		case ERootSound::Thunder:
+		case ERootSound::TitanStep:
+		case ERootSound::BirdSong:
+			return Settings.GetAmbientVolume();
+		default:
+			return Settings.GetEffectVolume();
+		}
+	}
+
+	float PickPitch(float PitchSpread)
+	{
+		return 1.0f + FMath::FRandRange(-PitchSpread, PitchSpread);
+	}
+}
+
+URootAudioSubsystem::URootAudioSubsystem()
+{
+	for (const TCHAR* Name : RootSoundNames)
+	{
+		Sounds.Add(FindSoundAsset(TEXT("SFX"), TEXT("SW_"), Name));
+	}
+	for (const TCHAR* Name : RootMusicNames)
+	{
+		Tracks.Add(FindSoundAsset(TEXT("BGM"), TEXT("BGM_"), Name));
+	}
+
+	Attenuation = CreateDefaultSubobject<USoundAttenuation>(TEXT("Attenuation"));
+	Attenuation->Attenuation.AttenuationShapeExtents = FVector(400.0);
+	Attenuation->Attenuation.FalloffDistance = 2200.0f;
+}
+
+bool URootAudioSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+const URootAudioSubsystem* URootAudioSubsystem::Find(const UObject* Source)
+{
+	const UWorld* World = Source ? Source->GetWorld() : nullptr;
+	return World ? World->GetSubsystem<URootAudioSubsystem>() : nullptr;
+}
+
+void URootAudioSubsystem::Play(const UObject* Source, ERootSound Sound, float Volume, float PitchSpread)
+{
+	const URootAudioSubsystem* Audio = Find(Source);
+	USoundWave* Wave = Audio ? Audio->Sounds[static_cast<int32>(Sound)].Get() : nullptr;
+	if (Wave)
+	{
+		UGameplayStatics::PlaySound2D(Source, Wave, Volume * GetVolume(Sound), PickPitch(PitchSpread));
+	}
+}
+
+void URootAudioSubsystem::PlayAt(const UObject* Source, ERootSound Sound, const FVector& Location, float Volume, float PitchSpread)
+{
+	const URootAudioSubsystem* Audio = Find(Source);
+	USoundWave* Wave = Audio ? Audio->Sounds[static_cast<int32>(Sound)].Get() : nullptr;
+	if (Wave)
+	{
+		UGameplayStatics::PlaySoundAtLocation(Source, Wave, Location, FRotator::ZeroRotator,
+			Volume * GetVolume(Sound), PickPitch(PitchSpread), 0.0f, Audio->Attenuation);
+	}
+}
+
+void URootAudioSubsystem::SetMusic(ERootMusic NewMusic)
+{
+	if (CurrentMusic == NewMusic)
+	{
+		return;
+	}
+	CurrentMusic = NewMusic;
+
+	if (MusicPlayer)
+	{
+		MusicPlayer->bAutoDestroy = true;
+		MusicPlayer->FadeOut(RootMusicFadeTime, 0.0f);
+		MusicPlayer = nullptr;
+	}
+
+	USoundWave* Track = NewMusic == ERootMusic::None ? nullptr : Tracks[static_cast<int32>(NewMusic)].Get();
+	if (!Track)
+	{
+		return;
+	}
+
+	MusicPlayer = UGameplayStatics::CreateSound2D(this, Track, 1.0f, 1.0f, 0.0f, nullptr, false, false);
+	if (MusicPlayer)
+	{
+		MusicPlayer->SetVolumeMultiplier(GetMusicVolume());
+		MusicPlayer->FadeIn(RootMusicFadeTime);
+	}
+}
+
+void URootAudioSubsystem::RefreshVolume()
+{
+	if (MusicPlayer)
+	{
+		MusicPlayer->SetVolumeMultiplier(GetMusicVolume());
+	}
+}
+
+float URootAudioSubsystem::GetMusicVolume() const
+{
+	// 0이면 엔진이 재생을 멈춰 다시 키워도 들리지 않으므로 아주 작은 값을 남김
+	return FMath::Max(URootUserSettings::Get().GetMusicVolume(), 0.0001f);
+}
+
+void URootAudioSubsystem::PlayButtonSound()
+{
+	Play(this, ERootSound::Button);
+}

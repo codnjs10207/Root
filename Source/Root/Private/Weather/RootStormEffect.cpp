@@ -1,5 +1,6 @@
 #include "Weather/RootStormEffect.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
 #include "Components/DirectionalLightComponent.h"
@@ -12,7 +13,6 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
-#include "Sound/SoundBase.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherParticleComponent.h"
 
@@ -190,8 +190,6 @@ void ARootStormEffect::StartFlash()
 		Bolt->SetWorldScale3D(FVector(1.0f, FMath::RandBool() ? 1.0f : -1.0f, 1.0f));
 	}
 
-	if (ThunderSound)
-	{
-		UGameplayStatics::PlaySound2D(this, ThunderSound);
-	}
+	// 던전 안에서는 멀리서 울리는 정도로만 들림
+	URootAudioSubsystem::Play(this, ERootSound::Thunder, IsUnderRoof() ? 0.25f : 0.8f, 0.08f);
 }

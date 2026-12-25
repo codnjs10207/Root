@@ -10,7 +10,7 @@ class URootMapMarkerComponent;
 class URootMenuWidget;
 class URootRecipeData;
 
-// 아이템을 만들고 무기를 강화하는 작업대. 맵에 놓거나 건축으로 지음
+// 아이템을 만들고 농사 도구를 강화하는 작업대. 맵에 놓거나 건축으로 지음
 UCLASS()
 class ROOT_API ARootWorkbench : public ARootBuilding, public IRootInteractable
 {

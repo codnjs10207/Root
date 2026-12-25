@@ -1,7 +1,6 @@
 #include "DayCycle/RootBatteryComponent.h"
 
 #include "Core/RootGameState.h"
-#include "DayCycle/RootSleepComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerState.h"
 #include "Player/RootPlayerController.h"
@@ -27,32 +26,25 @@ void URootBatteryComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	const APlayerState* PlayerState = Cast<APlayerState>(GetOwner());
-	const ARootPlayerController* PlayerController =
-		PlayerState ? Cast<ARootPlayerController>(PlayerState->GetPlayerController()) : nullptr;
-	if (!PlayerController || PlayerController->GetSleepComponent()->IsSleeping())
+	DelayLeft -= DeltaTime;
+	if (DelayLeft <= 0.0f && ChargeRatio < 1.0f)
 	{
-		return;
-	}
-
-	Consume(DeltaTime / DayLength);
-
-	if (!bLowChargeWarned && ChargeRatio <= LowChargeRatio)
-	{
-		bLowChargeWarned = true;
-		ARootPlayerController::ShowMessageTo(PlayerController->GetPawn(),
-			LOCTEXT("LowCharge", "배터리가 얼마 남지 않았습니다. 침대에서 충전하세요"));
-	}
-
-	if (ChargeRatio <= 0.0f)
-	{
-		PlayerController->GetSleepComponent()->StartSleep(true);
+		Charge(DeltaTime / RechargeTime);
 	}
 }
 
 void URootBatteryComponent::Consume(float Ratio)
 {
 	ChargeRatio = FMath::Max(ChargeRatio - Ratio, 0.0f);
+	DelayLeft = RechargeDelay;
+
+	const APlayerState* PlayerState = Cast<APlayerState>(GetOwner());
+	if (PlayerState && !bLowChargeWarned && ChargeRatio <= LowChargeRatio)
+	{
+		bLowChargeWarned = true;
+		ARootPlayerController::ShowMessageTo(PlayerState->GetPawn(),
+			LOCTEXT("LowCharge", "배터리가 얼마 남지 않았습니다. 잠시 기다리면 충전됩니다"));
+	}
 }
 
 void URootBatteryComponent::Charge(float Ratio)

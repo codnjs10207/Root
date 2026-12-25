@@ -1,6 +1,6 @@
 #include "Crafting/RootWorkbench.h"
 
-#include "Combat/RootCombatComponent.h"
+#include "Audio/RootAudioSubsystem.h"
 #include "Core/RootPlayerState.h"
 #include "Crafting/RootRecipeData.h"
 #include "Farming/RootFarmToolComponent.h"
@@ -56,21 +56,6 @@ void ARootWorkbench::BuildMenu(URootMenuWidget& Menu, ARootCharacter* User) cons
 	const TWeakObjectPtr<ARootCharacter> WeakUser(User);
 	const URootInventoryComponent* Inventory = RootPlayerState->GetInventory();
 
-	Menu.AddHeader(FText::Format(LOCTEXT("UpgradeHeader", "무기 강화 (현재 {0}단계)"),
-		FText::AsNumber(RootPlayerState->GetWeaponTier())));
-	if (const FRootWeaponTier* NextTier = User->GetCombat()->GetNextWeaponTier())
-	{
-		Menu.AddEntry(NextTier->DisplayName, URootInventoryComponent::DescribeItems(NextTier->Cost),
-			Inventory->HasItems(NextTier->Cost),
-			[WeakUser]()
-			{
-				if (WeakUser.IsValid())
-				{
-					WeakUser->GetCombat()->UpgradeWeapon();
-				}
-			});
-	}
-
 	Menu.AddHeader(FText::Format(LOCTEXT("ToolHeader", "농사 도구 강화 (현재 {0}단계)"),
 		FText::AsNumber(RootPlayerState->GetToolTier())));
 	if (const FRootFarmToolTier* NextTier = User->GetFarmTool()->GetNextTier())
@@ -117,6 +102,7 @@ void ARootWorkbench::Craft(const URootRecipeData& Recipe, const ARootCharacter& 
 		&& Inventory->RemoveItems(Recipe.Ingredients))
 	{
 		Inventory->AddItem(Recipe.Result.Item, Recipe.Result.Count);
+		URootAudioSubsystem::Play(&User, ERootSound::Craft);
 		URootQuestComponent::Report(&User, ERootQuestGoal::Craft, Recipe.Result.Item, Recipe.Result.Count);
 	}
 }

@@ -52,6 +52,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather", meta = (MultiLine = "true"))
 	FText Description;
 
+	// 이 날씨를 만나는 땅의 이름. 통신기의 도착 지점에 표시 (예: 비구름 골짜기)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Forecast")
+	FText RegionName;
+
+	// 전날 미리 준비할 것 (예: 녹 방지에 방수 코팅제 준비)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Forecast")
+	FText Advice;
+
 	// 체크하면 아침에 모든 타일이 젖은 상태로 시작
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	bool bWatersCrops = false;

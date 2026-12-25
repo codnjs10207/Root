@@ -4,31 +4,17 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootPlayerState.h"
 #include "GameFramework/Pawn.h"
-#include "Inventory/RootItemData.h"
+#include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemPickup.h"
 #include "Player/RootPlayerController.h"
 #include "TimerManager.h"
-#include "UI/RootMenuWidget.h"
+#include "UI/RootChestWidget.h"
 
 #define LOCTEXT_NAMESPACE "RootStorageBox"
 
 namespace
 {
 	constexpr float RootStorageCollectInterval = 0.3f;
-
-	TArray<URootItemData*> GetUniqueItems(const URootInventoryComponent& Inventory)
-	{
-		TArray<URootItemData*> Items;
-		for (const FRootItemStack& Stack : Inventory.GetSlots())
-		{
-			if (!Stack.IsEmpty())
-			{
-				Items.AddUnique(Stack.Item.Get());
-			}
-		}
-
-		return Items;
-	}
 }
 
 ARootStorageBox::ARootStorageBox()
@@ -70,59 +56,20 @@ void ARootStorageBox::Interact(APawn* Interactor)
 {
 	ARootPlayerController* PlayerController =
 		Interactor ? Cast<ARootPlayerController>(Interactor->GetController()) : nullptr;
-	ARootPlayerState* User = Interactor ? Interactor->GetPlayerState<ARootPlayerState>() : nullptr;
-	if (!PlayerController || !User)
+	const ARootPlayerState* User = Interactor ? Interactor->GetPlayerState<ARootPlayerState>() : nullptr;
+	if (!PlayerController || !User || PlayerController->IsModalOpen())
 	{
 		return;
 	}
 
-	PlayerController->OpenMenu(LOCTEXT("Title", "보관함"),
-		[WeakThis = TWeakObjectPtr<ARootStorageBox>(this), WeakUser = TWeakObjectPtr<ARootPlayerState>(User)](URootMenuWidget& Menu)
-		{
-			if (WeakThis.IsValid() && WeakUser.IsValid())
-			{
-				WeakThis->BuildMenu(Menu, WeakUser.Get());
-			}
-		});
+	URootChestWidget* Window = CreateWidget<URootChestWidget>(PlayerController, URootChestWidget::StaticClass());
+	Window->SetContents(LOCTEXT("Title", "보관함"), *Storage, *User->GetInventory());
+	PlayerController->OpenModal(Window, PlayerController->GetInteractAction());
 }
 
 FText ARootStorageBox::GetInteractionText(const APawn* Interactor) const
 {
 	return LOCTEXT("Open", "보관함 열기");
-}
-
-void ARootStorageBox::BuildMenu(URootMenuWidget& Menu, ARootPlayerState* User)
-{
-	const TWeakObjectPtr<URootInventoryComponent> WeakStorage(Storage);
-	const TWeakObjectPtr<URootInventoryComponent> WeakBag(User->GetInventory());
-
-	const auto AddMoveEntries = [&Menu](TWeakObjectPtr<URootInventoryComponent> From, TWeakObjectPtr<URootInventoryComponent> To)
-	{
-		for (URootItemData* Item : GetUniqueItems(*From))
-		{
-			Menu.AddEntry(Item->DisplayName, FText::AsNumber(From->GetItemCount(Item)), To->HasSpaceFor(Item, 1),
-				[From, To, Item]()
-				{
-					if (From.IsValid() && To.IsValid())
-					{
-						MoveItem(*From, *To, Item);
-					}
-				},
-				FText::GetEmpty(), Item->Icon);
-		}
-	};
-
-	Menu.AddHeader(LOCTEXT("TakeHeader", "꺼내기"));
-	AddMoveEntries(WeakStorage, WeakBag);
-
-	Menu.AddHeader(LOCTEXT("StoreHeader", "넣기"));
-	AddMoveEntries(WeakBag, WeakStorage);
-}
-
-void ARootStorageBox::MoveItem(URootInventoryComponent& From, URootInventoryComponent& To, URootItemData* Item)
-{
-	const int32 Moved = To.AddItem(Item, From.GetItemCount(Item));
-	From.RemoveItem(Item, Moved);
 }
 
 TArray<FRootItemStack> ARootStorageBox::GetStoredItems() const

@@ -8,6 +8,8 @@ class UBoxComponent;
 class UInstancedStaticMeshComponent;
 class UPointLightComponent;
 class UPostProcessComponent;
+class URootWeatherParticleComponent;
+class URootDungeonSpawnComponent;
 class UStaticMesh;
 
 // 던전의 벽, 바닥, 천장, 장식, 조명을 한꺼번에 배치하는 액터. 던전 바닥의 한가운데에 하나만 놓고 사용
@@ -19,11 +21,26 @@ class ROOT_API ARootDungeonInterior : public AActor
 public:
 	ARootDungeonInterior();
 
+	virtual void Tick(float DeltaSeconds) override;
+
+	// 액터가 던전의 벽 안에 있는지 확인
+	bool Contains(const AActor& Actor) const;
+
+	// 플레이어가 안에 있는 동안에만 먼지를 움직임
+	void SetOccupied(bool bOccupied);
+
+	const URootDungeonSpawnComponent* GetSpawner() const { return Spawner; }
+
 protected:
+	virtual void BeginPlay() override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
 	TObjectPtr<USceneComponent> SceneRoot;
+
+	// 광석과 적의 무작위 배치
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Dungeon")
+	TObjectPtr<URootDungeonSpawnComponent> Spawner;
 
 	// 전체를 고르게 비추는 차가운 빛의 세기
 	UPROPERTY(EditAnywhere, Category = "Dungeon|Light", meta = (ClampMin = "0.0", Units = "cd"))
@@ -147,6 +164,10 @@ private:
 
 	UPROPERTY()
 	TArray<TObjectPtr<UPointLightComponent>> AmberLights;
+
+	// 플레이어 주변에 떠다니는 먼지
+	UPROPERTY()
+	TObjectPtr<URootWeatherParticleComponent> Dust;
 
 	UPROPERTY()
 	TObjectPtr<UBoxComponent> ExposureBounds;

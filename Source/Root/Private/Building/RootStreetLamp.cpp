@@ -2,7 +2,9 @@
 
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RootGameState.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/World.h"
 #include "UObject/ConstructorHelpers.h"
 
 ARootStreetLamp::ARootStreetLamp()
@@ -23,4 +25,20 @@ ARootStreetLamp::ARootStreetLamp()
 	LampLight->SetIntensity(5000.0f);
 	LampLight->SetAttenuationRadius(750.0f);
 	LampLight->SetCastShadows(false);
+}
+
+void ARootStreetLamp::BeginPlay()
+{
+	Super::BeginPlay();
+
+	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
+	{
+		RootGameState->OnNightChanged.AddDynamic(this, &ARootStreetLamp::HandleNightChanged);
+		HandleNightChanged(RootGameState->IsNight());
+	}
+}
+
+void ARootStreetLamp::HandleNightChanged(bool bNewNight)
+{
+	LampLight->SetVisibility(bNewNight);
 }

@@ -6,6 +6,7 @@
 
 class UCameraComponent;
 class UMaterialInterface;
+class USpotLightComponent;
 class UStaticMeshComponent;
 
 // 농장을 머리에 이고 있는 거신. 맵의 원점(농장 바닥의 가운데)에 놓고, 얼굴이 +X를 봄
@@ -23,6 +24,10 @@ public:
 
 	// 얼굴을 비추는 엔딩 카메라를 처음 자리에서부터 움직임
 	void StartEndingShot();
+
+	// 타이틀 화면에서 거신을 천천히 비춤
+	void StartTitleShot();
+	void StopTitleShot();
 
 protected:
 	virtual void BeginPlay() override;
@@ -44,6 +49,10 @@ protected:
 	// 빛나는 눈 위에 검은색으로 보이는 눈웃음
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
 	TArray<TObjectPtr<UStaticMeshComponent>> EyeSmiles;
+
+	// 해를 등진 얼굴을 앞에서 비스듬히 비추는 따뜻한 빛
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TObjectPtr<USpotLightComponent> FaceLight;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
 	TObjectPtr<UCameraComponent> EndingCamera;
@@ -70,7 +79,16 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Titan")
 	FVector EndingShotTarget = FVector(0.0, 0.0, -3300.0);
 
+	// 타이틀 카메라의 자리와 바라보는 지점. 메뉴가 왼쪽에 있어 거신이 화면 오른쪽에 오게 함
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector TitleShotLocation = FVector(21700.0, 10100.0, -900.0);
+
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector TitleShotTarget = FVector(-1270.0, 2720.0, -2700.0);
+
 private:
+	void MoveTitleCamera();
+
 	// Openness가 0이면 꺼진 눈, 1이면 다 뜬 눈. 그 사이에서는 위아래로 눌린 모양으로 켜짐
 	void SetEyes(float Openness, bool bSmiling);
 	void MoveEndingCamera(float Alpha);
@@ -79,5 +97,6 @@ private:
 	void HandlePowerRestored(FName PowerId);
 
 	bool bPowered = false;
+	bool bTitleShot = false;
 	float ShotElapsed = 0.0f;
 };

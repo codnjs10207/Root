@@ -58,7 +58,8 @@ void URootInteractionComponent::UpdateFocus()
 		return;
 	}
 
-	AActor* NewFocus = bSuspended ? nullptr : FindBestTarget(Pawn);
+	// 창이나 장면이 떠 있어 조작이 막힌 동안에는 안내와 강조도 감춤
+	AActor* NewFocus = bSuspended || !Pawn->InputEnabled() ? nullptr : FindBestTarget(Pawn);
 
 	if (FocusedActor.Get() != NewFocus)
 	{

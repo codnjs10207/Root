@@ -20,7 +20,14 @@ public:
 
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
-	bool IsMined() const { return bMined; }
+	bool IsMined() const { return bMined || !bPresent; }
+
+	// 던전이 그날 놓을 광석을 고름. false면 다음에 다시 고를 때까지 보이지 않음
+	void SetPresent(bool bNewPresent);
+	bool CanAppearIn(const URootWeatherData* Weather) const { return !RequiredWeather || RequiredWeather == Weather; }
+
+	// 캐면 나오는 첫 번째 아이템. 정해지지 않았으면 nullptr
+	const URootItemData* GetMainDrop() const { return Drops.IsEmpty() ? nullptr : Drops[0].Item.Get(); }
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -55,4 +62,5 @@ private:
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
 	bool bMined = false;
+	bool bPresent = true;
 };

@@ -48,7 +48,7 @@ void URootPrologueWidget::ShowPage(int32 NewPageIndex)
 	}
 	else if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer()))
 	{
-		PlayerController->CloseModal();
+		PlayerController->PlayLanding();
 	}
 }
 

@@ -28,8 +28,28 @@ bool ARootBuildZone::AllowsBuildingAt(const UWorld* World, const FVector& Point)
 		{
 			return true;
 		}
-		bHasZone = true;
+		// 집 안의 구역은 농장에 지을 수 있는지와 관계없음
+		bHasZone |= !Zone->bIndoors;
 	}
 
 	return !bHasZone;
+}
+
+bool ARootBuildZone::IsIndoorsAt(const UWorld* World, const FVector& Point)
+{
+	for (const ARootBuildZone* Zone : TActorRange<ARootBuildZone>(World))
+	{
+		if (Zone->bIndoors && Zone->ContainsPoint(Point))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+void ARootBuildZone::SetIndoorArea(const FVector& HalfSize)
+{
+	bIndoors = true;
+	Area->SetBoxExtent(HalfSize);
 }

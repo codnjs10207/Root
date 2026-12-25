@@ -6,7 +6,6 @@
 #include "RootQuestComponent.generated.h"
 
 class ARootGameState;
-class URootMenuWidget;
 
 // 지금까지 한 행동 하나의 누적 횟수
 USTRUCT()
@@ -35,6 +34,10 @@ struct FRootQuestState
 
 	UPROPERTY()
 	TArray<TObjectPtr<URootQuestData>> CompletedQuests;
+
+	// 일지나 통신기에서 마지막으로 확인한 퀘스트
+	UPROPERTY()
+	TObjectPtr<URootQuestData> SeenQuest;
 };
 
 DECLARE_MULTICAST_DELEGATE(FRootQuestChanged);
@@ -56,13 +59,23 @@ public:
 	// 저장을 불러온 뒤 한 번 호출
 	void Start();
 
+	// 이 행동을 한 번이라도 했는지 확인
+	bool HasRecord(ERootQuestGoal Goal) const;
+
+	const TArray<TObjectPtr<URootQuestData>>& GetQuests() const { return Quests; }
+	bool IsCompleted(const URootQuestData* Quest) const { return State.CompletedQuests.Contains(Quest); }
+
+	// 새로 받고 아직 확인하지 않은 퀘스트가 있는지 확인
+	bool HasNewQuest() const;
+	void MarkSeen();
+
 	// 모두 끝냈으면 nullptr
 	const URootQuestData* GetCurrentQuest() const;
 
+	FText DescribeObjectives(const URootQuestData& Quest) const;
+
 	// HUD에 띄울 제목과 할 일. 진행 중인 퀘스트가 없으면 빈 문장
 	FText GetTrackerText() const;
-
-	void BuildMenu(URootMenuWidget& Menu) const;
 
 	const FRootQuestState& GetState() const { return State; }
 	void RestoreState(const FRootQuestState& SavedState) { State = SavedState; }
@@ -77,7 +90,6 @@ private:
 	// Objective.Count를 넘지 않는 진행도
 	int32 GetProgress(const FRootQuestObjective& Objective) const;
 	bool IsComplete(const URootQuestData& Quest) const;
-	FText DescribeObjectives(const URootQuestData& Quest) const;
 
 	// 조건을 채운 퀘스트를 끝내고 화면을 새로 고침
 	void UpdateQuests();

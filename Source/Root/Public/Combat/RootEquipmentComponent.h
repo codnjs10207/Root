@@ -19,6 +19,11 @@ class ROOT_API URootEquipmentComponent : public UActorComponent
 public:
 	URootEquipmentComponent();
 
+	// 지금 고른 무기의 모습으로 바꿈. 무기가 없으면 숨김
+	void ShowWeapon(UStaticMesh* WeaponMesh);
+
+	void SetEquipmentVisible(bool bVisible);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:
@@ -64,15 +69,19 @@ protected:
 	FLinearColor EffectColor = FLinearColor(0.08f, 0.45f, 1.0f);
 
 private:
-	// 눈에 보이는 몸. 숨긴 마네킹이 아니라 그 자세를 따라 하는 메시를 찾음
-	USkeletalMeshComponent* FindVisibleBody() const;
-	void AttachToForearm(USkeletalMeshComponent& Body, UStaticMesh* Mesh, const TCHAR* Side, bool bFaceOutward,
+	UStaticMeshComponent* AttachToForearm(USkeletalMeshComponent& Body, UStaticMesh* Mesh, const TCHAR* Side, bool bFaceOutward,
 		float AlongArm, float Offset, float Scale);
 	UStaticMeshComponent* CreateMesh(UStaticMesh* Mesh, USceneComponent* Parent, FName Socket);
 	UStaticMeshComponent* CreateEffect(UStaticMesh* Mesh, TObjectPtr<UMaterialInstanceDynamic>& OutMaterial);
 
 	void HandleAttackStarted();
 	void HandleGuardChanged(bool bGuarding);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> Cutter;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> Shield;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Arc;

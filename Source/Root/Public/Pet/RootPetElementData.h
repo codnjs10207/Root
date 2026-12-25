@@ -17,7 +17,9 @@ enum class ERootPetAbility : uint8
 	// 주변을 밝히고 자동화 시설에 전력을 공급
 	Battery,
 	// 가까운 광석을 레이저로 캠
-	Laser
+	Laser,
+	// 따라다니는 동안 광석에서 광물이 더 나올 때가 있음
+	Prospector
 };
 
 // 메카 펫 속성 하나의 고정 정보
@@ -43,6 +45,15 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ability")
 	ERootPetAbility Ability = ERootPetAbility::None;
+
+	// 먹이를 줘도 다른 속성으로 바뀌지 않음. 하나뿐인 펫을 잃지 않게 함
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pet")
+	bool bKeepsElement = false;
+
+	// 광석 하나를 캘 때 광물이 하나 더 나올 확률
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ability",
+		meta = (ClampMin = "0", ClampMax = "1", EditCondition = "Ability == ERootPetAbility::Prospector", EditConditionHides))
+	float ExtraOreChance = 0.2f;
 
 	// 능력을 한 번 쓰는 간격
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Ability", meta = (ClampMin = "0.2", Units = "s"))

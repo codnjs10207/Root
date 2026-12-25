@@ -1,30 +1,51 @@
 #include "Player/RootPlayerController.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Building/RootBuildComponent.h"
+#include "Building/RootCabinInterior.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Combat/RootArmoryComponent.h"
 #include "Core/RootGameMode.h"
+#include "Core/RootGameState.h"
+#include "Core/RootPlayerState.h"
+#include "Core/RootUserSettings.h"
 #include "DayCycle/RootSleepComponent.h"
+#include "Dungeon/RootDungeonInterior.h"
+#include "Dungeon/RootHeartRoom.h"
 #include "Dungeon/RootTitan.h"
-#include "EnhancedInputComponent.h"
-#include "EnhancedInputSubsystems.h"
+#include "Engine/LevelStreaming.h"
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "EnhancedInputComponent.h"
+#include "EnhancedInputSubsystems.h"
+#include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+#include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Player/RootCharacter.h"
+#include "Prologue/RootLandingScene.h"
 #include "Save/RootSaveSubsystem.h"
 #include "TimerManager.h"
+#include "Travel/RootSkyDock.h"
+#include "UI/RootBagWidget.h"
 #include "UI/RootEndingWidget.h"
+#include "UI/RootGuideWidget.h"
 #include "UI/RootHudWidget.h"
-#include "UI/RootInventoryWidget.h"
 #include "UI/RootMapWidget.h"
 #include "UI/RootMenuWidget.h"
+#include "UI/RootMinimapWidget.h"
 #include "UI/RootPrologueWidget.h"
+#include "UI/RootPromptWidget.h"
+#include "UI/RootQuickSlotWidget.h"
+#include "UI/RootSettingsWidget.h"
+#include "UI/RootTitleWidget.h"
+#include "UI/RootTravelWidget.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Weather/RootWeatherSky.h"
 
 #define LOCTEXT_NAMESPACE "RootPlayerController"
 
@@ -32,16 +53,17 @@ namespace
 {
 	// 모두 수면 화면(100)보다 아래
 	constexpr int32 RootHudZOrder = 0;
-	constexpr int32 RootInventoryZOrder = 10;
 	constexpr int32 RootModalZOrder = 20;
 
+	constexpr float RootQuickSlotBottom = 40.0f;
+	const FVector2D RootMinimapWidgetSize(280.0, 316.0);
+	const FVector2D RootMinimapOffset(-36.0, -36.0);
 	constexpr float RootViewFadeTime = 1.2f;
-
-	bool IsRootWindowOpen(const UUserWidget* Window)
-	{
-		return Window && Window->GetVisibility() != ESlateVisibility::Collapsed;
-	}
+	const FName RootPlazaLevelName = TEXT("L_SkyPlaza");
+	constexpr float RootSurroundingsInterval = 0.5f;
 }
+
+const FString ARootPlayerController::SkipTitleOption = TEXT("SkipTitle");
 
 ARootPlayerController::ARootPlayerController()
 {
@@ -73,6 +95,7 @@ void ARootPlayerController::BeginPlay()
 	if (IsLocalController())
 	{
 		CreateWidgets();
+		GetWorldTimerManager().SetTimer(SurroundingsTimer, this, &ARootPlayerController::UpdateSurroundings, RootSurroundingsInterval, true);
 	}
 }
 
@@ -97,28 +120,25 @@ void ARootPlayerController::SetupInputComponent()
 
 	// ESC는 다른 키로 바꿀 일이 없으므로 Input Action 에셋 없이 바로 연결
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleEscapeKey);
+	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARootPlayerController::ToggleControls);
+	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARootPlayerController::ToggleMinimap);
+
+	const FKey QuickSlotKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+	static_assert(UE_ARRAY_COUNT(QuickSlotKeys) == URootArmoryComponent::QuickSlotCount);
+	for (int32 Index = 0; Index < URootArmoryComponent::QuickSlotCount; ++Index)
+	{
+		FInputKeyBinding Binding(FInputChord(QuickSlotKeys[Index]), IE_Pressed);
+		Binding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this, [this, Index]() { SelectQuickSlot(Index); });
+		InputComponent->KeyBindings.Add(MoveTemp(Binding));
+	}
 }
 
 void ARootPlayerController::HandleToggleAction(const FInputActionInstance& Instance)
 {
 	// 창이 없을 때 여는 것은 캐릭터가 처리
-	if (!IsModalOpen() || ModalOpenedFrame == GFrameCounter)
-	{
-		return;
-	}
-
-	const UInputAction* PressedAction = Instance.GetSourceAction();
-	if (PressedAction == ModalToggleAction)
+	if (IsModalOpen() && ModalOpenedFrame != GFrameCounter && Instance.GetSourceAction() == ModalToggleAction)
 	{
 		CloseModal();
-	}
-	else if (PressedAction == InventoryAction && IsRootWindowOpen(InventoryWidget))
-	{
-		ToggleInventory();
-	}
-	else if (PressedAction == MapAction && IsRootWindowOpen(MapWidget))
-	{
-		ToggleMap();
 	}
 }
 
@@ -131,14 +151,6 @@ void ARootPlayerController::HandleEscapeKey()
 		{
 			CloseModal();
 		}
-	}
-	else if (IsRootWindowOpen(MapWidget))
-	{
-		ToggleMap();
-	}
-	else if (IsRootWindowOpen(InventoryWidget))
-	{
-		ToggleInventory();
 	}
 	else if (const ARootCharacter* RootCharacter = GetPawn<ARootCharacter>())
 	{
@@ -162,42 +174,103 @@ void ARootPlayerController::CreateWidgets()
 		HudWidget->AddToViewport(RootHudZOrder);
 	}
 
-	if (InventoryWidgetClass)
-	{
-		InventoryWidget = CreateWidget<URootInventoryWidget>(this, InventoryWidgetClass);
-		InventoryWidget->SetVisibility(ESlateVisibility::Collapsed);
-		InventoryWidget->AddToViewport(RootInventoryZOrder);
-	}
+	QuickSlotWidget = CreateWidget<URootQuickSlotWidget>(this, URootQuickSlotWidget::StaticClass());
+	// 위치와 크기를 정하는 함수가 앵커를 왼쪽 위로 되돌리므로 앵커는 맨 나중에 정함
+	QuickSlotWidget->SetAlignmentInViewport(FVector2D(0.5, 1.0));
+	QuickSlotWidget->SetPositionInViewport(FVector2D(0.0, -RootQuickSlotBottom), false);
+	QuickSlotWidget->SetAnchorsInViewport(FAnchors(0.5f, 1.0f));
+	QuickSlotWidget->AddToViewport(RootHudZOrder);
 
-	if (MapWidgetClass)
+	MinimapWidget = CreateWidget<URootMinimapWidget>(this, URootMinimapWidget::StaticClass());
+	MinimapWidget->SetAlignmentInViewport(FVector2D(1.0, 1.0));
+	MinimapWidget->SetPositionInViewport(RootMinimapOffset, false);
+	MinimapWidget->SetDesiredSizeInViewport(RootMinimapWidgetSize);
+	MinimapWidget->SetAnchorsInViewport(FAnchors(1.0f, 1.0f));
+	MinimapWidget->AddToViewport(RootHudZOrder);
+}
+
+void ARootPlayerController::OpenBag()
+{
+	OpenModal(CreateWidget<URootBagWidget>(this, URootBagWidget::StaticClass()), InventoryAction);
+}
+
+void ARootPlayerController::SelectQuickSlot(int32 SlotIndex)
+{
+	const APawn* ControlledPawn = GetPawn();
+	ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
+	if (RootPlayerState && ControlledPawn && ControlledPawn->InputEnabled())
 	{
-		MapWidget = CreateWidget<URootMapWidget>(this, MapWidgetClass);
-		MapWidget->SetVisibility(ESlateVisibility::Collapsed);
-		MapWidget->AddToViewport(RootInventoryZOrder);
+		RootPlayerState->GetArmory()->SelectSlot(SlotIndex);
 	}
 }
 
-void ARootPlayerController::ToggleInventory()
+void ARootPlayerController::OpenMap()
 {
-	if (InventoryWidget)
-	{
-		const bool bOpen = InventoryWidget->GetVisibility() == ESlateVisibility::Collapsed;
-		InventoryWidget->SetVisibility(bOpen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	}
-}
-
-void ARootPlayerController::ToggleMap()
-{
-	if (!MapWidget)
+	if (IsModalOpen())
 	{
 		return;
 	}
 
-	const bool bOpen = MapWidget->GetVisibility() == ESlateVisibility::Collapsed;
-	MapWidget->SetVisibility(bOpen ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
-	if (bOpen)
+	URootMapWidget* MapWidget = CreateWidget<URootMapWidget>(this, URootMapWidget::StaticClass());
+	MapWidget->SetOnClosed([WeakThis = TWeakObjectPtr<ARootPlayerController>(this)]()
 	{
-		MapWidget->Refresh();
+		WeakThis->CloseModal();
+	});
+	OpenModal(MapWidget, MapAction);
+}
+
+void ARootPlayerController::StartVoyage(ERootSkyPlace Destination)
+{
+	CloseModal();
+
+	// 광장은 갈 때만 불러옴. 농장은 늘 불러와 있음
+	ULevelStreaming* PlazaLevel = UGameplayStatics::GetStreamingLevel(this, RootPlazaLevelName);
+	if (Destination == ERootSkyPlace::Plaza && PlazaLevel)
+	{
+		PlazaLevel->SetShouldBeLoaded(true);
+		PlazaLevel->SetShouldBeVisible(true);
+	}
+
+	URootTravelWidget* Travel = CreateWidget<URootTravelWidget>(this, URootTravelWidget::StaticClass());
+	Travel->Start(
+		Destination == ERootSkyPlace::Plaza ? LOCTEXT("PlazaName", "중앙 관제소 광장") : LOCTEXT("FarmName", "거신의 머리 농장"),
+		[WeakThis = TWeakObjectPtr<ARootPlayerController>(this), Destination]()
+		{
+			return ARootSkyDock::Find(WeakThis->GetWorld(), Destination) != nullptr;
+		},
+		[WeakThis = TWeakObjectPtr<ARootPlayerController>(this), Destination]()
+		{
+			WeakThis->FinishVoyage(Destination);
+		});
+	OpenModal(Travel);
+}
+
+void ARootPlayerController::FinishVoyage(ERootSkyPlace Destination)
+{
+	CloseModal();
+	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
+
+	const ARootSkyDock* Dock = ARootSkyDock::Find(GetWorld(), Destination);
+	APawn* ControlledPawn = GetPawn();
+	if (!Dock || !ControlledPawn)
+	{
+		return;
+	}
+
+	Dock->Receive(*ControlledPawn);
+	if (ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
+	{
+		const FText CargoMessage = Dock->CollectCargo(*RootPlayerState);
+		if (!CargoMessage.IsEmpty())
+		{
+			ShowMessageTo(ControlledPawn, CargoMessage);
+		}
+	}
+
+	ULevelStreaming* PlazaLevel = UGameplayStatics::GetStreamingLevel(this, RootPlazaLevelName);
+	if (Destination == ERootSkyPlace::Farm && PlazaLevel)
+	{
+		PlazaLevel->SetShouldBeVisible(false);
 	}
 }
 
@@ -220,19 +293,194 @@ void ARootPlayerController::OpenSystemMenu()
 			Menu.AddHeader(LOCTEXT("ControlsHeader", "조작법"));
 			Menu.AddText(LOCTEXT("Controls",
 				"WASD 이동, 마우스 시점\n"
-				"E 상호작용, R 씨앗 바꾸기\n"
+				"E 상호작용, R 씨앗 바꾸기, 1~4 무기 고르기\n"
 				"왼쪽 클릭 공격, 오른쪽 클릭 방패, 왼쪽 Shift 대시, Q 소모품\n"
-				"I 가방, K 스킬, B 건축, P 펫 부르기, J 일지, M 지도\n"
+				"I 가방, K 스킬, B 건축, P 펫 부르기, J 일지, M 지도, N 미니맵, H 조작 표시\n"
 				"창은 ESC나 창을 연 키를 다시 누르면 닫힘\n"
 				"열린 창이 없을 때 ESC를 누르면 이 메뉴가 열림"));
 
 			Menu.AddHeader(LOCTEXT("GameHeader", "게임"));
-			Menu.AddEntry(LOCTEXT("Quit", "게임 종료"), LOCTEXT("QuitDetail", "마지막으로 잔 뒤의 진행은 저장되지 않음"), true,
+			Menu.AddEntry(LOCTEXT("Settings", "설정"), LOCTEXT("SettingsDetail", "소리, 마우스, 화면"), true,
+				[WeakThis]()
+				{
+					WeakThis->OpenSettings();
+				});
+			Menu.AddEntry(LOCTEXT("ToTitle", "처음 화면으로"), LOCTEXT("ToTitleDetail", "마지막으로 저장된 때(잠이나 자정)로 돌아감"), true,
+				[WeakThis]()
+				{
+					WeakThis->ReopenLevel();
+				});
+			Menu.AddEntry(LOCTEXT("Quit", "게임 종료"), LOCTEXT("QuitDetail", "마지막 저장(잠이나 자정) 뒤의 진행은 사라짐"), true,
 				[WeakThis]()
 				{
 					UKismetSystemLibrary::QuitGame(WeakThis.Get(), WeakThis.Get(), EQuitPreference::Quit, false);
 				});
 		});
+}
+
+void ARootPlayerController::OpenSettings()
+{
+	CloseModal();
+
+	URootSettingsWidget* Settings = CreateWidget<URootSettingsWidget>(this, URootSettingsWidget::StaticClass());
+	Settings->SetOnClosed([WeakThis = TWeakObjectPtr<ARootPlayerController>(this)]()
+	{
+		WeakThis->CloseModal();
+	});
+	OpenModal(Settings, InteractAction);
+}
+
+void ARootPlayerController::ShowTitle(bool bHasSave)
+{
+	if (!IsLocalController())
+	{
+		return;
+	}
+
+	if (TActorIterator<ARootTitan> Titan(GetWorld()); Titan)
+	{
+		Titan->StartTitleShot();
+		WatchScene(**Titan);
+	}
+
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	URootTitleWidget* TitleWidget = CreateWidget<URootTitleWidget>(this, URootTitleWidget::StaticClass());
+	TitleWidget->SetSavedDay(bHasSave && RootGameState ? RootGameState->GetCurrentDay() : 0);
+	OpenModal(TitleWidget);
+}
+
+void ARootPlayerController::LeaveTitle(bool bNewGame)
+{
+	URootSaveSubsystem* SaveSubsystem = GetWorld()->GetSubsystem<URootSaveSubsystem>();
+	if (bNewGame && SaveSubsystem->HasProgress())
+	{
+		SaveSubsystem->DeleteProgress();
+		ReopenLevel(SkipTitleOption);
+		return;
+	}
+
+	for (ARootTitan* Titan : TActorRange<ARootTitan>(GetWorld()))
+	{
+		Titan->StopTitleShot();
+	}
+	CloseModal();
+
+	if (bNewGame)
+	{
+		ShowPrologue();
+	}
+	else
+	{
+		ShowGuide();
+	}
+}
+
+void ARootPlayerController::ReopenLevel(const FString& Options)
+{
+	// RestartLevel은 처음에 연 옵션을 그대로 다시 쓰므로 맵 이름으로 새로 엶
+	UGameplayStatics::OpenLevel(this, FName(UGameplayStatics::GetCurrentLevelName(this, true)), true, Options);
+}
+
+void ARootPlayerController::ShowGuide()
+{
+	if (!GuideWidget && IsLocalController())
+	{
+		GuideWidget = CreateWidget<URootGuideWidget>(this, URootGuideWidget::StaticClass());
+		GuideWidget->AddToViewport(RootHudZOrder);
+	}
+}
+
+void ARootPlayerController::ToggleControls()
+{
+	if (GuideWidget && !bWatchingScene)
+	{
+		GuideWidget->ToggleControls();
+	}
+}
+
+void ARootPlayerController::ToggleMinimap()
+{
+	URootUserSettings& Settings = URootUserSettings::Get();
+	Settings.bShowMinimap = !Settings.bShowMinimap;
+	Settings.SaveSettings();
+	UpdateSurroundings();
+}
+
+void ARootPlayerController::UpdateSurroundings()
+{
+	// 설정 창에서 끄고 켠 것도 여기서 반영
+	if (MinimapWidget)
+	{
+		const bool bShowMinimap = URootUserSettings::Get().bShowMinimap && !bWatchingScene;
+		MinimapWidget->SetVisibility(bShowMinimap ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	}
+
+	const APawn* ControlledPawn = GetPawn();
+	if (!ControlledPawn)
+	{
+		return;
+	}
+
+	const ARootCabinInterior* Cabin = ARootCabinInterior::Find(GetWorld());
+	const bool bInCabin = Cabin && Cabin->Contains(*ControlledPawn);
+	if (bInCabin != bWasInCabin)
+	{
+		bWasInCabin = bInCabin;
+		if (TActorIterator<ARootWeatherSky> Sky(GetWorld()); Sky)
+		{
+			Sky->SetIndoors(bInCabin);
+		}
+	}
+
+	TActorIterator<ARootDungeonInterior> Dungeon(GetWorld());
+	TActorIterator<ARootHeartRoom> HeartRoom(GetWorld());
+	const bool bInHeartRoom = HeartRoom && HeartRoom->Contains(*ControlledPawn);
+	if (bInHeartRoom != bWasInHeartRoom)
+	{
+		bWasInHeartRoom = bInHeartRoom;
+		HeartRoom->SetOccupied(bInHeartRoom);
+	}
+
+	// 심장 엔진의 방은 던전과 바닥 높이가 같아서 안개와 먼지를 함께 씀
+	const bool bInDungeon = Dungeon && (bInHeartRoom || Dungeon->Contains(*ControlledPawn));
+	if (bInDungeon != bWasInDungeon)
+	{
+		bWasInDungeon = bInDungeon;
+		Dungeon->SetOccupied(bInDungeon);
+		if (TActorIterator<ARootWeatherSky> Sky(GetWorld()); Sky)
+		{
+			if (bInDungeon)
+			{
+				Sky->EnterDungeon(Dungeon->GetActorLocation().Z);
+			}
+			else
+			{
+				Sky->LeaveDungeon();
+			}
+		}
+	}
+
+	// 자는 동안에는 거신의 발소리만 들리게 함
+	// 광장 맵은 광장에 있는 동안에만 보임
+	ERootMusic Music = bInDungeon ? ERootMusic::Dungeon : ERootMusic::Farm;
+	const ULevelStreaming* PlazaLevel = UGameplayStatics::GetStreamingLevel(this, RootPlazaLevelName);
+	if (!bInDungeon && PlazaLevel && PlazaLevel->IsLevelVisible())
+	{
+		const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+		Music = RootGameState && RootGameState->IsNight() ? ERootMusic::PlazaNight : ERootMusic::Plaza;
+	}
+	if (SleepComponent->IsSleeping())
+	{
+		Music = ERootMusic::None;
+	}
+	else if (bWatchingScene)
+	{
+		Music = ERootMusic::Title;
+	}
+	if (URootAudioSubsystem* Audio = GetWorld()->GetSubsystem<URootAudioSubsystem>())
+	{
+		Audio->SetMusic(Music);
+	}
 }
 
 void ARootPlayerController::ShowPrologue()
@@ -241,6 +489,32 @@ void ARootPlayerController::ShowPrologue()
 	{
 		OpenModal(CreateWidget<URootPrologueWidget>(this, PrologueWidgetClass));
 	}
+}
+
+void ARootPlayerController::PlayLanding()
+{
+	CloseModal();
+	if (!GetPawn<ACharacter>())
+	{
+		ShowGuide();
+		return;
+	}
+
+	if (ARootLandingScene* Scene = GetWorld()->SpawnActor<ARootLandingScene>())
+	{
+		WatchScene(*Scene);
+		Scene->Start(*this);
+	}
+}
+
+void ARootPlayerController::FinishLanding()
+{
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		ControlledPawn->EnableInput(this);
+	}
+	ReturnViewToPawn();
+	ShowGuide();
 }
 
 void ARootPlayerController::ShowEnding()
@@ -260,7 +534,21 @@ void ARootPlayerController::ShowEnding()
 	}
 
 	// 거신이 눈을 뜨는 모습을 먼저 보여 준 뒤에 창을 엶
-	for (UUserWidget* Window : { Cast<UUserWidget>(HudWidget), Cast<UUserWidget>(InventoryWidget), Cast<UUserWidget>(MapWidget) })
+	Titan->StartEndingShot();
+	WatchScene(**Titan);
+	GetWorldTimerManager().SetTimer(EndingTimer, this, &ARootPlayerController::OpenEndingWidget, EndingViewTime);
+}
+
+void ARootPlayerController::OpenEndingWidget()
+{
+	OpenModal(CreateWidget<URootEndingWidget>(this, EndingWidgetClass));
+}
+
+void ARootPlayerController::WatchScene(AActor& CameraActor)
+{
+	bWatchingScene = true;
+	const TArray<UUserWidget*> Windows = { HudWidget, GuideWidget, QuickSlotWidget, MinimapWidget };
+	for (UUserWidget* Window : Windows)
 	{
 		if (Window)
 		{
@@ -272,30 +560,28 @@ void ARootPlayerController::ShowEnding()
 		ControlledPawn->DisableInput(this);
 	}
 
-	Titan->StartEndingShot();
-	SetViewTarget(*Titan);
+	SetViewTarget(&CameraActor);
 	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
-	GetWorldTimerManager().SetTimer(EndingTimer, this, &ARootPlayerController::OpenEndingWidget, EndingViewTime);
-}
-
-void ARootPlayerController::OpenEndingWidget()
-{
-	OpenModal(CreateWidget<URootEndingWidget>(this, EndingWidgetClass));
 }
 
 void ARootPlayerController::ReturnViewToPawn()
 {
 	APawn* ControlledPawn = GetPawn();
-	if (!ControlledPawn || GetViewTarget() == ControlledPawn)
+	if (!ControlledPawn || !bWatchingScene)
 	{
 		return;
 	}
 
+	bWatchingScene = false;
 	SetViewTarget(ControlledPawn);
 	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
-	if (HudWidget)
+	const TArray<UUserWidget*> Windows = { HudWidget, GuideWidget, QuickSlotWidget };
+	for (UUserWidget* Window : Windows)
 	{
-		HudWidget->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		if (Window)
+		{
+			Window->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		}
 	}
 }
 
@@ -310,6 +596,7 @@ void ARootPlayerController::OpenModal(UUserWidget* Widget, const UInputAction* T
 	ModalToggleAction = ToggleAction;
 	ModalOpenedFrame = GFrameCounter;
 	ModalWidget->AddToViewport(RootModalZOrder);
+	URootAudioSubsystem::Play(this, ERootSound::Window, 0.7f);
 
 	SetShowMouseCursor(true);
 	SetInputMode(FInputModeGameAndUI());
@@ -337,6 +624,18 @@ void ARootPlayerController::CloseModal()
 		ControlledPawn->EnableInput(this);
 	}
 	ReturnViewToPawn();
+}
+
+void ARootPlayerController::ShowNotice(const FText& Title, const FText& Text)
+{
+	// 창 안의 버튼을 누르는 도중에 그 창을 없애지 않도록 다음 프레임에 바꿈
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this, Title, Text]()
+	{
+		CloseModal();
+		URootPromptWidget* Notice = CreateWidget<URootPromptWidget>(this, URootPromptWidget::StaticClass());
+		Notice->Notify(Title, Text, LOCTEXT("NoticeConfirm", "알겠어요"), [this]() { CloseModal(); });
+		OpenModal(Notice, InteractAction);
+	}));
 }
 
 void ARootPlayerController::ShowMessageTo(const APawn* TargetPawn, const FText& Message)
@@ -373,7 +672,7 @@ void ARootPlayerController::ResetSave()
 {
 #if !UE_BUILD_SHIPPING
 	GetWorld()->GetSubsystem<URootSaveSubsystem>()->DeleteProgress();
-	RestartLevel();
+	ReopenLevel();
 #endif
 }
 

@@ -15,6 +15,7 @@
 #include "Dungeon/RootPortal.h"
 #include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Farming/RootFarmGrid.h"
 #include "Farming/RootFarmTile.h"
@@ -59,6 +60,10 @@ namespace
 	// 작거나 납작한 것은 바라본 바닥에서 이 거리 안에 있으면 고름
 	constexpr float RootSelectAssistRadius = 60.0f;
 	constexpr double RootFloorTraceDistance = 300.0;
+
+	// 집 안에서 이보다 곧게 선 면은 벽으로 봄
+	constexpr double RootMaxWallNormalZ = 0.3;
+	constexpr double RootIndoorFloorTraceDistance = 500.0;
 
 	FCollisionObjectQueryParams GetBuildObjectTypes()
 	{
@@ -161,6 +166,9 @@ void URootBuildComponent::BuildMenu(URootMenuWidget& Menu)
 		EMode::SelectTarget);
 	AddModeEntry(Menu, LOCTEXT("DemolishEntry", "철거"), LOCTEXT("DemolishDetail", "재료를 모두 돌려받음"), EMode::Demolish);
 
+	AddFurnitureEntries(Menu);
+
+	Menu.AddHeader(LOCTEXT("BuildHeader", "짓기"));
 	for (URootBuildableData* Data : Buildables)
 	{
 		if (!Data)
@@ -181,6 +189,40 @@ void URootBuildComponent::BuildMenu(URootMenuWidget& Menu)
 					WeakThis->StartPlacing(Data);
 				}
 			});
+	}
+}
+
+void URootBuildComponent::AddFurnitureEntries(URootMenuWidget& Menu)
+{
+	const ARootPlayerState* RootPlayerState = GetPawn()->GetPlayerState<ARootPlayerState>();
+	if (!RootPlayerState || RootPlayerState->GetFurniture().IsEmpty())
+	{
+		return;
+	}
+
+	Menu.AddHeader(LOCTEXT("FurnitureHeader", "내 가구"));
+	for (const TPair<TObjectPtr<URootBuildableData>, int32>& Owned : RootPlayerState->GetFurniture())
+	{
+		URootBuildableData* Data = Owned.Key;
+		if (!Data || Owned.Value <= 0)
+		{
+			continue;
+		}
+
+		FText Place = LOCTEXT("PlaceAnywhere", "어디에나");
+		if (Data->Placement != ERootPlacement::Anywhere)
+		{
+			Place = Data->Placement == ERootPlacement::Indoor ? LOCTEXT("PlaceIndoor", "집 안") : LOCTEXT("PlaceOutdoor", "농장");
+		}
+		Menu.AddEntry(Data->DisplayName, FText::Format(LOCTEXT("OwnedFurniture", "{0}개, {1}"), FText::AsNumber(Owned.Value), Place), true,
+			[WeakThis = TWeakObjectPtr<URootBuildComponent>(this), Data]()
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->StartPlacing(Data);
+				}
+			},
+			Data->Description, Data->Icon);
 	}
 }
 
@@ -244,6 +286,26 @@ void URootBuildComponent::StartPlacing(URootBuildableData* Data)
 	const UStaticMeshComponent* SourceMesh = Data->BuildingClass->GetDefaultObject<ARootBuilding>()->GetMesh();
 	AddPreview(*SourceMesh, FTransform::Identity);
 	PreviewOffsets.Last() = SourceMesh->GetRelativeTransform();
+
+	if (Data->IsFurniture() && Data->Mesh)
+	{
+		CastChecked<UStaticMeshComponent>(PreviewMeshes.Last())->SetStaticMesh(Data->Mesh);
+		for (int32 Index = 0; Index < PreviewMeshes.Last()->GetNumMaterials(); ++Index)
+		{
+			PreviewMeshes.Last()->SetMaterial(Index, PreviewMaterial);
+		}
+		SetFurnitureFootprint(*Data);
+	}
+}
+
+void URootBuildComponent::SetFurnitureFootprint(const URootBuildableData& Data)
+{
+	// 가구는 칸에 맞추지 않고 메시의 크기만큼 자리를 차지함
+	const FBox Bounds = Data.Mesh->GetBoundingBox();
+	Footprint.Tiles = FIntPoint::ZeroValue;
+	Footprint.Center = FVector2D(Bounds.GetCenter());
+	Footprint.HalfSize = FVector2D(Bounds.GetExtent());
+	Footprint.Height = Data.bWalkable ? 0.0 : Bounds.Max.Z;
 }
 
 void URootBuildComponent::StartRelocating()
@@ -336,11 +398,23 @@ void URootBuildComponent::Place()
 		return;
 	}
 
-	if (!Inventory->RemoveItems(SelectedData->Cost))
+	ARootPlayerState* RootPlayerState = GetPawn()->GetPlayerState<ARootPlayerState>();
+	const bool bFurniture = SelectedData->IsFurniture();
+	const bool bPaid = bFurniture
+		? RootPlayerState->GetFurnitureCount(SelectedData) > 0
+		: Inventory->RemoveItems(SelectedData->Cost);
+	if (!bPaid)
 	{
-		ARootPlayerController::ShowMessageTo(GetPawn(), LOCTEXT("NotEnough", "재료가 모자랍니다"));
+		ARootPlayerController::ShowMessageTo(GetPawn(), bFurniture
+			? LOCTEXT("NoFurniture", "남은 가구가 없습니다")
+			: LOCTEXT("NotEnough", "재료가 모자랍니다"));
 		Cancel();
 		return;
+	}
+
+	if (bFurniture)
+	{
+		RootPlayerState->AddFurniture(SelectedData, -1);
 	}
 
 	// 재료가 남아 있으면 이어서 지을 수 있도록 미리보기를 유지
@@ -359,7 +433,13 @@ void URootBuildComponent::Demolish()
 		return;
 	}
 
-	TArray<FRootItemStack> Refunds = Building->GetData()->Cost;
+	// 산 가구는 다시 내 가구로 들어감
+	if (Building->GetData()->IsFurniture())
+	{
+		GetPawn()->GetPlayerState<ARootPlayerState>()->AddFurniture(Building->GetData(), 1);
+	}
+
+	TArray<FRootItemStack> Refunds = Building->GetRefund();
 	Refunds.Append(Building->GetStoredItems());
 	for (FRootItemStack& Stack : Refunds)
 	{
@@ -425,6 +505,30 @@ bool URootBuildComponent::TraceView(FHitResult& OutHit) const
 	IgnoreHeldActors(QueryParams);
 	return GetWorld()->LineTraceSingleByChannel(OutHit, ViewLocation, ViewLocation + ViewDirection * BuildDistance,
 		ECC_Camera, QueryParams);
+}
+
+void URootBuildComponent::DropToFloorIndoors(FHitResult& InOutHit) const
+{
+	if (FMath::Abs(InOutHit.ImpactNormal.Z) > RootMaxWallNormalZ
+		|| !ARootBuildZone::IsIndoorsAt(GetWorld(), GetPawn()->GetActorLocation()))
+	{
+		return;
+	}
+
+	// 벽에서 물건의 두께만큼 떨어진 곳에 붙여 놓음
+	const FVector Out = InOutHit.ImpactNormal.GetSafeNormal2D();
+	const FQuat Rotation = FRotator(0.0f, PlacementYaw, 0.0f).Quaternion();
+	const double Reach = FMath::Abs(Out | Rotation.GetAxisX()) * Footprint.HalfSize.X
+		+ FMath::Abs(Out | Rotation.GetAxisY()) * Footprint.HalfSize.Y + RootBuildSideClearance;
+	const FVector Start = InOutHit.ImpactPoint + Out * Reach - Rotation.RotateVector(FVector(Footprint.Center, 0.0));
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildIndoorFloor), false, GetOwner());
+	IgnoreHeldActors(QueryParams);
+	FHitResult Floor;
+	if (GetWorld()->LineTraceSingleByChannel(Floor, Start, Start - FVector(0.0, 0.0, RootIndoorFloorTraceDistance), ECC_Camera, QueryParams))
+	{
+		InOutHit = Floor;
+	}
 }
 
 void URootBuildComponent::IgnoreHeldActors(FCollisionQueryParams& QueryParams) const
@@ -644,6 +748,8 @@ void URootBuildComponent::UpdatePreview()
 		return;
 	}
 
+	DropToFloorIndoors(Hit);
+
 	const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(PlacementYaw - SourceTransform.Rotator().Yaw));
 	const FVector Location = SnapToGrid(Hit.ImpactPoint) + FVector(0.0, 0.0, HeightOffset);
 	PlacementTransform = FTransform(Turn * SourceTransform.GetRotation(), Location, SourceTransform.GetScale3D());
@@ -680,11 +786,17 @@ URootBuildComponent::FFootprint URootBuildComponent::MeasureTarget() const
 
 	const ARootBuilding* Building = Cast<ARootBuilding>(&Held);
 	const bool bFarm = Held.IsA<ARootFarmGrid>();
-	if (Building || bFarm)
+	const bool bFurniture = Building && Building->GetData() && Building->GetData()->IsFurniture();
+	if (bFurniture)
+	{
+		// 가구와 양탄자는 메시의 크기 그대로 씀
+		Result.Height = Building->GetData()->bWalkable ? 0.0 : Result.Height;
+	}
+	else if (Building || bFarm)
 	{
 		// 데이터가 없는 건물과 농장은 메시 크기에 맞는 칸 수를 구함
 		Result.Tiles = Building && Building->GetData()
-			? Building->GetData()->SizeInTiles
+			? Building->GetSizeInTiles()
 			: FIntPoint(FMath::Max(1, FMath::RoundToInt32(Result.HalfSize.X * 2.0 / ARootBuilding::GridSize)),
 				FMath::Max(1, FMath::RoundToInt32(Result.HalfSize.Y * 2.0 / ARootBuilding::GridSize)));
 		Result.Center = FVector2D::ZeroVector;
@@ -736,9 +848,28 @@ FVector URootBuildComponent::SnapToGrid(const FVector& Location) const
 	return FVector(Snap(Location.X, SizeX), Snap(Location.Y, SizeY), Location.Z);
 }
 
+bool URootBuildComponent::IsPlacementAllowedAt(const FVector& Location) const
+{
+	const bool bIndoors = ARootBuildZone::IsIndoorsAt(GetWorld(), Location);
+	const URootBuildableData* Data = SelectedData;
+	if (Mode == EMode::Relocate)
+	{
+		const ARootBuilding* Building = Cast<ARootBuilding>(Target.Get());
+		Data = Building ? Building->GetData() : nullptr;
+
+		// 데이터가 없는 침대나 광석은 원래 있던 쪽에만 놓음
+		if (!Data)
+		{
+			return bIndoors == ARootBuildZone::IsIndoorsAt(GetWorld(), SourceTransform.GetLocation());
+		}
+	}
+
+	return !Data || Data->Placement == ERootPlacement::Anywhere || (Data->Placement == ERootPlacement::Indoor) == bIndoors;
+}
+
 bool URootBuildComponent::CanPlaceAt(const FTransform& Transform) const
 {
-	if (!ARootBuildZone::AllowsBuildingAt(GetWorld(), Transform.GetLocation()))
+	if (!ARootBuildZone::AllowsBuildingAt(GetWorld(), Transform.GetLocation()) || !IsPlacementAllowedAt(Transform.GetLocation()))
 	{
 		return false;
 	}

@@ -2,63 +2,67 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Styling/SlateBrush.h"
 #include "RootMapWidget.generated.h"
 
 class ARootMapArea;
-class UCanvasPanel;
-class UImage;
+class UPanelWidget;
+class URootButton;
+class URootMapView;
 class UTextBlock;
+class UVerticalBox;
 
-// 플레이어가 있는 구역의 지도. 열려 있는 동안 표시를 계속 갱신
-UCLASS(Abstract)
+// M키 지도 창. 구역의 실제 모습 위에 표시를 찍고, 오른쪽에 표시 고르기와 자라는 작물을 보여 줌
+UCLASS()
 class ROOT_API URootMapWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-	// 지도를 열 때 호출
-	void Refresh();
+	void SetOnClosed(TFunction<void()> InOnClosed) { OnClosed = MoveTemp(InOnClosed); }
 
 protected:
 	virtual void NativeOnInitialized() override;
+	virtual void NativeConstruct() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	UPROPERTY(BlueprintReadOnly, Category = "Map", meta = (BindWidget))
+private:
+	void CreateSide(UVerticalBox& Column);
+
+	// 지도가 있는 구역마다 탭 하나. 지금 있는 구역이 맨 앞에 옴
+	void CreateAreaTabs();
+	void ShowArea(int32 AreaIndex);
+
+	void RefreshSide();
+	void RefreshCrops();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPanelWidget> TabRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootMapView> View;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> AreaText;
 
-	// 지도 배경. MapTexture가 없는 구역에서는 디자이너에서 정한 모습 그대로 표시
-	UPROPERTY(BlueprintReadOnly, Category = "Map", meta = (BindWidget))
-	TObjectPtr<UImage> MapImage;
-
-	// 표시를 올리는 판. MapImage와 크기와 위치가 같아야 함
-	UPROPERTY(BlueprintReadOnly, Category = "Map", meta = (BindWidget))
-	TObjectPtr<UCanvasPanel> MapCanvas;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Map", meta = (ClampMin = "1"))
-	int32 MarkerFontSize = 14;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Map")
-	FLinearColor PlayerColor = FLinearColor(0.2f, 1.0f, 1.0f);
-
-private:
-	void UpdateMarkers();
-
-	// Index번째 표시를 반환. 없으면 새로 만듦
-	UTextBlock* GetMarkerText(int32 Index);
-	UTextBlock* AddMarkerText();
-	static void PlaceMarker(UTextBlock& MarkerText, const FVector2D& MapPosition);
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> StatusText;
 
 	UPROPERTY(Transient)
-	TObjectPtr<ARootMapArea> Area;
+	TObjectPtr<UVerticalBox> CropList;
 
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UTextBlock>> MarkerTexts;
+	TArray<TObjectPtr<ARootMapArea>> Areas;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> PlayerText;
+	TArray<TObjectPtr<URootButton>> AreaButtons;
 
-	// 디자이너에서 정한 배경
+	// ERootMapPinType 순서
 	UPROPERTY(Transient)
-	FSlateBrush DefaultBrush;
+	TArray<TObjectPtr<URootButton>> TypeButtons;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> TypeCounts;
+
+	TFunction<void()> OnClosed;
+	float RefreshTime = 0.0f;
 };

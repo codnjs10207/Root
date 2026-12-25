@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Farming/RootFarmTile.h"
 #include "GameFramework/Actor.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "RootBuilding.generated.h"
@@ -31,6 +32,20 @@ public:
 	// 안에 든 아이템. 저장하거나 철거할 때 사용
 	virtual TArray<FRootItemStack> GetStoredItems() const { return {}; }
 	virtual void RestoreStoredItems(const TArray<FRootItemStack>& Items) {}
+
+	// 건물마다 뜻이 다른 단계(상자의 등급, 온실의 크기 등). INDEX_NONE이면 저장할 것이 없음
+	virtual int32 GetSavedStage() const { return INDEX_NONE; }
+	virtual void RestoreSavedStage(int32 SavedStage) {}
+
+	// 건물에 딸린 밭의 상태
+	virtual TArray<FRootFarmTileState> GetTileStates() const { return {}; }
+	virtual void RestoreTileStates(const TArray<FRootFarmTileState>& States) {}
+
+	// 철거하면 돌려받는 재료. 안에 든 아이템은 빼고 셈
+	virtual TArray<FRootItemStack> GetRefund() const;
+
+	// 차지하는 칸 수. 데이터가 없으면 0
+	virtual FIntPoint GetSizeInTiles() const;
 
 protected:
 	// 생성자에서 Art/Props의 메시와 머티리얼을 이름으로 찾아 지정. 메시는 원점이 바닥에 있어야 함
