@@ -112,6 +112,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture")
 	bool bWalkable = false;
 
+	// 놓을 때 차지하는 가로세로. 0이면 메시의 크기만큼 차지함. 나무는 가지 밑에 다른 것을 놓을 수 있게 줄기 둘레만 적음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture", meta = (Units = "cm"))
+	FVector2D FootprintSize = FVector2D::ZeroVector;
+
 	// 풍차의 날개처럼 앞을 보고 도는 부분. 비워 두면 움직이지 않음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture")
 	TObjectPtr<UStaticMesh> SpinMesh;
@@ -150,5 +154,6 @@ public:
 	float SurfaceRoughness = 0.8f;
 
 	bool IsFurniture() const { return BuyPrice > 0 || bGift; }
+	bool HasOwnFootprint() const { return FootprintSize.X > 0.0 && FootprintSize.Y > 0.0; }
 	bool IsWallItem() const { return Placement == ERootPlacement::Wall; }
 };

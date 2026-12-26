@@ -402,8 +402,8 @@ void URootBuildComponent::SetFurnitureFootprint(const URootBuildableData& Data)
 	// 가구는 칸에 맞추지 않고 메시의 크기만큼 자리를 차지함
 	const FBox Bounds = Data.Mesh->GetBoundingBox();
 	Footprint.Tiles = FIntPoint::ZeroValue;
-	Footprint.Center = FVector2D(Bounds.GetCenter());
-	Footprint.HalfSize = FVector2D(Bounds.GetExtent());
+	Footprint.Center = Data.HasOwnFootprint() ? FVector2D::ZeroVector : FVector2D(Bounds.GetCenter());
+	Footprint.HalfSize = Data.HasOwnFootprint() ? Data.FootprintSize * 0.5 : FVector2D(Bounds.GetExtent());
 	Footprint.Height = Data.bWalkable ? 0.0 : Bounds.Max.Z;
 }
 
@@ -990,6 +990,11 @@ URootBuildComponent::FFootprint URootBuildComponent::MeasureTarget() const
 	{
 		// 가구와 양탄자는 메시의 크기 그대로 씀
 		Result.Height = Building->GetData()->bWalkable ? 0.0 : Result.Height;
+		if (Building->GetData()->HasOwnFootprint())
+		{
+			Result.Center = FVector2D::ZeroVector;
+			Result.HalfSize = Building->GetData()->FootprintSize * 0.5;
+		}
 	}
 	else if (Building || bFarm)
 	{
