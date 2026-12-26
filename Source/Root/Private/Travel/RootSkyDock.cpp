@@ -16,6 +16,7 @@
 #include "Museum/RootMuseumReward.h"
 #include "Pet/RootPet.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootGuideComponent.h"
 #include "UI/RootMenuWidget.h"
 #include "UI/RootVoyageWidget.h"
 #include "UObject/ConstructorHelpers.h"
@@ -82,6 +83,7 @@ void ARootSkyDock::BeginPlay()
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnSkyshipChanged.AddUObject(this, &ARootSkyDock::UpdateShip);
+		RootGameState->GetGuide()->OnGuideChanged.AddUObject(this, &ARootSkyDock::UpdateShip);
 	}
 	UpdateShip();
 }
@@ -92,6 +94,7 @@ void ARootSkyDock::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnSkyshipChanged.RemoveAll(this);
+		RootGameState->GetGuide()->OnGuideChanged.RemoveAll(this);
 	}
 
 	Super::EndPlay(EndPlayReason);
@@ -154,10 +157,24 @@ FText ARootSkyDock::GetShipName() const
 		: FText::GetEmpty();
 }
 
+bool ARootSkyDock::HasFerry() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	return RootGameState && RootGameState->GetSkyshipStage() == 0
+		&& (Place == ERootSkyPlace::Plaza || RootGameState->GetGuide()->IsFerryWaiting());
+}
+
+FText ARootSkyDock::GetFerryName()
+{
+	return LOCTEXT("FerryName", "관제소의 마중선");
+}
+
 void ARootSkyDock::UpdateShip()
 {
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-	const int32 StageIndex = RootGameState ? RootGameState->GetSkyshipStage() - 1 : INDEX_NONE;
+
+	// 마중선은 가장 작은 하늘선과 같은 모양
+	const int32 StageIndex = HasFerry() ? 0 : (RootGameState ? RootGameState->GetSkyshipStage() - 1 : INDEX_NONE);
 	Ship->SetStaticMesh(Stages.IsValidIndex(StageIndex) ? Stages[StageIndex].Mesh : nullptr);
 	Ship->EmptyOverrideMaterials();
 	if (!Ship->GetStaticMesh() || !RootGameState->IsSkyshipGolden())
@@ -184,6 +201,10 @@ bool ARootSkyDock::CanPaintGold() const
 
 FText ARootSkyDock::GetInteractionText(const APawn* Interactor) const
 {
+	if (HasFerry())
+	{
+		return LOCTEXT("BoardFerry", "마중선에 타기");
+	}
 	return GetShipName().IsEmpty() ? LOCTEXT("Build", "하늘선 만들기") : LOCTEXT("Board", "하늘선에 타기");
 }
 
@@ -195,7 +216,7 @@ void ARootSkyDock::Interact(APawn* Interactor)
 		return;
 	}
 
-	if (GetShipName().IsEmpty())
+	if (GetShipName().IsEmpty() && !HasFerry())
 	{
 		OpenBuildMenu(Interactor);
 		return;

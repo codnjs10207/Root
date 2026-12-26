@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Building/RootBuildableData.h"
 #include "GameFramework/Actor.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "RootCabinInterior.generated.h"
@@ -11,6 +12,7 @@ class ARootDoor;
 class ARootMirror;
 class ARootPlayerState;
 class UInstancedStaticMeshComponent;
+class UMaterialInterface;
 class UPointLightComponent;
 class UStaticMesh;
 
@@ -62,6 +64,13 @@ public:
 	FTransform GetMirrorPlacement() const;
 	void SetMirrorPlacement(const FTransform& Placement);
 
+	// 바라본 벽에 물건을 걸 자리. Bounds는 물건의 메시 크기. 자리는 늘 구해 주고, 창이나 문에 가리면 false 반환
+	bool FindWallMount(const FVector& Point, const FVector& Normal, const FBox& Bounds, FTransform& OutPlacement) const;
+
+	// 벽지나 바닥을 바르고 전에 있던 것을 반환. nullptr을 바르면 처음 모습으로 돌아감
+	URootBuildableData* SetSurface(ERootRoomSurface Surface, URootBuildableData* NewData);
+	URootBuildableData* GetSurface(ERootRoomSurface Surface) const;
+
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
@@ -89,10 +98,33 @@ private:
 		Count
 	};
 
+	// 방 안에서 보는 네 벽. 뒷벽은 -X쪽, 왼쪽 벽은 -Y쪽
+	enum class EWall : uint8
+	{
+		Back,
+		Front,
+		Left,
+		Right,
+		Count
+	};
+
 	static constexpr int32 MaxLampCount = 3;
 
 	void BuildRoom();
 	void AddPiece(EPiece Piece, const FVector& Location, float Yaw);
+
+	int32 GetWallTileCount(EWall Wall) const;
+	EPiece GetWallPiece(EWall Wall, int32 Index) const;
+
+	// 벽의 가운데 바닥. +X가 방 안쪽
+	FTransform GetWallFrame(EWall Wall) const;
+	FTransform GetWallPieceTransform(EWall Wall, int32 Index) const;
+
+	void CoverWallPiece(EPiece Piece, const FTransform& PieceTransform);
+	void CoverWith(UInstancedStaticMeshComponent& Cover, const URootBuildableData* Data);
+
+	// 집이 넓어져 밀려난 벽에 걸린 것을 다시 걺. 걸 수 없게 된 것은 내 가구로 돌아감
+	void RehangWallItems(ARootPlayerState& User);
 	void PlaceFixtures();
 	FVector2D GetHalfSize() const;
 	FTransform GetDefaultMirrorPlacement() const;
@@ -106,6 +138,23 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Cabin")
 	TArray<TObjectPtr<UPointLightComponent>> LampLights;
+
+	// 벽과 바닥 위에 얇게 덧씌우는 면. 바른 것이 없으면 숨김
+	UPROPERTY(VisibleAnywhere, Category = "Cabin")
+	TObjectPtr<UInstancedStaticMeshComponent> WallCover;
+
+	UPROPERTY(VisibleAnywhere, Category = "Cabin")
+	TObjectPtr<UInstancedStaticMeshComponent> FloorCover;
+
+	// Pattern, Origin, FloorAmount, Roughness 파라미터가 있어야 함
+	UPROPERTY(EditDefaultsOnly, Category = "Cabin")
+	TObjectPtr<UMaterialInterface> SurfaceMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootBuildableData> Wallpaper;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootBuildableData> Flooring;
 
 	UPROPERTY(VisibleAnywhere, Category = "Cabin")
 	TObjectPtr<UPointLightComponent> WindowLight;

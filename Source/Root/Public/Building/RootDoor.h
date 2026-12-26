@@ -20,6 +20,7 @@ public:
 	static ARootDoor* Spawn(AActor& Owner, const FTransform& RelativeTransform, const FText& Prompt);
 
 	void SetOtherSide(ARootDoor* NewOtherSide) { OtherSide = NewOtherSide; }
+	FName GetBuildingId() const { return BuildingId; }
 	void SetStandDistance(float NewStandDistance) { StandDistance = NewStandDistance; }
 
 	// 이 문 앞에 서게 함
@@ -39,6 +40,10 @@ protected:
 
 	UPROPERTY(EditInstanceOnly, Category = "Door")
 	FText PromptText;
+
+	// 들어가면 퀘스트에 알릴 건물의 이름. 광장 건물의 바깥문에만 지정
+	UPROPERTY(EditInstanceOnly, Category = "Door")
+	FName BuildingId;
 
 	// 드나든 사람이 서는 곳까지의 거리. 방 안쪽 문은 등 뒤의 벽에 카메라가 붙지 않게 더 멀리 둠
 	UPROPERTY(EditInstanceOnly, Category = "Door", meta = (Units = "cm"))

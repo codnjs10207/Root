@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Festival/RootFestival.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "RootLetterData.generated.h"
 
@@ -14,7 +15,10 @@ enum class ERootLetterTrigger : uint8
 	Day UMETA(DisplayName = "정해진 날"),
 	RestoredPower UMETA(DisplayName = "복구한 동력선 수"),
 	SkyshipStage UMETA(DisplayName = "하늘선 단계"),
-	Exhibits UMETA(DisplayName = "전시한 유물 수")
+	Exhibits UMETA(DisplayName = "전시한 유물 수"),
+	Festival UMETA(DisplayName = "다가오는 축제"),
+	KeeperStory UMETA(DisplayName = "첫 관리인의 이야기를 모두 봄 (1)"),
+	Friends UMETA(DisplayName = "하트 4칸 이상인 주민 수")
 };
 
 // 우체통으로 오는 편지 한 통
@@ -43,6 +47,10 @@ public:
 	// 조건의 값이 이 수 이상이 된 다음 날 아침에 도착
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Letter", meta = (ClampMin = "1"))
 	int32 RequiredValue = 1;
+
+	// Trigger가 다가오는 축제일 때 초대하는 축제. 같은 축제가 열릴 때마다 다시 옴
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Letter", meta = (EditCondition = "Trigger == ERootLetterTrigger::Festival"))
+	ERootFestival Festival = ERootFestival::None;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Gift", meta = (ClampMin = "0"))
 	int32 GiftCoins = 0;

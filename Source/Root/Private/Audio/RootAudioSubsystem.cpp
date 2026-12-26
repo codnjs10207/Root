@@ -21,11 +21,13 @@ namespace
 	{
 		TEXT("Footstep"), TEXT("Swing"), TEXT("Hit"), TEXT("Dash"), TEXT("Plant"), TEXT("Water"), TEXT("Harvest"), TEXT("Coin"),
 		TEXT("Button"), TEXT("Window"), TEXT("Door"), TEXT("Craft"), TEXT("Pet"), TEXT("Thunder"), TEXT("TitanStep"),
-		TEXT("BirdSong"), TEXT("BirdFly"), TEXT("Sip"), TEXT("Bite"), TEXT("Paper"), TEXT("Radio")
+		TEXT("BirdSong"), TEXT("BirdFly"), TEXT("Sip"), TEXT("Bite"), TEXT("Paper"), TEXT("Radio"),
+		TEXT("TitanVoice"), TEXT("MemoryChime"), TEXT("Pickup"), TEXT("Land"), TEXT("Portal")
 	};
 	static_assert(UE_ARRAY_COUNT(RootSoundNames) == static_cast<int32>(ERootSound::Count));
 
-	const TCHAR* RootMusicNames[] = { TEXT("Title"), TEXT("Farm"), TEXT("Dungeon"), TEXT("Plaza"), TEXT("PlazaNight") };
+	const TCHAR* RootMusicNames[] = { TEXT("Title"), TEXT("Farm"), TEXT("Dungeon"), TEXT("Plaza"), TEXT("PlazaNight"),
+		TEXT("FestivalLantern"), TEXT("FestivalRace"), TEXT("FestivalHarvest"), TEXT("FestivalBall") };
 	static_assert(UE_ARRAY_COUNT(RootMusicNames) == static_cast<int32>(ERootMusic::Count));
 
 	USoundWave* FindSoundAsset(const TCHAR* Folder, const TCHAR* Prefix, const TCHAR* Name)
@@ -106,12 +108,12 @@ void URootAudioSubsystem::PlayAt(const UObject* Source, ERootSound Sound, const 
 	}
 }
 
-void URootAudioSubsystem::PlaySoundAt(USoundBase* Sound, const FVector& Location) const
+void URootAudioSubsystem::PlaySoundAt(USoundBase* Sound, const FVector& Location, USoundAttenuation* Reach) const
 {
 	if (Sound)
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, FRotator::ZeroRotator,
-			URootUserSettings::Get().GetEffectVolume(), 1.0f, 0.0f, Attenuation);
+			URootUserSettings::Get().GetEffectVolume(), 1.0f, 0.0f, Reach ? Reach : Attenuation.Get());
 	}
 }
 
@@ -151,8 +153,23 @@ void URootAudioSubsystem::StopPerformance()
 	}
 }
 
+FName URootAudioSubsystem::GetMusicName(ERootMusic Music)
+{
+	return Music < ERootMusic::Count ? FName(RootMusicNames[static_cast<int32>(Music)]) : NAME_None;
+}
+
+void URootAudioSubsystem::SetJukeboxMusic(ERootMusic NewMusic)
+{
+	// 바뀐 곡은 다음에 SetMusic이 불릴 때 나옴
+	JukeboxMusic = NewMusic;
+}
+
 void URootAudioSubsystem::SetMusic(ERootMusic NewMusic)
 {
+	if (NewMusic == ERootMusic::Farm && JukeboxMusic != ERootMusic::None)
+	{
+		NewMusic = JukeboxMusic;
+	}
 	if (CurrentMusic == NewMusic)
 	{
 		return;

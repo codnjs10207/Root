@@ -1,13 +1,17 @@
 #include "Dungeon/RootPortal.h"
 
+#include "Audio/RootAudioSubsystem.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Effect/RootSuctionComponent.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
 #include "Map/RootMapMarkerComponent.h"
 #include "Materials/MaterialInterface.h"
+#include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -17,11 +21,15 @@ namespace
 {
 	// SM_Portal에서 소용돌이의 한가운데
 	const FVector RootPortalCenter(0.0, 0.0, 121.0);
+
+	// 바람 줄기가 도는 범위. 카메라가 이 안에 있으면 화면이 푸른 줄기로 덮임
+	constexpr double RootPortalWindRadius = 190.0;
+	constexpr double RootPortalWindDepth = 140.0;
 }
 
 ARootPortal::ARootPortal()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
 	DestinationName = LOCTEXT("DefaultDestination", "거신 내부");
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
@@ -73,12 +81,73 @@ void ARootPortal::Interact(APawn* Interactor)
 		return;
 	}
 
-	const FRotator Facing(0.0f, Destination->GetActorRotation().Yaw, 0.0f);
-	if (Interactor->TeleportTo(Destination->GetActorLocation(), Facing) && Interactor->GetController())
+	const bool bStarted = ARootPlayerController::PassThroughDark(*Interactor,
+		[WeakThis = TWeakObjectPtr<ARootPortal>(this), Traveler = TWeakObjectPtr<APawn>(Interactor)]()
+		{
+			if (WeakThis.IsValid() && Traveler.IsValid())
+			{
+				WeakThis->Transport(*Traveler);
+			}
+		});
+	if (bStarted)
 	{
-		Interactor->GetController()->SetControlRotation(Facing);
+		URootAudioSubsystem::Play(this, ERootSound::Portal, 0.8f, 0.04f);
+	}
+}
+
+void ARootPortal::Transport(APawn& Traveler)
+{
+	if (!Destination)
+	{
+		return;
+	}
+
+	const FRotator Facing(0.0f, Destination->GetActorRotation().Yaw, 0.0f);
+	if (Traveler.TeleportTo(Destination->GetActorLocation(), Facing) && Traveler.GetController())
+	{
+		Traveler.GetController()->SetControlRotation(Facing);
 		URootQuestComponent::Report(this, ERootQuestGoal::UsePortal);
 	}
+}
+
+void ARootPortal::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	const bool bShowWind = !IsBlockingView();
+	if (bShowWind != CyanWind->IsVisible())
+	{
+		// 고리 가운데의 소용돌이 판도 화면을 덮으므로 함께 숨김
+		for (USceneComponent* Part : std::initializer_list<USceneComponent*>{ Mesh, CyanWind, VioletWind, Scraps })
+		{
+			Part->SetVisibility(bShowWind);
+		}
+	}
+}
+
+bool ARootPortal::IsBlockingView() const
+{
+	const APlayerController* Viewer = GetWorld()->GetFirstPlayerController();
+	const APawn* ViewedPawn = Viewer ? Viewer->GetPawn() : nullptr;
+	if (!ViewedPawn || !Viewer->PlayerCameraManager || Viewer->GetViewTarget() != ViewedPawn)
+	{
+		return false;
+	}
+
+	const FVector Eye = GetActorTransform().InverseTransformPosition(Viewer->PlayerCameraManager->GetCameraLocation()) - RootPortalCenter;
+	if (FMath::Abs(Eye.X) < RootPortalWindDepth && FVector2D(Eye.Y, Eye.Z).Size() < RootPortalWindRadius)
+	{
+		return true;
+	}
+
+	// 카메라와 플레이어 사이에 문이 있으면 플레이어가 줄기에 가림
+	const FVector Body = GetActorTransform().InverseTransformPosition(ViewedPawn->GetActorLocation()) - RootPortalCenter;
+	if (Eye.X * Body.X >= 0.0)
+	{
+		return false;
+	}
+	const FVector Crossing = FMath::Lerp(Eye, Body, Eye.X / (Eye.X - Body.X));
+	return FVector2D(Crossing.Y, Crossing.Z).Size() < RootPortalWindRadius;
 }
 
 FText ARootPortal::GetInteractionText(const APawn* Interactor) const

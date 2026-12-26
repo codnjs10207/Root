@@ -24,6 +24,8 @@ public:
 
 	AActor* GetDestination() const { return Destination; }
 
+	virtual void Tick(float DeltaSeconds) override;
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Portal")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -51,4 +53,10 @@ protected:
 	// 안내 문구에 쓰는 이름 (예: "거신 내부")
 	UPROPERTY(EditAnywhere, Category = "Portal")
 	FText DestinationName;
+
+private:
+	void Transport(APawn& Traveler);
+
+	// 카메라가 바람 줄기 속에 있거나 줄기가 플레이어를 가리는지
+	bool IsBlockingView() const;
 };

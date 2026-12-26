@@ -13,7 +13,10 @@ class URootFarmToolComponent;
 class URootHealthComponent;
 class URootInteractionComponent;
 class URootWeatherData;
+class URootWindComponent;
+class URootWorkMotionComponent;
 class URootSitComponent;
+class URootTalkCameraComponent;
 class USpringArmComponent;
 struct FInputActionValue;
 
@@ -32,6 +35,7 @@ public:
 	const URootAppearanceComponent* GetAppearance() const { return Appearance; }
 	URootFarmToolComponent* GetFarmTool() const { return FarmTool; }
 	URootSitComponent* GetSitting() const { return Sitting; }
+	URootTalkCameraComponent* GetTalkCamera() const { return TalkCamera; }
 
 	// 웅덩이처럼 Source 안에 있는 동안 이동 속도를 바꿈. 겹치면 가장 느린 것을 적용
 	void SetSpeedModifier(const AActor* Source, float Scale);
@@ -41,6 +45,7 @@ public:
 
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void TeleportSucceeded(bool bIsATest) override;
+	virtual void Landed(const FHitResult& Hit) override;
 	virtual void DisableInput(APlayerController* PlayerController) override;
 
 protected:
@@ -52,6 +57,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<UCameraComponent> Camera;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<URootTalkCameraComponent> TalkCamera;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
 	TObjectPtr<URootInteractionComponent> Interaction;
@@ -76,6 +84,14 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Leisure")
 	TObjectPtr<URootSitComponent> Sitting;
+
+	// 강풍에 밀리는 일
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Weather")
+	TObjectPtr<URootWindComponent> Wind;
+
+	// 심기, 물 주기, 수확, 줍기 동작
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Farming")
+	TObjectPtr<URootWorkMotionComponent> WorkMotion;
 
 	// 이만큼 걸을 때마다 발소리가 한 번 남
 	UPROPERTY(EditDefaultsOnly, Category = "Audio", meta = (ClampMin = "10", Units = "cm"))
@@ -104,6 +120,9 @@ private:
 	// 퀵슬롯에서 고른 무기를 팔에 보여 줌
 	void UpdateWeapon();
 
+	// 디딘 발 뒤로 먼지를 일으킴
+	void ShowStepDust();
+
 	// 거울에서 고른 색과 장식을 보여 줌
 	void UpdateAppearance();
 
@@ -120,4 +139,5 @@ private:
 
 	TMap<TWeakObjectPtr<const AActor>, float> SpeedModifiers;
 	float WalkedDistance = 0.0f;
+	bool bLeftStep = false;
 };

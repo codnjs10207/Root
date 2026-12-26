@@ -74,24 +74,35 @@ void ARootWorkbench::BuildMenu(URootMenuWidget& Menu, ARootCharacter* User) cons
 	Menu.AddHeader(LOCTEXT("CraftHeader", "제작"));
 	for (const URootRecipeData* Recipe : Recipes)
 	{
-		if (!Recipe || Recipe->Result.IsEmpty())
+		if (Recipe)
 		{
-			continue;
+			AddRecipe(Menu, *Recipe, *User);
 		}
-
-		Menu.AddEntry(
-			FText::Format(LOCTEXT("Result", "{0} {1}개"), Recipe->Result.Item->DisplayName, FText::AsNumber(Recipe->Result.Count)),
-			URootInventoryComponent::DescribeItems(Recipe->Ingredients),
-			Inventory->HasItems(Recipe->Ingredients) && Inventory->HasSpaceFor(Recipe->Result.Item, Recipe->Result.Count),
-			[WeakUser, Recipe]()
-			{
-				if (WeakUser.IsValid())
-				{
-					Craft(*Recipe, *WeakUser);
-				}
-			},
-			FText::GetEmpty(), Recipe->Result.Item->Icon);
 	}
+}
+
+void ARootWorkbench::AddRecipe(URootMenuWidget& Menu, const URootRecipeData& Recipe, ARootCharacter& User)
+{
+	const ARootPlayerState* RootPlayerState = User.GetPlayerState<ARootPlayerState>();
+	if (!RootPlayerState || Recipe.Result.IsEmpty())
+	{
+		return;
+	}
+
+	const URootInventoryComponent* Inventory = RootPlayerState->GetInventory();
+	const URootItemData* Item = Recipe.Result.Item;
+	Menu.AddEntry(
+		FText::Format(LOCTEXT("Result", "{0} {1}개"), Item->DisplayName, FText::AsNumber(Recipe.Result.Count)),
+		URootInventoryComponent::DescribeItems(Recipe.Ingredients),
+		Inventory->HasItems(Recipe.Ingredients) && Inventory->HasSpaceFor(Recipe.Result.Item, Recipe.Result.Count),
+		[WeakUser = TWeakObjectPtr<ARootCharacter>(&User), WeakRecipe = TWeakObjectPtr<const URootRecipeData>(&Recipe)]()
+		{
+			if (WeakUser.IsValid() && WeakRecipe.IsValid())
+			{
+				Craft(*WeakRecipe, *WeakUser);
+			}
+		},
+		FText::GetEmpty(), Item->Icon);
 }
 
 void ARootWorkbench::Craft(const URootRecipeData& Recipe, const ARootCharacter& User)

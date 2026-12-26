@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Festival/RootFestival.h"
 #include "GameFramework/Character.h"
 #include "Interaction/RootInteractable.h"
 #include "RootResident.generated.h"
@@ -52,6 +53,13 @@ public:
 	// 대화하는 동안 걸음을 멈추고 상대를 봄
 	void StartTalk(const APawn& Visitor);
 	void EndTalk();
+	bool IsTalking() const { return TalkingTo.IsValid(); }
+
+	// 무도회에서 춤출 수 있는지. 말을 나누는 동안에는 추지 않음
+	bool CanDance() const;
+
+	// 춤추는 동안에는 스스로 걷지 않음. 자리는 ARootDanceFloor가 옮김
+	void SetDancing(bool bNewDancing);
 
 	// 한 번 재생하고 기본 자세로 돌아감
 	void PlayGesture(UAnimSequenceBase* Animation);
@@ -66,12 +74,19 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Resident")
 	TArray<FRootResidentStop> Stops;
 
+	// 축제 날에 머무는 자리. StartHour부터 하루가 끝날 때까지 있음
+	UPROPERTY(EditAnywhere, Category = "Resident")
+	TMap<ERootFestival, FRootResidentStop> FestivalStops;
+
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
 	TObjectPtr<URootMapMarkerComponent> MapMarker;
 
 private:
 	void ApplyBody();
 	const FRootResidentStop& GetCurrentStop() const;
+
+	// 오늘의 축제에 머무는 자리. 축제가 없거나 아직 갈 때가 아니면 nullptr
+	const FRootResidentStop* GetFestivalStop() const;
 
 	// 쉴 만큼 쉬었으면 머무는 곳 안의 다른 자리로 걸어감
 	void Think();
@@ -80,12 +95,20 @@ private:
 	// 걸어서 갈 수 없는 자리로 바뀌었으면 옮기고 true 반환
 	bool MoveToFarStop(const FRootResidentStop& Stop);
 
+	// 플레이어가 멀리 있을 때만 그 자리로 옮기고 true 반환
+	bool AppearAt(const FRootResidentStop& Stop);
+
 	// 처음 놓인 자리. Stops의 위치는 여기서부터 잼
 	FTransform HomeTransform;
+	bool bHomeKnown = false;
 	FRootResidentStop HomeStop;
 
 	// 지금 건물 안에 있는지
 	bool bIsIndoors = false;
+	bool bDancing = false;
+
+	// 머무는 곳에 닿지 못한 채 걸은 횟수
+	int32 FailedWalks = 0;
 
 	TWeakObjectPtr<const APawn> TalkingTo;
 	FTimerHandle ThinkTimerHandle;

@@ -2,6 +2,7 @@
 
 #include "Combat/RootArmoryComponent.h"
 #include "Combat/RootHealthComponent.h"
+#include "Combat/RootWeaponData.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootSleepComponent.h"
@@ -15,9 +16,12 @@
 #include "Leisure/RootLeisureComponent.h"
 #include "Mail/RootLetterData.h"
 #include "Mail/RootMailComponent.h"
+#include "Memory/RootMemoryComponent.h"
+#include "Memory/RootTitanData.h"
 #include "Pet/RootPet.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootErrandComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Resident/RootAffinityComponent.h"
 #include "Save/RootSaveSubsystem.h"
@@ -55,6 +59,8 @@ void ARootGameMode::InitGameState()
 		RootGameState->GetCommissions()->SetGoods(CommissionGoods);
 		RootGameState->GetMail()->SetLetters(Letters);
 		RootGameState->GetAffinity()->Setup(Residents, PartnerRing);
+		RootGameState->GetErrands()->SetErrands(Errands);
+		RootGameState->GetMemories()->Setup(Titan);
 	}
 }
 
@@ -72,6 +78,8 @@ void ARootGameMode::StartPlay()
 			RootGameState->SetForecast(Today, MakeForecast(Today.Heading));
 		}
 		RootGameState->GetQuests()->Start();
+		RootGameState->GetErrands()->Start();
+		RootGameState->GetMemories()->Start();
 		RootGameState->GetMail()->Deliver();
 	}
 	GrantStartingWeapon();
@@ -192,11 +200,23 @@ void ARootGameMode::AdvanceDay()
 	// 작물은 지난 날의 날씨로 자라야 하므로 날짜를 먼저 넘긴 뒤 날씨를 바꿈
 	RootGameState->AdvanceDay();
 	const FRootForecast Today = RootGameState->GetTomorrow();
-	RootGameState->SetForecast(Today,
-		RootGameState->IsSettled() ? MakeSettledForecast(Today.Heading) : MakeForecast(Today.Heading));
+	FRootForecast Tomorrow = RootGameState->IsSettled() ? MakeSettledForecast(Today.Heading) : MakeForecast(Today.Heading);
+	Tomorrow.Weather = PickSecretWeather(Tomorrow.Weather);
+	RootGameState->SetForecast(Today, Tomorrow);
 	RootGameState->GetCommissions()->HandleNewDay(RootGameState->GetCurrentDay());
 	RootGameState->GetMail()->Deliver();
 	ApplyWeather(Today.Weather);
+}
+
+void ARootGameMode::ClearWeather()
+{
+	if (ARootGameState* RootGameState = GetGameState<ARootGameState>())
+	{
+		FRootForecast Today = RootGameState->GetToday();
+		Today.Weather = nullptr;
+		RootGameState->SetForecast(Today, RootGameState->GetTomorrow());
+		ApplyWeather(nullptr);
+	}
 }
 
 void ARootGameMode::SettleIn(URootWeatherData* Region)
@@ -295,13 +315,24 @@ void ARootGameMode::RestorePower(FName PowerId)
 	}
 }
 
-void ARootGameMode::DropRareItems(const AActor& Enemy) const
+void ARootGameMode::DropRareItems(const AActor& Enemy, const ARootPlayerState* Killer, float WeaponScale) const
 {
 	const ARootGameState* RootGameState = GetGameState<ARootGameState>();
 	const float ChanceScale = RootGameState && RootGameState->IsNight() ? NightDropScale : 1.0f;
 	for (const FRootRareDrop& Drop : RareDrops)
 	{
-		if (Drop.Item && FMath::FRand() < Drop.Chance * ChanceScale)
+		if (!Drop.Item)
+		{
+			continue;
+		}
+
+		const bool bWeapon = Drop.Item->WeaponData != nullptr;
+		if (bWeapon && Killer && Killer->GetInventory()->GetItemCount(Drop.Item) > 0)
+		{
+			continue;
+		}
+
+		if (FMath::FRand() < Drop.Chance * ChanceScale * (bWeapon ? WeaponScale : 1.0f))
 		{
 			FRootItemStack Stack;
 			Stack.Item = Drop.Item;
@@ -362,8 +393,11 @@ void ARootGameMode::DropRelic(const AActor& Mineral) const
 {
 	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
 	const ARootPlayerState* RootPlayerState = Player ? Player->GetPlayerState<ARootPlayerState>() : nullptr;
-	const float ChanceScale = RootPlayerState ? RootPlayerState->GetLeisure()->GetRelicChanceScale() : 1.0f;
-	if (FMath::FRand() >= RelicChance * ChanceScale)
+	const ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
+	const float LeisureScale = RootPlayerState ? RootPlayerState->GetLeisure()->GetRelicChanceScale() : 1.0f;
+	const float WeatherScale = Weather ? Weather->RelicChanceScale : 1.0f;
+	if (FMath::FRand() >= RelicChance * LeisureScale * WeatherScale)
 	{
 		return;
 	}
@@ -398,6 +432,18 @@ URootWeatherData* ARootGameMode::PickRandomWeather() const
 	}
 
 	return WeatherPool[FMath::RandRange(0, WeatherPool.Num() - 1)];
+}
+
+URootWeatherData* ARootGameMode::PickSecretWeather(URootWeatherData* Weather) const
+{
+	const ARootGameState* RootGameState = GetGameState<ARootGameState>();
+	const bool bKeeperWaiting = RootGameState->GetAffinity()->IsKeeperStoryReady()
+		&& !RootGameState->GetQuests()->HasRecord(ERootQuestGoal::SeeSecret, RootSecret::KeeperShadow);
+	if (KeeperWeather && bKeeperWaiting && FMath::FRand() < KeeperWeatherChance)
+	{
+		return KeeperWeather;
+	}
+	return RareWeather && FMath::FRand() < RareWeatherChance ? RareWeather.Get() : Weather;
 }
 
 FRootForecast ARootGameMode::MakeForecast(float PreviousHeading) const

@@ -65,6 +65,10 @@ struct FRootBond
 	// 이야기에서 고른 대답의 번호. 고른 순서
 	UPROPERTY()
 	TArray<int32> Choices;
+
+	// 이 주민의 가구를 이미 받았는지
+	UPROPERTY()
+	bool bFurnitureGiven = false;
 };
 
 USTRUCT()
@@ -98,6 +102,12 @@ public:
 	const FRootBond* FindBond(const URootResidentData* Resident) const;
 	int32 GetHearts(const URootResidentData* Resident) const;
 
+	// 첫 관리인의 일을 아는 주민들의 이야기를 모두 봤는지
+	bool IsKeeperStoryReady() const;
+
+	// 하트가 MinHearts 이상인 주민의 수
+	int32 CountFriends(int32 MinHearts) const;
+
 	// 다음 하트까지 채운 정도. 0~1
 	float GetHeartProgress(const URootResidentData& Resident) const;
 	URootResidentData* GetPartner() const { return State.Partner; }
@@ -126,6 +136,9 @@ public:
 	// 가방에서 한 개를 빼서 주고, 주민이 하는 말을 반환. 줄 수 없으면 아무것도 빼지 않고 그 까닭을 반환
 	TArray<FRootTalkLine> Give(URootResidentData& Resident, URootItemData& Item, ARootPlayerState& Player, ERootGiftTaste& OutTaste);
 
+	// 지금 조건에 맞는 일상 대화. 고른 것은 Bond의 최근 대화에 적음
+	TArray<FRootTalkLine> PickSmallTalk(FRootBond& Bond) const;
+
 	const FRootAffinityState& GetState() const { return State; }
 	void RestoreState(const FRootAffinityState& SavedState);
 
@@ -145,7 +158,6 @@ private:
 	FRootTalkLine MakeFavorTask(const URootResidentData& Resident) const;
 	static int32 GetPointsPerHeart(const URootResidentData& Resident);
 	void AddPoints(FRootBond& Bond, int32 Points);
-	TArray<FRootTalkLine> PickSmallTalk(FRootBond& Bond) const;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<URootResidentData>> Residents;

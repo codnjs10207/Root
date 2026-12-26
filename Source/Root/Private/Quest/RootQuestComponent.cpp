@@ -17,13 +17,26 @@ URootQuestComponent::URootQuestComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-void URootQuestComponent::Report(const UObject* Source, ERootQuestGoal Goal, UPrimaryDataAsset* Target, int32 Count)
+void URootQuestComponent::Report(const UObject* Source, ERootQuestGoal Goal, UPrimaryDataAsset* Target, int32 Count, FName Place)
 {
 	const UWorld* World = Source ? Source->GetWorld() : nullptr;
 	if (const ARootGameState* RootGameState = World ? World->GetGameState<ARootGameState>() : nullptr)
 	{
-		RootGameState->GetQuests()->AddRecord(Goal, Target, Count);
+		RootGameState->GetQuests()->AddRecord(Goal, Target, Count, Place);
 	}
+}
+
+bool URootQuestComponent::FindSecret(const UObject* Source, FName Secret)
+{
+	const UWorld* World = Source ? Source->GetWorld() : nullptr;
+	const ARootGameState* RootGameState = World ? World->GetGameState<ARootGameState>() : nullptr;
+	if (Secret.IsNone() || !RootGameState || RootGameState->GetQuests()->HasRecord(ERootQuestGoal::SeeSecret, Secret))
+	{
+		return false;
+	}
+
+	Report(Source, ERootQuestGoal::SeeSecret, nullptr, 1, Secret);
+	return true;
 }
 
 const ARootGameState* URootQuestComponent::GetGameState() const
@@ -39,17 +52,18 @@ void URootQuestComponent::Start()
 	UpdateQuests();
 }
 
-void URootQuestComponent::AddRecord(ERootQuestGoal Goal, UPrimaryDataAsset* Target, int32 Count)
+void URootQuestComponent::AddRecord(ERootQuestGoal Goal, UPrimaryDataAsset* Target, int32 Count, FName Place)
 {
-	FRootQuestRecord* Record = State.Records.FindByPredicate([Goal, Target](const FRootQuestRecord& Candidate)
+	FRootQuestRecord* Record = State.Records.FindByPredicate([Goal, Target, Place](const FRootQuestRecord& Candidate)
 	{
-		return Candidate.Goal == Goal && Candidate.Target.Get() == Target;
+		return Candidate.Goal == Goal && Candidate.Target.Get() == Target && Candidate.Place == Place;
 	});
 	if (!Record)
 	{
 		Record = &State.Records.AddDefaulted_GetRef();
 		Record->Goal = Goal;
 		Record->Target = Target;
+		Record->Place = Place;
 	}
 
 	Record->Count += Count;
@@ -59,6 +73,12 @@ void URootQuestComponent::AddRecord(ERootQuestGoal Goal, UPrimaryDataAsset* Targ
 bool URootQuestComponent::HasRecord(ERootQuestGoal Goal) const
 {
 	return State.Records.ContainsByPredicate([Goal](const FRootQuestRecord& Record) { return Record.Goal == Goal; });
+}
+
+bool URootQuestComponent::HasRecord(ERootQuestGoal Goal, FName Place) const
+{
+	return State.Records.ContainsByPredicate(
+		[Goal, Place](const FRootQuestRecord& Record) { return Record.Goal == Goal && Record.Place == Place; });
 }
 
 const URootQuestData* URootQuestComponent::GetCurrentQuest() const
@@ -94,6 +114,14 @@ int32 URootQuestComponent::GetProgress(const FRootQuestObjective& Objective) con
 	if (Objective.Goal == ERootQuestGoal::RestorePower)
 	{
 		return GetGameState()->IsPowerRestored(Objective.PowerId) ? Objective.Count : 0;
+	}
+
+	if (Objective.bDistinct)
+	{
+		// 대상마다 기록이 하나씩 있음
+		const int32 Kinds = State.Records.FilterByPredicate(
+			[&Objective](const FRootQuestRecord& Record) { return Record.Goal == Objective.Goal; }).Num();
+		return FMath::Min(Kinds, Objective.Count);
 	}
 
 	// 퀘스트를 받기 전에 한 행동도 셈. 이미 한 일을 다시 시키지 않기 위함

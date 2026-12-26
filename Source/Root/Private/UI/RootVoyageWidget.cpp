@@ -9,6 +9,8 @@
 #include "Components/HorizontalBoxSlot.h"
 #include "Components/Image.h"
 #include "Components/SizeBox.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
 #include "Components/Spacer.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -16,6 +18,7 @@
 #include "Core/RootGameState.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Festival/RootFestival.h"
 #include "GameFramework/Pawn.h"
 #include "Player/RootPlayerController.h"
 #include "Travel/RootSkyDock.h"
@@ -30,6 +33,7 @@ namespace
 {
 	const FVector2D RootChartSize(1130.0, 804.0);
 	const FVector2D RootDestinationSize(380.0, 270.0);
+	const FVector2D RootBannerSize(380.0, 120.0);
 	const FLinearColor RootFactNameColor = FLinearColor::FromSRGBColor(FColor(190, 176, 150));
 	const FLinearColor RootFactLineColor = FLinearColor::FromSRGBColor(FColor(96, 70, 40));
 }
@@ -45,6 +49,11 @@ URootVoyageWidget::URootVoyageWidget(const FObjectInitializer& ObjectInitializer
 	PlazaChart = PlazaChartFinder.Object;
 	FarmPicture = FarmPictureFinder.Object;
 	PlazaPicture = PlazaPictureFinder.Object;
+	for (const TCHAR* Name : {TEXT("Lantern"), TEXT("Race"), TEXT("Harvest"), TEXT("Ball")})
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Root/Art/UI/T_UI_Festival%s.T_UI_Festival%s"), Name, Name);
+		FestivalBanners.Add(ConstructorHelpers::FObjectFinderOptional<UTexture2D>(*Path).Get());
+	}
 }
 
 void URootVoyageWidget::NativeOnInitialized()
@@ -119,6 +128,40 @@ void URootVoyageWidget::AddFact(const FText& Name, const FText& Value)
 	Side->AddChildToVerticalBox(Line);
 }
 
+void URootVoyageWidget::AddFestivalBanner()
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const int32 Today = RootGameState ? RootGameState->GetCurrentDay() : 0;
+	const ERootFestival Festival = RootFestival::GetUpcoming(Today);
+	if (Festival == ERootFestival::None)
+	{
+		return;
+	}
+
+	UOverlay* Banner = WidgetTree->ConstructWidget<UOverlay>();
+	UImage* Picture = WidgetTree->ConstructWidget<UImage>();
+	if (UTexture2D* PictureTexture = FestivalBanners[static_cast<int32>(Festival) - 1])
+	{
+		Picture->SetBrushFromTexture(PictureTexture);
+	}
+	URootUIStyle::SetImageSize(*Picture, RootBannerSize);
+	Banner->AddChildToOverlay(Picture);
+
+	// 그림의 왼쪽은 글을 놓도록 어둡게 비워 둠
+	const int32 DaysLeft = RootFestival::GetDaysLeft(Today);
+	UVerticalBox* Texts = WidgetTree->ConstructWidget<UVerticalBox>();
+	Texts->AddChildToVerticalBox(URootUIStyle::CreateText(*WidgetTree, DaysLeft == 0 ? LOCTEXT("FestivalToday", "오늘!")
+		: FText::Format(LOCTEXT("FestivalDays", "D-{0}"), FText::AsNumber(DaysLeft)), 17));
+	UTextBlock* NameText = URootUIStyle::CreateText(*WidgetTree, RootFestival::GetName(Festival), 24);
+	URootUIStyle::ApplyTitle(*NameText);
+	Texts->AddChildToVerticalBox(NameText);
+	Texts->AddChildToVerticalBox(URootUIStyle::CreateText(*WidgetTree, RootFestival::GetSlogan(Festival), 15));
+	UOverlaySlot* TextSlot = Banner->AddChildToOverlay(Texts);
+	TextSlot->SetVerticalAlignment(VAlign_Center);
+	TextSlot->SetPadding(FMargin(18.0f, 0.0f, 0.0f, 0.0f));
+	Side->AddChildToVerticalBox(Banner)->SetPadding(FMargin(0.0f, 10.0f, 0.0f, 0.0f));
+}
+
 void URootVoyageWidget::FillSide()
 {
 	Side->ClearChildren();
@@ -131,6 +174,10 @@ void URootVoyageWidget::FillSide()
 	}
 	URootUIStyle::SetImageSize(*Picture, RootDestinationSize);
 	Side->AddChildToVerticalBox(Picture);
+	if (bToPlaza)
+	{
+		AddFestivalBanner();
+	}
 
 	UTextBlock* NameText = URootUIStyle::CreateText(*WidgetTree,
 		bToPlaza ? LOCTEXT("Plaza", "중앙 관제소 광장") : LOCTEXT("Farm", "거신의 머리 농장"), 24);
@@ -148,7 +195,7 @@ void URootVoyageWidget::FillSide()
 		const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
 		AddFact(LOCTEXT("FarmSky", "농장의 하늘"), Weather ? Weather->DisplayName : LOCTEXT("Clear", "맑음"));
 	}
-	AddFact(LOCTEXT("MyShip", "내 하늘선"), Dock->GetShipName());
+	AddFact(LOCTEXT("MyShip", "타고 갈 배"), Dock->HasFerry() ? ARootSkyDock::GetFerryName() : Dock->GetShipName());
 
 	Side->AddChildToVerticalBox(WidgetTree->ConstructWidget<USpacer>())->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 	if (bToPlaza && (Dock->GetNextStage() || Dock->CanPaintGold()))
@@ -171,7 +218,15 @@ void URootVoyageWidget::FillSide()
 			PlayerController->StartVoyage(bToPlaza ? ERootSkyPlace::Plaza : ERootSkyPlace::Farm);
 		}
 	});
-	DepartButton->SetSelected(true);
+	const bool bClosed = bToPlaza && RootFestival::IsPreparing(GetWorld());
+	if (bClosed)
+	{
+		UTextBlock* ClosedText = URootUIStyle::CreateText(*WidgetTree, FText::Format(
+			LOCTEXT("Closed", "축제를 준비하고 있어 아침 {0}시까지 갈 수 없습니다."), FText::AsNumber(RootFestival::OpeningHour)), 15);
+		Side->AddChildToVerticalBox(ClosedText)->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 10.0f));
+	}
+	DepartButton->SetSelected(!bClosed);
+	DepartButton->SetIsEnabled(!bClosed);
 	Side->AddChildToVerticalBox(DepartButton);
 }
 

@@ -7,6 +7,7 @@
 #include "RootBuildableData.generated.h"
 
 class ARootBuilding;
+class USoundBase;
 class UStaticMesh;
 class UTexture2D;
 
@@ -16,7 +17,35 @@ enum class ERootPlacement : uint8
 {
 	Outdoor,
 	Indoor,
-	Anywhere
+	Anywhere,
+
+	// 집 안의 벽에 걺. 메시는 벽에 닿는 면의 가운데가 원점이고 +X가 방 안쪽
+	Wall
+};
+
+// 집 안 전체에 바르는 것
+UENUM(BlueprintType)
+enum class ERootRoomSurface : uint8
+{
+	None,
+	Wallpaper,
+	Flooring
+};
+
+// 시간과 날씨에 따라 가구가 달라지는 방식
+UENUM(BlueprintType)
+enum class ERootFurnitureReaction : uint8
+{
+	None,
+
+	// 불빛과 빛나는 곳이 밤에만 켜짐
+	NightLight,
+
+	// 유리가 낮과 밤에 따라 달라지고 추운 날에는 김이 서림. 머티리얼에 Day와 Frost 파라미터가 있어야 함
+	Window,
+
+	// 밤이면 NightMesh로 바뀜
+	Bloom
 };
 
 // 건축 메뉴에 나오는 건물이나 상점에서 사는 가구 하나의 고정 정보
@@ -49,6 +78,14 @@ public:
 	// 상점에서 사는 값. 0보다 크면 재료 대신 산 개수만큼 놓을 수 있고, 철거하면 다시 가진 것이 됨
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture", meta = (ClampMin = "0"))
 	int32 BuyPrice = 0;
+
+	// 상점에서 팔지 않고 주민에게 받는 가구
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture")
+	bool bGift = false;
+
+	// 상점 목록에서 묶어 보여 줄 이름 (예: 찻집풍). 비워 두면 놓는 곳에 따라 묶음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture")
+	FText Category;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture", meta = (MultiLine = "true"))
 	FText Description;
@@ -83,5 +120,35 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture", meta = (Units = "cm"))
 	FVector SpinLocation = FVector::ZeroVector;
 
-	bool IsFurniture() const { return BuyPrice > 0; }
+	// 체크하면 회전목마처럼 세로축을 따라 천천히 돎
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture")
+	bool bSpinAroundUp = false;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reaction")
+	ERootFurnitureReaction Reaction = ERootFurnitureReaction::None;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Reaction", meta = (EditCondition = "Reaction == ERootFurnitureReaction::Bloom"))
+	TObjectPtr<UStaticMesh> NightMesh;
+
+	// 앉는 면의 가운데. 앉으면 가구의 앞을 봄. 높이가 0이면 앉을 수 없음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Seat", meta = (Units = "cm"))
+	FVector SeatLocation = FVector::ZeroVector;
+
+	// 앉으면 들리는 곡
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Seat")
+	TObjectPtr<USoundBase> SeatMusic;
+
+	// None이 아니면 놓는 대신 집 안 전체에 바름
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Surface")
+	ERootRoomSurface Surface = ERootRoomSurface::None;
+
+	// 가로세로 200cm마다 되풀이되는 무늬
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Surface", meta = (EditCondition = "Surface != ERootRoomSurface::None"))
+	TObjectPtr<UTexture2D> SurfaceTexture;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Surface", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "Surface != ERootRoomSurface::None"))
+	float SurfaceRoughness = 0.8f;
+
+	bool IsFurniture() const { return BuyPrice > 0 || bGift; }
+	bool IsWallItem() const { return Placement == ERootPlacement::Wall; }
 };

@@ -17,15 +17,15 @@ namespace
 		BoxCount
 	};
 
-	struct FRootLetter
+	struct FRootDeskLetter
 	{
 		FText Address;
 		int32 Box;
 	};
 
-	const TArray<FRootLetter>& GetLetters()
+	const TArray<FRootDeskLetter>& GetLetters()
 	{
-		static const TArray<FRootLetter> Letters =
+		static const TArray<FRootDeskLetter> Letters =
 		{
 			{LOCTEXT("Letter1", "거신의 머리 위 농장, 작물에게 인사하는 관리인님께"), TitanBox},
 			{LOCTEXT("Letter2", "왼쪽 어깨 셋째 볼트 옆, 녹 닦는 분께"), TitanBox},

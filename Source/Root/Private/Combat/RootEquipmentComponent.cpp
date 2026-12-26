@@ -1,6 +1,7 @@
 #include "Combat/RootEquipmentComponent.h"
 
 #include "Combat/RootCombatComponent.h"
+#include "Combat/RootWeaponData.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -20,8 +21,11 @@ namespace
 	constexpr float RootArcOpacity = 0.9f;
 	constexpr float RootEffectGlow = 1.6f;
 
-	// 팔이 앞으로 나오는 순간부터 궤적을 보여 줌
-	constexpr float RootArcDelay = 0.08f;
+	// 맞기 조금 전, 팔이 앞으로 나오는 순간부터 궤적을 보여 줌
+	constexpr float RootArcLead = 0.12f;
+
+	constexpr float RootHoldBlendInSpeed = 12.0f;
+	constexpr float RootHoldBlendOutSpeed = 5.0f;
 
 	const FName RootOpacityParameter(TEXT("Opacity"));
 }
@@ -53,6 +57,7 @@ void URootEquipmentComponent::BeginPlay()
 	if (USkeletalMeshComponent* Body = RootPlayerBody::FindVisible(*CastChecked<ACharacter>(GetOwner())))
 	{
 		Cutter = AttachToForearm(*Body, CutterMesh, TEXT("r"), false, 0.75f, CutterOffset, CutterScale);
+		CreateHeldMesh(*Body);
 		Shield = AttachToForearm(*Body, ShieldMesh, TEXT("l"), true, 0.5f, ShieldOffset, ShieldScale);
 	}
 
@@ -64,6 +69,12 @@ void URootEquipmentComponent::BeginPlay()
 	{
 		Combat->OnAttackStarted.AddUObject(this, &URootEquipmentComponent::HandleAttackStarted);
 		Combat->OnGuardChanged.AddUObject(this, &URootEquipmentComponent::HandleGuardChanged);
+	}
+
+	// 무기를 먼저 고르고 나서 시작하기도 함
+	if (Weapon)
+	{
+		ShowWeapon(Weapon);
 	}
 }
 
@@ -103,6 +114,53 @@ UStaticMeshComponent* URootEquipmentComponent::AttachToForearm(USkeletalMeshComp
 	return Component;
 }
 
+void URootEquipmentComponent::CreateHeldMesh(USkeletalMeshComponent& Body)
+{
+	const FName HandBone(TEXT("hand_r"));
+	const USkeletalMesh* BodyMesh = Body.GetSkeletalMeshAsset();
+	const int32 HandIndex = BodyMesh ? BodyMesh->GetRefSkeleton().FindBoneIndex(HandBone) : INDEX_NONE;
+	const int32 ArmIndex = BodyMesh ? BodyMesh->GetRefSkeleton().FindBoneIndex(TEXT("lowerarm_r")) : INDEX_NONE;
+	if (HandIndex == INDEX_NONE || ArmIndex == INDEX_NONE)
+	{
+		return;
+	}
+
+	HandReference = RootPlayerBody::GetReferenceTransform(BodyMesh->GetRefSkeleton(), HandIndex);
+	const FVector Wrist = HandReference.GetLocation();
+	const FVector Elbow = RootPlayerBody::GetReferenceTransform(BodyMesh->GetRefSkeleton(), ArmIndex).GetLocation();
+	const FVector Forward = Body.GetComponentTransform().InverseTransformVectorNoScale(GetOwner()->GetActorForwardVector());
+	GripAlong = (Wrist - Elbow).GetSafeNormal();
+	GripForward = FVector::VectorPlaneProject(Forward, GripAlong).GetSafeNormal();
+
+	// 몸의 가운데가 원점이므로 손목에서 원점을 보는 쪽이 안쪽
+	FVector Inward = FVector::CrossProduct(GripForward, GripAlong);
+	if (FVector::DotProduct(Inward, FVector(Wrist.X, Wrist.Y, 0.0f)) > 0.0f)
+	{
+		Inward = -Inward;
+	}
+	GripLocation = Wrist + GripAlong * GripOffset.X + GripForward * GripOffset.Y + Inward * GripOffset.Z;
+
+	Held = CreateMesh(nullptr, &Body, HandBone);
+}
+
+void URootEquipmentComponent::SetHoldAngle(float Angle)
+{
+	if (!Held || !Weapon)
+	{
+		return;
+	}
+
+	float Sin = 0.0f;
+	float Cos = 0.0f;
+	FMath::SinCos(&Sin, &Cos, FMath::DegreesToRadians(Angle));
+	const FVector Tip = GripAlong * Cos + GripForward * Sin;
+
+	// 휘두르는 무기는 날(+X)이 바깥을, 총은 손잡이(-X)가 손바닥을 향함
+	const FVector Edge = GripAlong * Sin - GripForward * Cos;
+	const FTransform Desired(FRotationMatrix::MakeFromZX(Tip, Weapon->ShotRange > 0.0f ? -Edge : Edge).ToQuat(), GripLocation);
+	Held->SetRelativeTransform(Desired.GetRelativeTransform(HandReference));
+}
+
 UStaticMeshComponent* URootEquipmentComponent::CreateMesh(UStaticMesh* Mesh, USceneComponent* Parent, FName Socket)
 {
 	UStaticMeshComponent* Component = NewObject<UStaticMeshComponent>(GetOwner());
@@ -131,17 +189,31 @@ UStaticMeshComponent* URootEquipmentComponent::CreateEffect(UStaticMesh* Mesh, T
 	return Component;
 }
 
-void URootEquipmentComponent::ShowWeapon(UStaticMesh* WeaponMesh)
+void URootEquipmentComponent::ShowWeapon(const URootWeaponData* NewWeapon)
 {
+	Weapon = NewWeapon;
+	SwingAlpha = 0.0f;
+	SwingTimeLeft = 0.0f;
+
+	const bool bHeld = Weapon && Weapon->bHeldInHand;
 	if (Cutter)
 	{
-		Cutter->SetStaticMesh(WeaponMesh);
+		Cutter->SetStaticMesh(Weapon && !bHeld ? Weapon->Mesh.Get() : nullptr);
+	}
+	if (Held)
+	{
+		Held->SetStaticMesh(bHeld ? Weapon->Mesh.Get() : nullptr);
+		SetHoldAngle(bHeld ? Weapon->HoldAngle : 0.0f);
+	}
+	if (ArcMaterial)
+	{
+		ArcMaterial->SetVectorParameterValue(TEXT("Color"), Weapon ? Weapon->EffectColor : EffectColor);
 	}
 }
 
 void URootEquipmentComponent::SetEquipmentVisible(bool bVisible)
 {
-	for (UStaticMeshComponent* Component : { Cutter.Get(), Shield.Get() })
+	for (UStaticMeshComponent* Component : { Cutter.Get(), Held.Get(), Shield.Get() })
 	{
 		if (Component)
 		{
@@ -150,9 +222,18 @@ void URootEquipmentComponent::SetEquipmentVisible(bool bVisible)
 	}
 }
 
-void URootEquipmentComponent::HandleAttackStarted()
+void URootEquipmentComponent::SetHeldVisible(bool bVisible)
 {
-	ArcTimeLeft = ArcDuration + RootArcDelay;
+	if (Held)
+	{
+		Held->SetVisibility(bVisible);
+	}
+}
+
+void URootEquipmentComponent::HandleAttackStarted(const FRootAttackMotion& Motion)
+{
+	SwingTimeLeft = Motion.SwingTime;
+	ArcTimeLeft = ArcDuration + FMath::Max(Motion.HitDelay - RootArcLead, 0.0f);
 	SetComponentTickEnabled(true);
 }
 
@@ -166,15 +247,8 @@ void URootEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickType
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
-	// 궤적은 오른쪽에서 왼쪽으로 쓸고 지나가며 옅어짐
-	ArcTimeLeft = FMath::Max(ArcTimeLeft - DeltaTime, 0.0f);
-	const float ArcProgress = FMath::Max(1.0f - ArcTimeLeft / ArcDuration, 0.0f);
-	Arc->SetVisibility(ArcTimeLeft > 0.0f && ArcTimeLeft <= ArcDuration);
-	Arc->SetRelativeRotation(FRotator(0.0f, FMath::Lerp(55.0f, -55.0f, ArcProgress), -18.0f));
-	if (ArcMaterial)
-	{
-		ArcMaterial->SetScalarParameterValue(RootOpacityParameter, RootArcOpacity * (1.0f - FMath::Square(ArcProgress)));
-	}
+	UpdateHold(DeltaTime);
+	UpdateArc(DeltaTime);
 
 	FieldAlpha = FMath::FInterpConstantTo(FieldAlpha, bFieldOpen ? 1.0f : 0.0f, DeltaTime, RootFieldOpenSpeed);
 	Field->SetVisibility(FieldAlpha > 0.0f);
@@ -184,8 +258,35 @@ void URootEquipmentComponent::TickComponent(float DeltaTime, ELevelTick TickType
 		FieldMaterial->SetScalarParameterValue(RootOpacityParameter, RootFieldOpacity * FieldAlpha);
 	}
 
-	if (ArcTimeLeft <= 0.0f && FieldAlpha == (bFieldOpen ? 1.0f : 0.0f))
+	if (ArcTimeLeft <= 0.0f && SwingTimeLeft <= 0.0f && SwingAlpha <= 0.0f && FieldAlpha == (bFieldOpen ? 1.0f : 0.0f))
 	{
 		SetComponentTickEnabled(false);
+	}
+}
+
+void URootEquipmentComponent::UpdateHold(float DeltaTime)
+{
+	SwingTimeLeft = FMath::Max(SwingTimeLeft - DeltaTime, 0.0f);
+	const bool bSwinging = SwingTimeLeft > 0.0f;
+	SwingAlpha = FMath::FInterpConstantTo(SwingAlpha, bSwinging ? 1.0f : 0.0f, DeltaTime,
+		bSwinging ? RootHoldBlendInSpeed : RootHoldBlendOutSpeed);
+	if (Weapon && Weapon->bHeldInHand)
+	{
+		SetHoldAngle(FMath::InterpEaseInOut(Weapon->HoldAngle, Weapon->AttackHoldAngle, SwingAlpha, 2.0f));
+	}
+}
+
+void URootEquipmentComponent::UpdateArc(float DeltaTime)
+{
+	// 궤적은 오른쪽에서 왼쪽으로 쓸고 지나가며 옅어짐
+	const float Scale = Weapon ? Weapon->ArcScale : 1.0f;
+	ArcTimeLeft = FMath::Max(ArcTimeLeft - DeltaTime, 0.0f);
+	const float Progress = FMath::Max(1.0f - ArcTimeLeft / ArcDuration, 0.0f);
+	Arc->SetVisibility(Scale > 0.0f && ArcTimeLeft > 0.0f && ArcTimeLeft <= ArcDuration);
+	Arc->SetRelativeRotation(FRotator(0.0f, FMath::Lerp(55.0f, -55.0f, Progress), Weapon ? Weapon->ArcTilt : -18.0f));
+	Arc->SetRelativeScale3D(FVector(FMath::Max(Scale, 0.01f)));
+	if (ArcMaterial)
+	{
+		ArcMaterial->SetScalarParameterValue(RootOpacityParameter, RootArcOpacity * (1.0f - FMath::Square(Progress)));
 	}
 }

@@ -7,13 +7,17 @@
 #include "RootGameMode.generated.h"
 
 class ARootPet;
+class ARootPlayerState;
 class URootItemData;
 class URootLetterData;
+class URootErrandData;
 class URootQuestData;
+class URootRecipeData;
 class URootResidentData;
+class URootTitanData;
 class URootWeatherData;
 
-// 적을 쓰러뜨렸을 때 가끔 더 나오는 물건 (열쇠, 펫의 알)
+// 적을 쓰러뜨렸을 때 가끔 더 나오는 물건 (열쇠, 펫의 알, 무기)
 USTRUCT(BlueprintType)
 struct FRootRareDrop
 {
@@ -51,6 +55,10 @@ public:
 	void Depart();
 
 	const TArray<TObjectPtr<URootWeatherData>>& GetWeatherPool() const { return WeatherPool; }
+	const URootWeatherData* GetKeeperWeather() const { return KeeperWeather; }
+
+	// 오늘의 남은 시간을 맑은 날씨로 바꿈
+	void ClearWeather();
 
 	// 플레이어 시작 지점으로 옮김
 	void ReturnToBase(AController* Player);
@@ -61,8 +69,8 @@ public:
 	// 동력을 복구하고, 맵의 동력선이 모두 복구됐으면 엔딩을 보여 줌
 	void RestorePower(FName PowerId);
 
-	// 쓰러진 적의 자리에 RareDrops를 확률대로 떨어뜨림
-	void DropRareItems(const AActor& Enemy) const;
+	// 쓰러진 적의 자리에 RareDrops를 확률대로 떨어뜨림. 무기는 Killer가 이미 가진 것을 빼고 WeaponScale을 곱함
+	void DropRareItems(const AActor& Enemy, const ARootPlayerState* Killer, float WeaponScale) const;
 
 	// 광석을 캤을 때 확률대로 유물을 떨어뜨림
 	void DropRelic(const AActor& Mineral) const;
@@ -71,6 +79,8 @@ public:
 
 	// 유물을 모두 전시하면 받는 알
 	URootItemData* GetMuseumEgg() const { return MuseumEgg; }
+
+	const TArray<TObjectPtr<URootRecipeData>>& GetSmelterRecipes() const { return SmelterRecipes; }
 
 	// 알에서 깨어나는 펫
 	TSubclassOf<ARootPet> GetPetClass() const { return PetClass; }
@@ -95,6 +105,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Quest")
 	TArray<TObjectPtr<URootQuestData>> MainQuests;
 
+	// 광장의 주민들이 주는 퀘스트. 한 주민이 여러 개를 주면 앞에 있는 것부터 부탁함
+	UPROPERTY(EditDefaultsOnly, Category = "Quest")
+	TArray<TObjectPtr<URootErrandData>> Errands;
+
 	// 통신기로 들어오는 의뢰의 물건 목록
 	UPROPERTY(EditDefaultsOnly, Category = "Quest")
 	TArray<FRootCommissionGoods> CommissionGoods;
@@ -107,9 +121,17 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Resident")
 	TArray<TObjectPtr<URootResidentData>> Residents;
 
+	// 엔딩 뒤에 깨어난 거신의 말과 잃어버린 기억
+	UPROPERTY(EditDefaultsOnly, Category = "Titan")
+	TObjectPtr<URootTitanData> Titan;
+
 	// 하트가 다 찬 주민에게 주면 연인이 되는 태엽 반지
 	UPROPERTY(EditDefaultsOnly, Category = "Resident")
 	TObjectPtr<URootItemData> PartnerRing;
+
+	// 제련기에서 만드는 장신구
+	UPROPERTY(EditDefaultsOnly, Category = "Crafting")
+	TArray<TObjectPtr<URootRecipeData>> SmelterRecipes;
 
 	// 맑은 날이 아닐 때 이 중에서 무작위로 하나를 고름
 	UPROPERTY(EditDefaultsOnly, Category = "Weather")
@@ -117,6 +139,21 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Weather", meta = (ClampMin = "0", ClampMax = "1"))
 	float ClearDayChance = 0.3f;
+
+	// 아주 드물게 찾아오는 날씨 (오로라). WeatherPool에는 넣지 않음
+	UPROPERTY(EditDefaultsOnly, Category = "Weather")
+	TObjectPtr<URootWeatherData> RareWeather;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Weather", meta = (ClampMin = "0", ClampMax = "1"))
+	float RareWeatherChance = 0.03f;
+
+	// 첫 관리인의 그림자가 나타나는 날씨 (짙은 안개)
+	UPROPERTY(EditDefaultsOnly, Category = "Weather")
+	TObjectPtr<URootWeatherData> KeeperWeather;
+
+	// 그림자를 만날 수 있게 된 뒤 내일이 KeeperWeather가 될 확률
+	UPROPERTY(EditDefaultsOnly, Category = "Weather", meta = (ClampMin = "0", ClampMax = "1"))
+	float KeeperWeatherChance = 0.5f;
 
 	// 거신이 한 지역에 머무는 날 그 지역의 날씨가 나올 확률. 나머지는 다른 날씨 중에서 고름
 	UPROPERTY(EditDefaultsOnly, Category = "Weather", meta = (ClampMin = "0", ClampMax = "1"))
@@ -162,6 +199,9 @@ private:
 	void PassMidnight();
 
 	void GrantStartingWeapon() const;
+
+	// 숨은 이야기에 필요한 날씨로 바꿀 때가 있음
+	URootWeatherData* PickSecretWeather(URootWeatherData* Weather) const;
 
 	// 흔한 정도를 먼저 정하고, 그중 아직 찾지 못한 유물이 있으면 그것부터 고름
 	URootItemData* PickRelic() const;

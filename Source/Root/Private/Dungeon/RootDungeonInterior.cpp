@@ -30,6 +30,9 @@ namespace RootDungeonLayout
 	constexpr float HalfGateWidth = 150.0f;
 	constexpr float HalfDividerDepth = 45.0f;
 
+	// 문에서 이만큼 벗어나야 다음 구역에 들어선 것으로 봄
+	constexpr float PlaceNameMargin = 120.0f;
+
 	// 천장 철골의 아랫면. 전선과 매달린 등을 여기에 붙임
 	constexpr float BeamHeight = 652.0f;
 
@@ -323,6 +326,28 @@ void ARootDungeonInterior::Tick(float DeltaSeconds)
 bool ARootDungeonInterior::Contains(const AActor& Actor) const
 {
 	return ExposureBounds->Bounds.GetBox().IsInsideOrOn(Actor.GetActorLocation());
+}
+
+FText ARootDungeonInterior::GetPlaceName(const AActor& Actor) const
+{
+	using namespace RootDungeonLayout;
+
+	const double LocalX = GetActorTransform().InverseTransformPosition(Actor.GetActorLocation()).X;
+	for (const float CenterX : DividerX)
+	{
+		if (FMath::Abs(LocalX - CenterX) < PlaceNameMargin)
+		{
+			return FText::GetEmpty();
+		}
+	}
+
+	if (LocalX < DividerX[0])
+	{
+		return NSLOCTEXT("RootDungeonInterior", "Dock", "녹슨 하역장");
+	}
+	return LocalX < DividerX[1]
+		? NSLOCTEXT("RootDungeonInterior", "Circuit", "회로 정비실")
+		: NSLOCTEXT("RootDungeonInterior", "Power", "동력 제어실");
 }
 
 void ARootDungeonInterior::SetOccupied(bool bOccupied)

@@ -8,6 +8,7 @@
 class APlayerController;
 class UMaterialInterface;
 class UPoseableMeshComponent;
+class USpotLightComponent;
 class UStaticMeshComponent;
 
 // 박물관의 유물을 모두 전시하면 광장에 세워지는 주인공의 동상. 그때까지는 보이지 않음
@@ -40,6 +41,10 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Museum")
 	TObjectPtr<UStaticMeshComponent> BackDecor;
 
+	// 밤에 받침대 앞의 양쪽에서 동상을 올려 비추는 빛
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Museum")
+	TArray<TObjectPtr<USpotLightComponent>> NightLights;
+
 	UPROPERTY(EditAnywhere, Category = "Museum")
 	TObjectPtr<UMaterialInterface> StatueMaterial;
 
@@ -50,6 +55,9 @@ protected:
 private:
 	bool IsMuseumComplete() const;
 	void UpdateStatue();
+
+	UFUNCTION()
+	void HandleNightChanged(bool bNewNight);
 	void CopyDecor(UStaticMeshComponent& Decor, const UStaticMeshComponent* Source);
 
 	TWeakObjectPtr<APlayerController> Model;

@@ -27,6 +27,10 @@ namespace
 {
 	constexpr float RootEnemyThinkInterval = 0.2f;
 	constexpr float RootEnemyHomeTolerance = 100.0f;
+
+	// 밀려날 때 바닥의 마찰을 벗어나도록 살짝 띄우는 속도
+	constexpr float RootKnockbackLift = 160.0f;
+	constexpr float RootSlowTintOpacity = 0.4f;
 }
 
 ARootEnemy::ARootEnemy()
@@ -157,7 +161,7 @@ void ARootEnemy::ReturnHome()
 
 void ARootEnemy::StartAttack(APawn* Target)
 {
-	NextAttackTime = GetWorld()->GetTimeSeconds() + AttackInterval;
+	NextAttackTime = GetWorld()->GetTimeSeconds() + AttackInterval / SlowRate;
 	AttackTarget = Target;
 
 	if (AAIController* AIController = Cast<AAIController>(GetController()))
@@ -193,12 +197,37 @@ void ARootEnemy::PerformAttack(APawn* Target)
 	}
 }
 
+void ARootEnemy::Slow(float SpeedScale, float Duration, const FLinearColor& Color)
+{
+	// 이미 느려진 적은 시간만 다시 셈
+	EndSlow();
+	SlowRate = FMath::Clamp(SpeedScale, 0.1f, 1.0f);
+	GetCharacterMovement()->MaxWalkSpeed *= SlowRate;
+	GetWorldTimerManager().SetTimer(SlowTimerHandle, this, &ARootEnemy::EndSlow, Duration, false);
+	ARootEffect::Flash(*this, Color, RootSlowTintOpacity, Duration);
+}
+
+void ARootEnemy::EndSlow()
+{
+	GetCharacterMovement()->MaxWalkSpeed /= SlowRate;
+	SlowRate = 1.0f;
+}
+
+void ARootEnemy::KnockBack(const FVector& Velocity)
+{
+	if (!bHeavy && GetCharacterMovement()->MaxWalkSpeed > 0.0f)
+	{
+		LaunchCharacter(Velocity + FVector(0.0f, 0.0f, RootKnockbackLift), true, true);
+	}
+}
+
 void ARootEnemy::HandleDepleted(AController* Killer)
 {
 	URootQuestComponent::Report(this, ERootQuestGoal::DefeatEnemy);
 	ARootEffect::Spawn(this, ERootEffect::Break, GetActorLocation());
 
-	if (const ARootPlayerState* RootPlayerState = Killer ? Killer->GetPlayerState<ARootPlayerState>() : nullptr)
+	const ARootPlayerState* RootPlayerState = Killer ? Killer->GetPlayerState<ARootPlayerState>() : nullptr;
+	if (RootPlayerState)
 	{
 		RootPlayerState->GetSkills()->AddExperience(Experience);
 	}
@@ -209,7 +238,7 @@ void ARootEnemy::HandleDepleted(AController* Killer)
 	}
 	if (const ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
 	{
-		RootGameMode->DropRareItems(*this);
+		RootGameMode->DropRareItems(*this, RootPlayerState, WeaponDropScale);
 	}
 
 	Destroy();

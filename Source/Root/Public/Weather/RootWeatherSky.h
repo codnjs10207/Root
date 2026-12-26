@@ -78,6 +78,7 @@ private:
 
 	// 태양과 하늘빛이 던전의 안개를 밝히지 않게 함
 	void SetSkyLitFog(bool bSkyLit);
+	void UpdateFog(const URootWeatherData* Weather, float Night);
 
 	void CreateStars();
 
@@ -112,6 +113,7 @@ private:
 	FRotator ClearSunRotation = FRotator::ZeroRotator;
 	float ClearFogDensity = 0.0f;
 	float ClearFogFalloff = 0.0f;
+	FLinearColor ClearFogColor = FLinearColor::Black;
 	bool bInDungeon = false;
 	bool bIndoors = false;
 

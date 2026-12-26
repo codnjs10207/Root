@@ -5,6 +5,7 @@
 #include "Building/RootBuildZone.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
+#include "Combat/RootWeaponData.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootPlayerState.h"
@@ -175,7 +176,12 @@ void ARootTreasureChest::FillLoot(ARootPlayerState& Opener)
 		return;
 	}
 
+	// 무기는 같은 것을 두 개 가질 일이 없으므로 이미 가진 것은 나오지 않음
 	TArray<FRootChestLoot> Candidates = Grade->Loot;
+	Candidates.RemoveAll([&Opener](const FRootChestLoot& Candidate)
+	{
+		return Candidate.Item && Candidate.Item->WeaponData && Opener.GetInventory()->GetItemCount(Candidate.Item) > 0;
+	});
 	for (int32 Kind = 0; Kind < Grade->KindCount && !Candidates.IsEmpty(); ++Kind)
 	{
 		float TotalWeight = 0.0f;

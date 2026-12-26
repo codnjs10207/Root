@@ -7,6 +7,7 @@
 
 class ARootPlayerState;
 class ARootResident;
+class ARootTitan;
 class UBorder;
 class UHorizontalBox;
 class UImage;
@@ -25,6 +26,16 @@ class ROOT_API URootDialogueWidget : public UUserWidget
 public:
 	// 화면에 추가하기 전에 호출
 	void SetResident(ARootResident* NewResident);
+
+	// 주민 대신 거신의 얼굴을 보며 이야기함. 얼굴이 화면에 크게 보이므로 창에는 그림을 넣지 않음
+	// 화면에 추가하기 전에 SetScene과 함께 호출
+	void SetTitan(ARootTitan& NewTitan, URootResidentData& NewTitanData);
+
+	// 정해진 말만 나누고 끝나는 장면. 화면에 추가하기 전에 호출하고, OnFinished에서 창을 닫음
+	void SetScene(const TArray<FRootTalkLine>& NewLines, TFunction<void()> NewOnFinished);
+
+	// 지금까지 고른 대답의 번호. 고른 순서
+	const TArray<int32>& GetPickedChoices() const { return PickedChoices; }
 
 	// E와 Enter. 다음 말로 넘기거나 선물을 건넴. 창을 닫아도 되면 false
 	bool HandleInteractKey();
@@ -67,6 +78,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> SpeechPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UBorder> SpeechWindow;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UWidget> GiftPanel;
@@ -112,8 +126,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<URootItemData> Gift;
 
+	UPROPERTY(Transient)
+	TObjectPtr<URootResidentData> TitanData;
+
 	TWeakObjectPtr<ARootResident> Resident;
+	TWeakObjectPtr<ARootTitan> Titan;
 	TArray<FRootTalkLine> Lines;
+	TArray<int32> PickedChoices;
+	TFunction<void()> OnSceneFinished;
 	int32 LineIndex = 0;
 	EMode Mode = EMode::Menu;
 	ERootFace CurrentFace = ERootFace::Normal;

@@ -17,6 +17,7 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Map/RootMapMarkerComponent.h"
+#include "Misc/Crc.h"
 #include "Pet/RootPet.h"
 #include "Player/RootPlayerBody.h"
 #include "Player/RootPlayerController.h"
@@ -132,7 +133,29 @@ TArray<TObjectPtr<URootBuildableData>> ARootMerchant::GetFurniture() const
 {
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
 	const bool bCanReachPlaza = RootGameState && RootGameState->GetSkyshipStage() > 0;
-	return bResident || !bCanReachPlaza ? Furniture : TArray<TObjectPtr<URootBuildableData>>();
+	TArray<TObjectPtr<URootBuildableData>> Goods;
+	if (bResident || !bCanReachPlaza)
+	{
+		Goods = Furniture;
+	}
+	if (HasRareFurniture())
+	{
+		Goods.Insert(RareFurniture, 0);
+	}
+	return Goods;
+}
+
+bool ARootMerchant::HasRareFurniture() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (!RareFurniture || !RootGameState)
+	{
+		return false;
+	}
+
+	// 희귀한 상품과 같은 날에 몰리지 않도록 가구의 이름을 섞음
+	const uint32 Seed = HashCombine(GetTypeHash(RootGameState->GetWorldSeed()), GetTypeHash(RootGameState->GetCurrentDay()));
+	return FRandomStream(HashCombine(Seed, FCrc::StrCrc32(*RareFurniture->GetName()))).FRand() < RareFurnitureChance;
 }
 
 void ARootMerchant::WearHat()
@@ -315,6 +338,7 @@ bool ARootMerchant::Buy(ARootPlayerState* Buyer, URootItemData* Item) const
 	{
 		Inventory->AddItem(Item, 1);
 	}
+	ReportPurchase();
 	return true;
 }
 
@@ -326,7 +350,16 @@ bool ARootMerchant::BuyFurniture(ARootPlayerState* Buyer, URootBuildableData* It
 	}
 
 	Buyer->AddFurniture(Item, 1);
+	ReportPurchase();
 	return true;
+}
+
+void ARootMerchant::ReportPurchase() const
+{
+	if (bResident)
+	{
+		URootQuestComponent::Report(this, ERootQuestGoal::BuyAtShop, nullptr, 1, GetFName());
+	}
 }
 
 void ARootMerchant::Sell(ARootPlayerState* Seller, const TArray<FRootItemStack>& Items) const

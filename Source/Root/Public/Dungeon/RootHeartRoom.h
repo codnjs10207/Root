@@ -25,6 +25,12 @@ public:
 	// 액터가 방의 벽 안에 있는지 확인
 	bool Contains(const AActor& Actor) const;
 
+	// 보스가 쓰러져 엔진이 다시 돌면 이름도 바뀜
+	FText GetPlaceName() const;
+
+	// 쇳물과 벽 사이 바닥의 아무 곳
+	FVector PickFloorLocation() const;
+
 	// 플레이어가 안에 있는 동안에만 톱니바퀴와 빛을 움직임
 	void SetOccupied(bool bOccupied);
 

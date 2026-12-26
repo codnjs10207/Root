@@ -8,6 +8,7 @@ class UCameraComponent;
 class UMaterialInterface;
 class USpotLightComponent;
 class UStaticMeshComponent;
+enum class ERootFace : uint8;
 
 // 농장을 머리에 이고 있는 거신. 맵의 원점(농장 바닥의 가운데)에 놓고, 얼굴이 +X를 봄
 // 평소에는 눈이 꺼져 있다가 동력선을 모두 복구하면 켜짐
@@ -28,6 +29,11 @@ public:
 	// 타이틀 화면에서 거신을 천천히 비춤
 	void StartTitleShot();
 	void StopTitleShot();
+
+	// 이야기하는 동안 얼굴을 비추고, 표정이 바뀔 때마다 눈을 한 번 깜빡임
+	void StartTalk();
+	void SetTalkFace(ERootFace NewFace);
+	void EndTalk();
 
 protected:
 	virtual void BeginPlay() override;
@@ -79,6 +85,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Titan")
 	FVector EndingShotTarget = FVector(0.0, 0.0, -3300.0);
 
+	// 이야기할 때의 카메라. 대화 창이 화면 아래쪽을 가려서 얼굴이 위쪽에 오게 봄
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector TalkShotLocation = FVector(15200.0, -2300.0, -3000.0);
+
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector TalkShotTarget = FVector(0.0, 0.0, -4600.0);
+
 	// 타이틀 카메라의 자리와 바라보는 지점. 메뉴가 왼쪽에 있어 거신이 화면 오른쪽에 오게 함
 	UPROPERTY(EditAnywhere, Category = "Titan")
 	FVector TitleShotLocation = FVector(21700.0, 10100.0, -900.0);
@@ -89,8 +102,9 @@ protected:
 private:
 	void MoveTitleCamera();
 
-	// Openness가 0이면 꺼진 눈, 1이면 다 뜬 눈. 그 사이에서는 위아래로 눌린 모양으로 켜짐
-	void SetEyes(float Openness, bool bSmiling);
+	// Openness가 0이면 꺼진 눈, 1이면 그 표정대로 뜬 눈. 그 사이에서는 위아래로 눌린 모양으로 켜짐
+	void SetEyes(float Openness, ERootFace Face);
+	void UpdateTalk();
 	void MoveEndingCamera(float Alpha);
 
 	UFUNCTION()
@@ -98,5 +112,11 @@ private:
 
 	bool bPowered = false;
 	bool bTitleShot = false;
+	bool bTalking = false;
 	float ShotElapsed = 0.0f;
+
+	// 표정이 바뀌거나 눈을 깜빡이기 시작한 뒤의 시간(초)
+	float BlinkElapsed = 0.0f;
+	ERootFace TalkFace;
+	ERootFace LastFace;
 };

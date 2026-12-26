@@ -9,8 +9,10 @@ class UMaterialInterface;
 class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
+class URootWeaponData;
+struct FRootAttackMotion;
 
-// 플레이어가 팔에 찬 플라즈마 커터와 전자기 방패의 모습. 공격과 방어에 맞춰 효과를 보여 줌
+// 플레이어가 고른 무기(팔에 찬 커터나 손에 쥔 무기)와 전자기 방패의 모습. 공격과 방어에 맞춰 효과를 보여 줌
 UCLASS(ClassGroup = (Root))
 class ROOT_API URootEquipmentComponent : public UActorComponent
 {
@@ -20,9 +22,12 @@ public:
 	URootEquipmentComponent();
 
 	// 지금 고른 무기의 모습으로 바꿈. 무기가 없으면 숨김
-	void ShowWeapon(UStaticMesh* WeaponMesh);
+	void ShowWeapon(const URootWeaponData* NewWeapon);
 
 	void SetEquipmentVisible(bool bVisible);
+
+	// 손에 쥔 무기만 숨기거나 보여 줌. 팔에 찬 것은 그대로 둠
+	void SetHeldVisible(bool bVisible);
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -56,6 +61,10 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Fit", meta = (Units = "cm"))
 	float CutterOffset = 0.0f;
 
+	// 손목에서 손바닥 가운데까지의 거리. X는 손가락 쪽, Y는 앞쪽, Z는 몸 안쪽
+	UPROPERTY(EditDefaultsOnly, Category = "Fit", meta = (Units = "cm"))
+	FVector GripOffset = FVector(8.95f, -1.25f, 2.97f);
+
 	UPROPERTY(EditDefaultsOnly, Category = "Fit", meta = (ClampMin = "0.1"))
 	float ShieldScale = 0.85f;
 
@@ -71,14 +80,30 @@ protected:
 private:
 	UStaticMeshComponent* AttachToForearm(USkeletalMeshComponent& Body, UStaticMesh* Mesh, const TCHAR* Side, bool bFaceOutward,
 		float AlongArm, float Offset, float Scale);
+
+	// 손바닥의 위치와 방향을 구하고 빈 메시를 오른손에 붙임
+	void CreateHeldMesh(USkeletalMeshComponent& Body);
+
+	// 아래팔을 뻗은 방향에서 Angle만큼 앞으로 세워 쥠
+	void SetHoldAngle(float Angle);
+
+	void UpdateHold(float DeltaTime);
+	void UpdateArc(float DeltaTime);
+
 	UStaticMeshComponent* CreateMesh(UStaticMesh* Mesh, USceneComponent* Parent, FName Socket);
 	UStaticMeshComponent* CreateEffect(UStaticMesh* Mesh, TObjectPtr<UMaterialInstanceDynamic>& OutMaterial);
 
-	void HandleAttackStarted();
+	void HandleAttackStarted(const FRootAttackMotion& Motion);
 	void HandleGuardChanged(bool bGuarding);
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Cutter;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> Held;
+
+	UPROPERTY(Transient)
+	TObjectPtr<const URootWeaponData> Weapon;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Shield;
@@ -95,7 +120,17 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> FieldMaterial;
 
+	// 기본 자세의 손 뼈와, 메시 기준으로 본 손바닥의 위치, 손가락이 뻗은 쪽, 앞쪽
+	FTransform HandReference;
+	FVector GripLocation = FVector::ZeroVector;
+	FVector GripAlong = FVector::ForwardVector;
+	FVector GripForward = FVector::UpVector;
+
 	float ArcTimeLeft = 0.0f;
+	float SwingTimeLeft = 0.0f;
+
+	// 공격하는 각도로 바뀐 정도. 0이면 평소, 1이면 공격
+	float SwingAlpha = 0.0f;
 	bool bFieldOpen = false;
 
 	// 막이 펼쳐진 정도. 0이면 접힘, 1이면 다 펼쳐짐

@@ -28,6 +28,9 @@ namespace
 	// 던전 안개가 빛을 받아 보이는 거리(cm). 던전의 길이보다 조금 김
 	constexpr float RootDungeonFogDistance = 7000.0f;
 
+	// 한밤에 안개 색에 곱하는 값
+	constexpr float RootNightFogScale = 0.06f;
+
 	// 해가 지평선에서 이만큼(도) 내려가면 빛이 모두 사라지고 달로 바뀜
 	constexpr float RootTwilightDepth = 9.0f;
 
@@ -110,6 +113,7 @@ void ARootWeatherSky::FindSkyActors()
 		Fog = *FogIterator;
 		ClearFogDensity = Fog->GetComponent()->FogDensity;
 		ClearFogFalloff = Fog->GetComponent()->FogHeightFalloff;
+		ClearFogColor = Fog->GetComponent()->FogInscatteringLuminance;
 	}
 	else
 	{
@@ -188,9 +192,10 @@ void ARootWeatherSky::UpdateSky()
 	const float Night = bShownScene ? 0.0f : 1.0f - FMath::SmoothStep(-RootTwilightDepth, 4.0f, SunHeight);
 	const URootWeatherData* Weather = RootGameState->GetCurrentWeather();
 	UpdateSun(Weather, Night);
+	UpdateFog(Weather, Night);
 
 	// 구름이 짙은 날에는 별이 보이지 않음
-	const float StarOpacity = Weather ? 0.0f : FMath::SmoothStep(0.6f, 1.0f, Night);
+	const float StarOpacity = Weather && !Weather->bShowsStars ? 0.0f : FMath::SmoothStep(0.6f, 1.0f, Night);
 	Stars->SetVisibility(StarOpacity > 0.0f);
 	if (StarMaterial)
 	{
@@ -253,6 +258,24 @@ void ARootWeatherSky::UpdateSun(const URootWeatherData* Weather, float Night)
 	}
 }
 
+void ARootWeatherSky::UpdateFog(const URootWeatherData* Weather, float Night)
+{
+	if (!Fog)
+	{
+		return;
+	}
+
+	// 던전의 농도는 EnterDungeon에서 정함. 집 안에는 바깥 안개가 들어오지 않음
+	const bool bFoggy = Weather && !bInDungeon && !bIndoors;
+	UExponentialHeightFogComponent* FogComponent = Fog->GetComponent();
+	FogComponent->SetFogInscatteringColor(
+		bFoggy ? ClearFogColor + Weather->FogColor * FMath::Lerp(1.0f, RootNightFogScale, Night) : ClearFogColor);
+	if (!bInDungeon)
+	{
+		FogComponent->SetFogDensity(bFoggy ? Weather->FogDensity : ClearFogDensity);
+	}
+}
+
 void ARootWeatherSky::EnterDungeon(float FloorHeight)
 {
 	bInDungeon = true;
@@ -279,13 +302,9 @@ void ARootWeatherSky::LeaveDungeon()
 	SetSkyLitFog(true);
 	if (Fog)
 	{
-		const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-		const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
-
 		UExponentialHeightFogComponent* FogComponent = Fog->GetComponent();
 		FogComponent->SetVolumetricFog(false);
 		FogComponent->SetFogHeightFalloff(ClearFogFalloff);
-		FogComponent->SetFogDensity(Weather ? Weather->FogDensity : ClearFogDensity);
 	}
 }
 
@@ -305,11 +324,6 @@ void ARootWeatherSky::SetSkyLitFog(bool bSkyLit)
 void ARootWeatherSky::HandleWeatherChanged(URootWeatherData* NewWeather)
 {
 	UpdateSky();
-
-	if (Fog && !bInDungeon)
-	{
-		Fog->GetComponent()->SetFogDensity(NewWeather ? NewWeather->FogDensity : ClearFogDensity);
-	}
 
 	PostProcess->Settings.bOverride_SceneColorTint = true;
 	PostProcess->Settings.SceneColorTint = NewWeather ? NewWeather->ScreenTint : FLinearColor::White;

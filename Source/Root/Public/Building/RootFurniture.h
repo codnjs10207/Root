@@ -4,9 +4,12 @@
 #include "Building/RootBuilding.h"
 #include "RootFurniture.generated.h"
 
+class ARootSeat;
+class UMaterialInstanceDynamic;
 class UPointLightComponent;
+class URootWeatherData;
 
-// 상점에서 산 가구와 농장 장식. 모습, 불빛, 밟고 지나갈 수 있는지는 RootBuildableData에서 정함
+// 상점에서 산 가구와 농장 장식. 모습, 불빛, 시간과 날씨에 따른 변화는 RootBuildableData에서 정함
 UCLASS()
 class ROOT_API ARootFurniture : public ARootBuilding
 {
@@ -19,6 +22,7 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Furniture")
 	TObjectPtr<UPointLightComponent> Light;
@@ -26,4 +30,31 @@ protected:
 	// 풍차의 날개처럼 도는 부분. SpinMesh가 없는 가구에서는 숨어 있음
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Furniture")
 	TObjectPtr<UStaticMeshComponent> Spinner;
+
+private:
+	void SetupLight(const URootBuildableData& Furniture);
+	void SetupSeat(const URootBuildableData& Furniture);
+	void SetupReaction(const URootBuildableData& Furniture);
+	void ApplyReaction();
+
+	UFUNCTION()
+	void HandleNightChanged(bool bNewNight);
+
+	UFUNCTION()
+	void HandleWeatherChanged(URootWeatherData* NewWeather);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> ReactiveMaterial;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ARootSeat> Seat;
+
+	// 머티리얼에 정해 둔 빛나는 세기
+	float FullGlow = 1.0f;
+
+	// 지금 밤과 추위에 얼마나 가까운지. 0에서 1 사이를 천천히 오감
+	float NightBlend = 0.0f;
+	float FrostBlend = 0.0f;
+	float TargetNight = 0.0f;
+	float TargetFrost = 0.0f;
 };

@@ -77,6 +77,8 @@ ARootBoilerBoss::ARootBoilerBoss()
 
 	GetCapsuleComponent()->InitCapsuleSize(125.0f, RootBossHalfHeight);
 	GetCharacterMovement()->MaxWalkSpeed = 260.0f;
+	bHeavy = true;
+	WeaponDropScale = 8.0f;
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 160.0f, 0.0f);
 
 	PlaceholderBody->SetStaticMesh(BodyMesh.Object);

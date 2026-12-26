@@ -20,7 +20,10 @@
 #include "Pet/RootPetElementData.h"
 #include "Leisure/RootLeisureComponent.h"
 #include "Mail/RootMailComponent.h"
+#include "Memory/RootMemoryComponent.h"
 #include "Quest/RootCommissionComponent.h"
+#include "Quest/RootErrandComponent.h"
+#include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Resident/RootAffinityComponent.h"
 #include "Save/RootSaveGame.h"
@@ -73,6 +76,9 @@ bool URootSaveSubsystem::LoadProgress()
 		RootGameState->GetCommissions()->RestoreState(SaveGame->Commissions);
 		RootGameState->GetMail()->RestoreState(SaveGame->Mail);
 		RootGameState->GetAffinity()->RestoreState(SaveGame->Affinity);
+		RootGameState->GetErrands()->RestoreState(SaveGame->Errands);
+		RootGameState->GetGuide()->RestoreStepIndex(SaveGame->GuideStep);
+		RootGameState->GetMemories()->RestoreState(SaveGame->Memories);
 		RootGameState->SetSettlement(SaveGame->bSettled, SaveGame->SettledRegion);
 		RootGameState->SetForecast(SaveGame->Today, SaveGame->Tomorrow);
 		RootGameState->RestoreDay(SaveGame->CurrentDay);
@@ -82,6 +88,9 @@ bool URootSaveSubsystem::LoadProgress()
 		}
 		RootGameState->SetRareBoughtDay(SaveGame->RareBoughtDay);
 		RootGameState->SetMinuteOfDay(SaveGame->MinuteOfDay);
+
+		// 날씨가 정해지면 운석이 떨어지므로 이미 캔 것을 먼저 알려 줌
+		RootGameState->RestoreMeteors(SaveGame->MeteorDay, SaveGame->MinedMeteors, SaveGame->MeteorSpots);
 		RootGameState->SetWeather(SaveGame->CurrentWeather);
 		for (const FName PowerId : SaveGame->RestoredPowerIds)
 		{
@@ -157,6 +166,8 @@ bool URootSaveSubsystem::LoadProgress()
 		{
 			Interior->SetMirrorPlacement(SaveGame->MirrorPlacement);
 		}
+		Interior->SetSurface(ERootRoomSurface::Wallpaper, SaveGame->Wallpaper);
+		Interior->SetSurface(ERootRoomSurface::Flooring, SaveGame->Flooring);
 	}
 
 	for (const FRootBuildingSave& BuildingSave : SaveGame->Buildings)
@@ -209,6 +220,9 @@ void URootSaveSubsystem::SaveProgress()
 	SaveGame->SkyshipStage = RootGameState->GetSkyshipStage();
 	SaveGame->bSkyshipGolden = RootGameState->IsSkyshipGolden();
 	SaveGame->LastCargoDay = RootGameState->GetLastCargoDay();
+	SaveGame->MeteorDay = RootGameState->GetMeteorDay();
+	SaveGame->MinedMeteors = RootGameState->GetMinedMeteors();
+	SaveGame->MeteorSpots = RootGameState->GetMeteorSpots();
 	SaveGame->InventorySlots = RootPlayerState->GetInventory()->GetSlots();
 	SaveGame->Coins = RootPlayerState->GetCoins();
 	SaveGame->OwnedFurniture = RootPlayerState->GetFurniture();
@@ -220,6 +234,9 @@ void URootSaveSubsystem::SaveProgress()
 	SaveGame->Commissions = RootGameState->GetCommissions()->GetState();
 	SaveGame->Mail = RootGameState->GetMail()->GetState();
 	SaveGame->Affinity = RootGameState->GetAffinity()->GetState();
+	SaveGame->Errands = RootGameState->GetErrands()->GetState();
+	SaveGame->GuideStep = RootGameState->GetGuide()->GetStepIndex();
+	SaveGame->Memories = RootGameState->GetMemories()->GetState();
 	SaveGame->Today = RootGameState->GetToday();
 	SaveGame->Tomorrow = RootGameState->GetTomorrow();
 	SaveGame->bSettled = RootGameState->IsSettled();
@@ -234,6 +251,8 @@ void URootSaveSubsystem::SaveProgress()
 		SaveGame->CabinStage = Interior->GetStage();
 		SaveGame->bMirrorMoved = Interior->IsMirrorMoved();
 		SaveGame->MirrorPlacement = Interior->GetMirrorPlacement();
+		SaveGame->Wallpaper = Interior->GetSurface(ERootRoomSurface::Wallpaper);
+		SaveGame->Flooring = Interior->GetSurface(ERootRoomSurface::Flooring);
 	}
 
 	for (const ARootFarmGrid* Grid : TActorRange<ARootFarmGrid>(GetWorld()))

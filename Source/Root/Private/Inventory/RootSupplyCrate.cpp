@@ -7,6 +7,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootItemData.h"
+#include "Inventory/RootItemFly.h"
 #include "Map/RootMapMarkerComponent.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
@@ -14,6 +15,12 @@
 #include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootSupplyCrate"
+
+namespace
+{
+	// 담긴 물건이 튀어나오는 높이
+	const FVector RootCrateOpening(0.0, 0.0, 45.0);
+}
 
 ARootSupplyCrate::ARootSupplyCrate()
 {
@@ -46,7 +53,9 @@ void ARootSupplyCrate::Interact(APawn* Interactor)
 	{
 		if (!Stack.IsEmpty())
 		{
-			Stack.Count -= Inventory->AddItem(Stack.Item, Stack.Count);
+			const int32 Added = Inventory->AddItem(Stack.Item, Stack.Count);
+			ARootItemFly::Launch(*Interactor, Stack.Item, Added, GetActorLocation() + RootCrateOpening);
+			Stack.Count -= Added;
 		}
 	}
 	Contents.RemoveAll([](const FRootItemStack& Stack) { return Stack.IsEmpty(); });

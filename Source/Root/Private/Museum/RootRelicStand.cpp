@@ -13,6 +13,7 @@
 #include "Inventory/RootItemPickup.h"
 #include "Museum/RootMuseumReward.h"
 #include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootRelicStand"
@@ -152,6 +153,7 @@ void ARootRelicStand::AddExhibit(ARootPlayerController& Visitor, URootItemData& 
 		return;
 	}
 
+	URootQuestComponent::Report(this, ERootQuestGoal::ExhibitRelic, &Relic);
 	RootPlayerState->AddCoins(Relic.ExhibitReward);
 	FText Reward = FText::Format(LOCTEXT("Reward", "전시 보상으로 {0} 코인을 받았습니다."), FText::AsNumber(Relic.ExhibitReward));
 	if (Relic.ExhibitReplica)

@@ -3,6 +3,7 @@
 #include "Core/RootPlayerState.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Quest/RootQuestComponent.h"
 
 namespace
 {
@@ -106,5 +107,6 @@ bool URootCommissionComponent::Deliver(ARootPlayerState& Player, int32 Index)
 
 	Player.AddCoins(State.Commissions[Index].RewardCoins);
 	State.Commissions.RemoveAt(Index);
+	URootQuestComponent::Report(this, ERootQuestGoal::DeliverCommission);
 	return true;
 }

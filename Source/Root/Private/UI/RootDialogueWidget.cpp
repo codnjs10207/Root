@@ -12,12 +12,16 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
+#include "Dungeon/RootTitan.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "InputCoreTypes.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootTalkCameraComponent.h"
+#include "Quest/RootErrandComponent.h"
 #include "Resident/RootAffinityComponent.h"
 #include "Resident/RootResident.h"
 #include "UI/RootButton.h"
@@ -51,9 +55,26 @@ void URootDialogueWidget::SetResident(ARootResident* NewResident)
 	Resident = NewResident;
 }
 
+void URootDialogueWidget::SetTitan(ARootTitan& NewTitan, URootResidentData& NewTitanData)
+{
+	Titan = &NewTitan;
+	TitanData = &NewTitanData;
+
+	FaceImage->SetVisibility(ESlateVisibility::Collapsed);
+	FMargin WindowPadding = SpeechWindow->GetPadding();
+	WindowPadding.Left = WindowPadding.Right;
+	SpeechWindow->SetPadding(WindowPadding);
+}
+
+void URootDialogueWidget::SetScene(const TArray<FRootTalkLine>& NewLines, TFunction<void()> NewOnFinished)
+{
+	Lines = NewLines;
+	OnSceneFinished = MoveTemp(NewOnFinished);
+}
+
 URootResidentData* URootDialogueWidget::GetData() const
 {
-	return Resident.IsValid() ? Resident->GetData() : nullptr;
+	return Resident.IsValid() ? Resident->GetData() : TitanData.Get();
 }
 
 URootAffinityComponent* URootDialogueWidget::GetAffinity() const
@@ -129,11 +150,11 @@ UWidget* URootDialogueWidget::CreateSpeech()
 	URootUIStyle::ApplyTitle(*NextText);
 	Column->AddChildToVerticalBox(NextText)->SetHorizontalAlignment(HAlign_Right);
 
-	UBorder* Window = URootUIStyle::CreateWindow(*WidgetTree, *Column);
-	FMargin WindowPadding = Window->GetPadding();
+	SpeechWindow = URootUIStyle::CreateWindow(*WidgetTree, *Column);
+	FMargin WindowPadding = SpeechWindow->GetPadding();
 	WindowPadding.Left = RootSpeechTextLeft;
-	Window->SetPadding(WindowPadding);
-	UCanvasPanelSlot* WindowSlot = Panel->AddChildToCanvas(Window);
+	SpeechWindow->SetPadding(WindowPadding);
+	UCanvasPanelSlot* WindowSlot = Panel->AddChildToCanvas(SpeechWindow);
 	WindowSlot->SetAnchors(FAnchors(0.0f, 1.0f, 1.0f, 1.0f));
 	WindowSlot->SetOffsets(FMargin(0.0f, -RootSpeechSize.Y, 0.0f, RootSpeechSize.Y));
 
@@ -184,8 +205,23 @@ void URootDialogueWidget::NativeConstruct()
 	if (Resident.IsValid() && GetOwningPlayerPawn())
 	{
 		Resident->StartTalk(*GetOwningPlayerPawn());
+		if (const ARootCharacter* Character = GetOwningPlayerPawn<ARootCharacter>())
+		{
+			Character->GetTalkCamera()->Begin(*Resident);
+		}
 	}
-	ShowMenu();
+	if (Titan.IsValid())
+	{
+		Titan->StartTalk();
+	}
+	if (OnSceneFinished)
+	{
+		StartLines(TArray<FRootTalkLine>(Lines));
+	}
+	else
+	{
+		ShowMenu();
+	}
 }
 
 void URootDialogueWidget::NativeDestruct()
@@ -193,6 +229,14 @@ void URootDialogueWidget::NativeDestruct()
 	if (Resident.IsValid())
 	{
 		Resident->EndTalk();
+	}
+	if (Titan.IsValid())
+	{
+		Titan->EndTalk();
+	}
+	if (const ARootCharacter* Character = GetOwningPlayerPawn<ARootCharacter>())
+	{
+		Character->GetTalkCamera()->End();
 	}
 
 	Super::NativeDestruct();
@@ -253,13 +297,22 @@ void URootDialogueWidget::ShowLine(const FRootTalkLine& Line)
 	const URootResidentData* Data = GetData();
 	NameText->SetText(Line.bNarration || !Data ? FText::GetEmpty() : Data->DisplayName);
 	MoodText->SetText(FText::GetEmpty());
+	// 할 일이 세 줄인 퀘스트도 창 안에 들어오게 빈 이름 줄을 접음
+	NameText->GetParent()->SetVisibility(Line.bErrandOffer ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
 	LineText->SetText(Line.Text);
 	// 설명글과 부탁의 수락, 거절 버튼이 나오는 동안에는 바로 앞에서 말하던 표정을 유지함
 	if (!Line.bNarration)
 	{
 		CurrentFace = Line.Face;
 	}
-	URootUIStyle::SetImageRegion(*FaceImage, Data ? Data->FaceSheet : nullptr, URootResidentData::GetFaceUV(CurrentFace), RootSpeechFaceSize);
+	if (Titan.IsValid())
+	{
+		Titan->SetTalkFace(CurrentFace);
+	}
+	else
+	{
+		URootUIStyle::SetImageRegion(*FaceImage, Data ? Data->FaceSheet : nullptr, URootResidentData::GetFaceUV(CurrentFace), RootSpeechFaceSize);
+	}
 
 	ChoiceRow->ClearChildren();
 	for (int32 Index = 0; Index < Line.Choices.Num(); ++Index)
@@ -292,7 +345,17 @@ void URootDialogueWidget::Choose(int32 Choice)
 		return;
 	}
 
+	if (Lines[LineIndex].bErrandOffer)
+	{
+		if (Data)
+		{
+			StartLines(GetWorld()->GetGameState<ARootGameState>()->GetErrands()->Answer(*Data, Choice == 0));
+		}
+		return;
+	}
+
 	// 고른 대답에 대한 말을 바로 뒤에 끼워 넣음
+	PickedChoices.Add(Choice);
 	const FRootTalkChoice Chosen = Lines[LineIndex].Choices[Choice];
 	if (!Chosen.Reply.IsEmpty())
 	{
@@ -303,7 +366,8 @@ void URootDialogueWidget::Choose(int32 Choice)
 	}
 	NextLine();
 
-	const int32 Change = Affinity && Data ? Affinity->AddChoice(*Data, Choice, Chosen.Points) : 0;
+	// 정해진 장면의 대답은 호감도와 이야기 기록에 넣지 않음
+	const int32 Change = Affinity && Data && !OnSceneFinished ? Affinity->AddChoice(*Data, Choice, Chosen.Points) : 0;
 	if (Change != 0)
 	{
 		MoodText->SetText(Change > 0 ? LOCTEXT("MoodUp", "호감도가 조금 올랐어요") : LOCTEXT("MoodDown", "호감도가 조금 내려갔어요"));
@@ -317,6 +381,10 @@ void URootDialogueWidget::NextLine()
 	{
 		ShowLine(Lines[LineIndex]);
 		SetMode(EMode::Lines);
+	}
+	else if (OnSceneFinished)
+	{
+		OnSceneFinished();
 	}
 	else
 	{

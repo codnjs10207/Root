@@ -7,8 +7,11 @@
 
 class URootInventoryComponent;
 class URootItemData;
+class URootWeaponData;
 struct FRootItemStack;
+class UMaterialInterface;
 class UStaticMesh;
+class USphereComponent;
 class UStaticMeshComponent;
 
 // 바닥에 놓인 아이템. E키로 주우면 인벤토리에 들어감
@@ -39,12 +42,16 @@ public:
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")
 	TObjectPtr<USceneComponent> SceneRoot;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")
 	TObjectPtr<UStaticMeshComponent> Mesh;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pickup")
+	TObjectPtr<USphereComponent> TouchArea;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pickup")
 	TObjectPtr<URootItemData> Item;
@@ -53,8 +60,19 @@ protected:
 	int32 Count = 1;
 
 private:
+	void PickUp(APawn* Interactor);
+
+	// 멀리서도 보이도록 무기를 등급 색의 빛기둥 위에 띄움
+	void ShowAsTreasure(const URootWeaponData& Weapon);
+
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> PlaceholderMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> BeamMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> BeamMaterial;
 
 	// 맵에 놓은 것이 아니라 게임 중에 떨어진 아이템인지 여부
 	bool bDropped = false;

@@ -6,9 +6,12 @@
 #include "RootGameState.generated.h"
 
 class URootAffinityComponent;
+class URootErrandComponent;
+class URootGuideComponent;
 class URootCommissionComponent;
 class URootItemData;
 class URootMailComponent;
+class URootMemoryComponent;
 class URootQuestComponent;
 class URootWeatherData;
 
@@ -34,6 +37,9 @@ public:
 
 	URootMailComponent* GetMail() const { return Mail; }
 	URootAffinityComponent* GetAffinity() const { return Affinity; }
+	URootErrandComponent* GetErrands() const { return Errands; }
+	URootGuideComponent* GetGuide() const { return Guide; }
+	URootMemoryComponent* GetMemories() const { return Memories; }
 
 	UFUNCTION(BlueprintPure, Category = "Day")
 	int32 GetCurrentDay() const { return CurrentDay; }
@@ -105,6 +111,17 @@ public:
 	int32 GetLastCargoDay() const { return LastCargoDay; }
 	void SetLastCargoDay(int32 Day) { LastCargoDay = Day; }
 
+	// 오늘 떨어진 운석을 이미 캤는지. 저장을 다시 불러와도 또 캘 수 없게 함
+	bool IsMeteorMined(int32 Index) const { return MeteorDay == CurrentDay && MinedMeteors.Contains(Index); }
+	void SetMeteorMined(int32 Index);
+	int32 GetMeteorDay() const { return MeteorDay; }
+	const TArray<int32>& GetMinedMeteors() const { return MinedMeteors; }
+
+	// 오늘 운석이 떨어진 자리. 아직 정하지 않았으면 비어 있음
+	TArray<FVector> GetMeteorSpots() const { return MeteorDay == CurrentDay ? MeteorSpots : TArray<FVector>(); }
+	void SetMeteorSpots(const TArray<FVector>& Spots);
+	void RestoreMeteors(int32 Day, const TArray<int32>& Indices, const TArray<FVector>& Spots);
+
 	UFUNCTION(BlueprintPure, Category = "Power")
 	bool IsPowerRestored(FName PowerId) const { return RestoredPowerIds.Contains(PowerId); }
 
@@ -143,6 +160,14 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Resident")
 	TObjectPtr<URootAffinityComponent> Affinity;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Resident")
+	TObjectPtr<URootErrandComponent> Errands;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Quest")
+	TObjectPtr<URootGuideComponent> Guide;
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Titan")
+	TObjectPtr<URootMemoryComponent> Memories;
 
 	// 해가 뜨는 시각(분). 300이면 5시
 	UPROPERTY(EditDefaultsOnly, Category = "Day", meta = (ClampMin = "0", ClampMax = "720"))
@@ -196,4 +221,14 @@ private:
 
 	UPROPERTY(Transient)
 	int32 LastCargoDay = 0;
+
+	// MinedMeteors와 MeteorSpots가 가리키는 날
+	UPROPERTY(Transient)
+	int32 MeteorDay = 0;
+
+	UPROPERTY(Transient)
+	TArray<int32> MinedMeteors;
+
+	UPROPERTY(Transient)
+	TArray<FVector> MeteorSpots;
 };

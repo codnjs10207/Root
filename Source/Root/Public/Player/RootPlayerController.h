@@ -52,7 +52,14 @@ public:
 	void OpenMap();
 
 	// 이동 중 화면을 보여 주는 동안 맵을 불러오고, 다 되면 그곳의 선착장으로 옮김. 게임 속의 시간은 흐르지 않음
-	void StartVoyage(ERootSkyPlace Destination);
+	// ArrivalNotice가 있으면 떠밀려 온 것. 항해로 세지 않고 도착한 뒤 까닭을 안내 창으로 알림
+	void StartVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice = FText::GetEmpty());
+
+	// 화면이 어두워진 동안 Move를 부르고 다시 밝아짐. 이미 지나가는 중이면 아무것도 하지 않고 false
+	static bool PassThroughDark(APawn& Traveler, TFunction<void()> Move);
+
+	// 집, 건물 안에 있는지
+	bool IsIndoors() const { return bWasIndoors; }
 
 	// 목록 창을 엶. BuildContent는 항목을 누를 때마다 다시 불림
 	// ToggleAction은 다시 누르면 창을 닫는 키. 비워 두면 상호작용(E) 키
@@ -77,6 +84,9 @@ public:
 	// ToggleAction이 없는 창(프롤로그, 엔딩)은 키로 닫히지 않고 창 안의 버튼으로만 닫힘
 	void OpenModal(UUserWidget* Widget, const UInputAction* ToggleAction = nullptr);
 	void CloseModal();
+
+	// 카메라가 달린 액터의 눈으로 보면서 창을 엶. 창을 닫으면 캐릭터의 시점으로 돌아옴
+	void OpenScene(UUserWidget& Widget, AActor& CameraActor);
 	// 확인 버튼만 있는 안내 창. 열려 있던 창은 닫음
 	void ShowNotice(const FText& Title, const FText& Text);
 	bool IsModalOpen() const { return ModalWidget != nullptr; }
@@ -102,6 +112,10 @@ public:
 	// 콘솔 명령. 동력선을 복구하지 않고 엔딩 장면만 보는 테스트용
 	UFUNCTION(Exec)
 	void PlayEnding();
+
+	// 콘솔 명령. 동력선을 모두 복구해 거신을 깨우는 테스트용
+	UFUNCTION(Exec)
+	void WakeTitan();
 
 protected:
 	virtual void BeginPlay() override;
@@ -182,7 +196,11 @@ protected:
 
 private:
 	void CreateWidgets();
-	void FinishVoyage(ERootSkyPlace Destination);
+	void FinishPassage();
+	void FinishVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice);
+
+	// 축제를 준비하는 동안 광장에 있으면 농장으로 돌려보냄. 돌려보내기 시작했으면 true
+	bool LeaveClosedPlaza();
 	void OpenEndingWidget();
 
 	void ReopenLevel(const FString& Options = FString());
@@ -226,10 +244,20 @@ private:
 
 	FTimerHandle EndingTimer;
 	FTimerHandle SurroundingsTimer;
+	FTimerHandle PassageTimer;
+
+	// 화면이 다 어두워지면 할 일. 비어 있으면 지나가는 중이 아님
+	TFunction<void()> PassageMove;
 	bool bWatchingScene = false;
 	bool bWasInDungeon = false;
 	bool bWasInHeartRoom = false;
 	bool bWasIndoors = false;
+
+	// 마지막으로 화면에 띄운 장소 이름. 던전에서 나가면 비움
+	FText ShownPlaceName;
+
+	// 축제 알림을 확인한 날. 하루에 한 번만 알림
+	int32 CheckedFestivalDay = 0;
 
 	// 다시 누르면 ModalWidget을 닫는 키
 	UPROPERTY(Transient)

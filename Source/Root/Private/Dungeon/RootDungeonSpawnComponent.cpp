@@ -14,6 +14,8 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Inventory/RootItemData.h"
+#include "Memory/RootMemoryFragment.h"
 #include "TimerManager.h"
 
 namespace
@@ -22,10 +24,21 @@ namespace
 	// 문이 있는 벽 앞을 막지 않도록 비워 두는 거리
 	constexpr float RootSpawnDividerMargin = 260.0f;
 	constexpr float RootMineralRadius = 95.0f;
+	// 광맥의 밑동이 바닥에 묻히는 깊이
+	constexpr double RootMineralSink = 6.0;
+
+	// 광맥 모델은 원점이 가운데인 것도 있어, 바닥에 놓은 뒤 밑동만 조금 묻히게 높이를 맞춤
+	void SetMineralOnFloor(ARootMineral& Mineral, double FloorZ)
+	{
+		const double Bottom = Mineral.GetComponentsBoundingBox(true).Min.Z;
+		Mineral.AddActorWorldOffset(FVector(0.0, 0.0, FloorZ - Bottom - RootMineralSink));
+	}
 	constexpr float RootEnemyRadius = 75.0f;
 	// 적의 캡슐 가운데 높이
 	constexpr float RootEnemySpawnHeight = 60.0f;
 	constexpr int32 RootSpawnAttempts = 80;
+	// 떨어져 있는 기억 조각 둘레에 비워 두는 거리
+	constexpr float RootFragmentClearance = 80.0f;
 }
 
 URootDungeonSpawnComponent::URootDungeonSpawnComponent()
@@ -144,8 +157,33 @@ void URootDungeonSpawnComponent::Shuffle()
 		}
 	}
 
+	if (RareMineral)
+	{
+		RareMineral->Destroy();
+		RareMineral = nullptr;
+	}
+
 	PlaceMinerals();
+	PlaceRareMineral();
 	PlaceEnemies();
+}
+
+void URootDungeonSpawnComponent::PlaceRareMineral()
+{
+	FVector Location;
+	if (!RareMineralItem || FMath::FRand() >= RareMineralChance || !FindFreeSpot(RootMineralRadius, true, Location))
+	{
+		return;
+	}
+
+	FActorSpawnParameters SpawnParameters;
+	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	RareMineral = GetWorld()->SpawnActor<ARootMineral>(Location, FRotator(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f), SpawnParameters);
+	if (RareMineral)
+	{
+		RareMineral->MakeRare(*RareMineralItem);
+		SetMineralOnFloor(*RareMineral, Location.Z);
+	}
 }
 
 void URootDungeonSpawnComponent::PlaceMinerals()
@@ -170,6 +208,7 @@ void URootDungeonSpawnComponent::PlaceMinerals()
 		if (FindFreeSpot(RootMineralRadius, Index < MinMinerals, Location))
 		{
 			Candidates[Index]->SetActorLocationAndRotation(Location, FRotator(0.0f, FMath::FRandRange(0.0f, 360.0f), 0.0f));
+			SetMineralOnFloor(*Candidates[Index], Location.Z);
 			Candidates[Index]->SetPresent(true);
 		}
 	}
@@ -238,6 +277,14 @@ bool URootDungeonSpawnComponent::IsSpotAllowed(const FVector& Location, float Ra
 	for (const ARootLaserTrap* Trap : TActorRange<ARootLaserTrap>(GetWorld()))
 	{
 		if (Trap->GetComponentsBoundingBox(true).ExpandBy(Radius).IsInsideOrOn(Location + FVector(0.0, 0.0, 50.0)))
+		{
+			return false;
+		}
+	}
+
+	for (const ARootMemoryFragment* Fragment : TActorRange<ARootMemoryFragment>(GetWorld()))
+	{
+		if (FVector::Dist(Fragment->GetActorLocation(), Location) < Radius + RootFragmentClearance)
 		{
 			return false;
 		}

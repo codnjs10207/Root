@@ -14,10 +14,12 @@
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Inventory/RootItemFly.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootWorkMotionComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "UObject/ConstructorHelpers.h"
@@ -31,6 +33,9 @@ namespace
 
 	// 타일 판의 윗면
 	const FVector RootTileTop(0.0, 0.0, 8.0);
+
+	// 다 자란 작물의 열매쯤 되는 높이
+	const FVector RootCropHeight(0.0, 0.0, 40.0);
 
 	// 윤활유를 준 타일은 1, 아니면 0. 타일 머티리얼이 회로에 불을 켜는 데 사용
 	const FName RootTileWateredParameter(TEXT("Watered"));
@@ -148,6 +153,29 @@ bool ARootFarmTile::CanInteract(const APawn* Interactor) const
 void ARootFarmTile::Interact(APawn* Interactor)
 {
 	const ETileAction Action = GetAvailableAction(Interactor);
+	ERootWorkMotion Motion = ERootWorkMotion::Plant;
+	if (Action == ETileAction::Water)
+	{
+		Motion = ERootWorkMotion::Water;
+	}
+	else if (Action == ETileAction::Harvest)
+	{
+		Motion = ERootWorkMotion::Harvest;
+	}
+
+	URootWorkMotionComponent::Perform(Interactor, Motion, GetActorLocation(),
+		[WeakThis = TWeakObjectPtr<ARootFarmTile>(this), Worker = TWeakObjectPtr<APawn>(Interactor), Action]()
+		{
+			// 손이 닿기까지 사이에 펫이나 날씨가 먼저 했을 수 있음
+			if (WeakThis.IsValid() && Worker.IsValid() && WeakThis->GetAvailableAction(Worker.Get()) == Action)
+			{
+				WeakThis->Work(Action, Worker.Get());
+			}
+		});
+}
+
+void ARootFarmTile::Work(ETileAction Action, APawn* Interactor)
+{
 	const ARootCharacter* RootCharacter = Cast<ARootCharacter>(Interactor);
 	const int32 WorkRange = RootCharacter ? RootCharacter->GetFarmTool()->GetWorkRange() : 0;
 	if (WorkRange > 0)
@@ -252,6 +280,7 @@ FRootFarmTileState ARootFarmTile::GetState() const
 	FRootFarmTileState State;
 	State.Crop = Crop;
 	State.GrownDays = GrownDays;
+	State.HarvestedTimes = HarvestedTimes;
 	State.bWatered = bWatered;
 	State.bProtected = bProtected;
 	State.bRusted = bRusted;
@@ -263,6 +292,7 @@ void ARootFarmTile::RestoreState(const FRootFarmTileState& State)
 {
 	Crop = State.Crop;
 	GrownDays = Crop ? State.GrownDays : 0;
+	HarvestedTimes = Crop ? State.HarvestedTimes : 0;
 	bProtected = State.bProtected;
 	bRusted = State.bRusted;
 	bMutant = State.bMutant;
@@ -282,10 +312,12 @@ void ARootFarmTile::Plant(APawn* Interactor)
 
 	Crop = NewCrop;
 	GrownDays = 0;
+	HarvestedTimes = 0;
 	bRusted = false;
 	bMutant = false;
 	UpdateCropVisual();
 	URootAudioSubsystem::PlayAt(this, ERootSound::Plant, GetActorLocation(), 0.8f, 0.06f);
+	ARootEffect::Spawn(this, ERootEffect::Plant, GetActorLocation() + RootTileTop);
 	URootQuestComponent::Report(this, ERootQuestGoal::Plant, Crop);
 }
 
@@ -311,8 +343,17 @@ FRootItemStack ARootFarmTile::TakeHarvest()
 	const FRootItemStack HarvestStack = GetHarvest();
 	if (!HarvestStack.IsEmpty())
 	{
-		Crop = nullptr;
-		GrownDays = 0;
+		++HarvestedTimes;
+		if (HarvestedTimes < Crop->HarvestTimes)
+		{
+			GrownDays = FMath::Max(Crop->GrowthDays - Crop->RegrowDays, 0);
+		}
+		else
+		{
+			Crop = nullptr;
+			GrownDays = 0;
+			HarvestedTimes = 0;
+		}
 		bRusted = false;
 		bMutant = false;
 		UpdateCropVisual();
@@ -355,17 +396,24 @@ void ARootFarmTile::Harvest(APawn* Interactor)
 	}
 	ARootPlayerController::ShowMessageTo(Interactor, Message);
 
+	ARootItemFly::Launch(*Interactor, HarvestStack.Item, HarvestStack.Count, GetActorLocation() + RootCropHeight);
 	URootAudioSubsystem::PlayAt(this, ERootSound::Harvest, GetActorLocation(), 0.8f, 0.04f);
 	ARootEffect::Spawn(this, ERootEffect::Harvest, GetActorLocation() + RootTileTop);
+	URootQuestComponent::FindSecret(this, Crop->Secret);
 	const int32 Experience = Crop->HarvestExperience;
 	TakeHarvest();
 	Skills->AddExperience(Experience);
 	URootQuestComponent::Report(this, ERootQuestGoal::Harvest, HarvestStack.Item, HarvestStack.Count);
 }
 
+bool ARootFarmTile::NeedsWater() const
+{
+	return Crop && !IsMature() && !bWatered;
+}
+
 void ARootFarmTile::WaterIfNeeded()
 {
-	if (Crop && !IsMature() && !bWatered)
+	if (NeedsWater())
 	{
 		SetWatered(true);
 	}
@@ -379,6 +427,11 @@ void ARootFarmTile::ProtectToday()
 void ARootFarmTile::Protect(APawn* Interactor)
 {
 	bProtected = GetInteractorInventory(Interactor)->RemoveItem(GetProtectionItem(), 1);
+	if (bProtected)
+	{
+		URootAudioSubsystem::PlayAt(this, ERootSound::Plant, GetActorLocation(), 0.6f, 0.06f);
+		ARootEffect::Spawn(this, ERootEffect::Plant, GetActorLocation() + RootTileTop);
+	}
 }
 
 void ARootFarmTile::SetWatered(bool bNewWatered)
@@ -402,9 +455,12 @@ void ARootFarmTile::HandleDayChanged(int32 NewDay)
 		UpdateCropVisual();
 	}
 
-	if (Crop && bWatered && !IsMature() && !IsGrowthStopped())
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
+	const int32 Growth = (bWatered && !IsGrowthStopped() ? 1 : 0) + (Weather && Weather->bHastensGrowth ? 1 : 0);
+	if (Crop && Growth > 0 && !IsMature())
 	{
-		++GrownDays;
+		GrownDays += Growth;
 		bMutant = IsMature() && Crop->MutantMesh && FMath::FRand() < Crop->RareHarvestChance;
 		UpdateCropVisual();
 	}

@@ -26,6 +26,9 @@ public:
 	// 액터가 던전의 벽 안에 있는지 확인
 	bool Contains(const AActor& Actor) const;
 
+	// 액터가 있는 구역의 이름. 문턱에서 이름이 오락가락하지 않도록 구역을 나누는 문 근처에서는 비어 있음
+	FText GetPlaceName(const AActor& Actor) const;
+
 	// 플레이어가 안에 있는 동안에만 먼지를 움직임
 	void SetOccupied(bool bOccupied);
 

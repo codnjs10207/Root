@@ -18,6 +18,12 @@ class ROOT_API ARootEnemy : public ACharacter
 public:
 	ARootEnemy();
 
+	// Duration초 동안 이동과 공격이 SpeedScale배로 느려지고 겉이 Color로 물듦
+	void Slow(float SpeedScale, float Duration, const FLinearColor& Color);
+
+	// 제자리에 박힌 적과 bHeavy인 적은 밀리지 않음
+	void KnockBack(const FVector& Velocity);
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -69,6 +75,13 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Loot")
 	TArray<FRootItemStack> Loot;
 
+	// 드물게 떨어뜨리는 무기의 확률에 곱하는 값
+	UPROPERTY(EditDefaultsOnly, Category = "Loot", meta = (ClampMin = "0"))
+	float WeaponDropScale = 1.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Enemy")
+	bool bHeavy = false;
+
 	// 플레이어가 적을 쓰러뜨렸을 때 얻는 경험치
 	UPROPERTY(EditAnywhere, Category = "Enemy", meta = (ClampMin = "0"))
 	int32 Experience = 15;
@@ -78,11 +91,14 @@ private:
 	void MoveTowards(AActor* Target);
 	void ReturnHome();
 	void FinishWindup();
+	void EndSlow();
 
 	FVector HomeLocation = FVector::ZeroVector;
 	TWeakObjectPtr<APawn> AttackTarget;
 	FTimerHandle ThinkTimerHandle;
 	FTimerHandle WindupTimerHandle;
+	FTimerHandle SlowTimerHandle;
+	float SlowRate = 1.0f;
 	double NextAttackTime = 0.0;
 	bool bChasing = false;
 	bool bPathWarningLogged = false;

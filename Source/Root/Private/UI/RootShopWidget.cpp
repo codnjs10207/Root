@@ -322,6 +322,7 @@ UPanelWidget* URootShopWidget::CreateRow(const FText& Name, const FText& Note, U
 	UTextBlock* NoteText = URootUIStyle::CreateText(*WidgetTree, Note, 14);
 	NoteText->SetColorAndOpacity(FSlateColor(RootNoteColor));
 	NoteText->SetTextOverflowPolicy(ETextOverflowPolicy::Ellipsis);
+	NoteText->SetClipping(EWidgetClipping::ClipToBounds);
 	PlaceInRow(*Row, NoteText, 14.0f, true);
 
 	PlaceInRow(*Row, URootUIStyle::CreateImage(*WidgetTree, CoinTexture, RootShopCoinSize), 8.0f);
@@ -392,27 +393,49 @@ void URootShopWidget::RefreshFurnitureList()
 	const ARootPlayerState* Customer = GetCustomer();
 	GoodsList->ClearChildren();
 
-	const TPair<ERootPlacement, FText> Groups[] =
+	const auto GetGroupName = [](const URootBuildableData& Furniture)
 	{
-		{ ERootPlacement::Indoor, LOCTEXT("IndoorHeader", "집 가구") },
-		{ ERootPlacement::Outdoor, LOCTEXT("OutdoorHeader", "농장 장식") },
-		{ ERootPlacement::Anywhere, LOCTEXT("AnywhereHeader", "어디에나 놓는 것") }
-	};
-	for (const TPair<ERootPlacement, FText>& Group : Groups)
-	{
-		bool bHasHeader = false;
-		for (URootBuildableData* Furniture : Merchant->GetFurniture())
+		if (!Furniture.Category.IsEmpty())
 		{
-			if (!Furniture || Furniture->Placement != Group.Key || Furniture->BuyPrice <= 0)
-			{
-				continue;
-			}
-			if (!bHasHeader)
-			{
-				bHasHeader = true;
-				AddListHeader(*GoodsList, Group.Value);
-			}
+			return Furniture.Category;
+		}
+		switch (Furniture.Placement)
+		{
+		case ERootPlacement::Outdoor:
+			return LOCTEXT("OutdoorHeader", "농장 장식");
+		case ERootPlacement::Anywhere:
+			return LOCTEXT("AnywhereHeader", "어디에나 놓는 것");
+		case ERootPlacement::Wall:
+			return LOCTEXT("WallHeader", "벽 장식");
+		default:
+			return LOCTEXT("IndoorHeader", "집 가구");
+		}
+	};
 
+	// 묶음은 상인의 목록에 먼저 나온 순서대로 보여 줌
+	TArray<TPair<FText, TArray<URootBuildableData*>>> Groups;
+	for (URootBuildableData* Furniture : Merchant->GetFurniture())
+	{
+		if (!Furniture || Furniture->BuyPrice <= 0)
+		{
+			continue;
+		}
+
+		const FText GroupName = GetGroupName(*Furniture);
+		TPair<FText, TArray<URootBuildableData*>>* Group = Groups.FindByPredicate(
+			[&GroupName](const TPair<FText, TArray<URootBuildableData*>>& Other) { return Other.Key.EqualTo(GroupName); });
+		if (!Group)
+		{
+			Group = &Groups.Emplace_GetRef(GroupName, TArray<URootBuildableData*>());
+		}
+		Group->Value.Add(Furniture);
+	}
+
+	for (const TPair<FText, TArray<URootBuildableData*>>& Group : Groups)
+	{
+		AddListHeader(*GoodsList, Group.Key);
+		for (URootBuildableData* Furniture : Group.Value)
+		{
 			const int32 OwnedCount = Customer->GetFurnitureCount(Furniture);
 			const FText Note = OwnedCount > 0
 				? FText::Format(LOCTEXT("OwnedNote", "보유 {0}   {1}"), FText::AsNumber(OwnedCount), Furniture->Description)

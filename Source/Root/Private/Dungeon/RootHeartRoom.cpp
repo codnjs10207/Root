@@ -348,6 +348,24 @@ bool ARootHeartRoom::Contains(const AActor& Actor) const
 	return RoomBounds->Bounds.GetBox().IsInsideOrOn(Actor.GetActorLocation());
 }
 
+FVector ARootHeartRoom::PickFloorLocation() const
+{
+	using namespace RootHeartLayout;
+
+	constexpr float EdgeMargin = 150.0f;
+	const float Across = FMath::FRandRange(LavaHalfSize + EdgeMargin, HalfSize - EdgeMargin);
+	const float Along = FMath::FRandRange(EdgeMargin - HalfSize, HalfSize - EdgeMargin);
+	const FRotator Side(0.0f, 90.0f * FMath::RandHelper(4), 0.0f);
+	return GetActorTransform().TransformPosition(Side.RotateVector(FVector(Across, Along, 0.0f)));
+}
+
+FText ARootHeartRoom::GetPlaceName() const
+{
+	return IsGuarded()
+		? NSLOCTEXT("RootHeartRoom", "Stopped", "멈춘 심장 엔진")
+		: NSLOCTEXT("RootHeartRoom", "Running", "다시 뛰는 심장 엔진");
+}
+
 void ARootHeartRoom::SetOccupied(bool bOccupied)
 {
 	SetActorTickEnabled(bOccupied);

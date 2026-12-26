@@ -14,4 +14,7 @@ namespace RootPlayerBody
 
 	// 기본 자세에서 뼈의 위치와 방향을 메시 기준으로 구함
 	ROOT_API FTransform GetReferenceTransform(const FReferenceSkeleton& Skeleton, int32 BoneIndex);
+
+	// 오른손 손바닥 가운데의 위치. hand_r 뼈를 기준으로 잼
+	ROOT_API FVector GetPalmOffset(const USkeletalMeshComponent& Body);
 }

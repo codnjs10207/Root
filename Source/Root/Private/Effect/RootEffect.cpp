@@ -36,7 +36,11 @@ ARootEffect::ARootEffect()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowFinder(TEXT("/Game/Root/Art/Weather/M_WeatherParticle.M_WeatherParticle"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MetalFinder(TEXT("/Game/Root/Art/Effect/M_Fx_Metal.M_Fx_Metal"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OverlayFinder(TEXT("/Game/Root/Art/Materials/M_BuildOverlay.M_BuildOverlay"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DustFinder(TEXT("/Game/Root/Art/Effect/M_Fx_Dust.M_Fx_Dust"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OilFinder(TEXT("/Game/Root/Art/Effect/M_Oil.M_Oil"));
 	GlowMaterial = GlowFinder.Object;
+	DustMaterial = DustFinder.Object;
+	OilMaterial = OilFinder.Object;
 	OverlayMaterial = OverlayFinder.Object;
 
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot")));
@@ -108,24 +112,44 @@ void ARootEffect::Flash(AActor& Actor, const FLinearColor& FlashColor, float Opa
 	Material->SetVectorParameterValue(TEXT("Color"), FlashColor);
 	Material->SetScalarParameterValue(TEXT("Opacity"), Opacity);
 
-	const auto SetOverlay = [](const AActor& Target, UMaterialInterface* Overlay)
+	TInlineComponentArray<UMeshComponent*> FlashMeshes(&Actor);
+	for (UMeshComponent* Mesh : FlashMeshes)
 	{
-		TInlineComponentArray<UMeshComponent*> Meshes(&Target);
-		for (UMeshComponent* Mesh : Meshes)
+		if (!Mesh->IsA<UInstancedStaticMeshComponent>())
 		{
-			if (!Mesh->IsA<UInstancedStaticMeshComponent>())
-			{
-				Mesh->SetOverlayMaterial(Overlay);
-			}
+			Mesh->SetOverlayMaterial(Material);
 		}
-	};
-	SetOverlay(Actor, Material);
+	}
 
 	FTimerHandle ClearTimer;
-	Actor.GetWorldTimerManager().SetTimer(ClearTimer, FTimerDelegate::CreateWeakLambda(&Actor, [&Actor, SetOverlay]()
+	Actor.GetWorldTimerManager().SetTimer(ClearTimer, FTimerDelegate::CreateWeakLambda(&Actor,
+		[&Actor, WeakMaterial = TWeakObjectPtr<UMaterialInstanceDynamic>(Material)]()
 	{
-		SetOverlay(Actor, nullptr);
+		// 그사이 다른 색으로 다시 빛나기 시작했으면 그 색은 그대로 둠
+		TInlineComponentArray<UMeshComponent*> Meshes(&Actor);
+		for (UMeshComponent* Mesh : Meshes)
+		{
+			if (WeakMaterial.IsValid() && Mesh->GetOverlayMaterial() == WeakMaterial.Get())
+			{
+				Mesh->SetOverlayMaterial(nullptr);
+			}
+		}
 	}), FlashDuration, false);
+}
+
+void ARootEffect::ConfigureDust(int32 Count, float Speed, float Life, float StartSize, float EndSize, float Opacity)
+{
+	FRootEmitterSettings& Puff = Puffs->Settings;
+	Puff.Material = DustMaterial;
+	Puff.Count = Count;
+	Puff.MinSpeed = Speed * 0.35f;
+	Puff.MaxSpeed = Speed;
+	Puff.Gravity = -20.0f;
+	Puff.Life = Life;
+	Puff.StartScale = FVector(StartSize);
+	Puff.EndScale = FVector(EndSize);
+	Puff.Color = FLinearColor(0.42f, 0.37f, 0.31f);
+	Puff.Opacity = Opacity;
 }
 
 void ARootEffect::Configure(ERootEffect Effect)
@@ -197,24 +221,36 @@ void ARootEffect::Configure(ERootEffect Effect)
 		break;
 
 	case ERootEffect::Water:
-		Color = FLinearColor(0.35f, 0.75f, 1.0f);
-		Duration = 0.6f;
+		Color = FLinearColor(1.0f, 0.55f, 0.1f);
+		Duration = 0.7f;
 		RingRadius = 52.0f;
-		// 위에서 뿌린 물방울이 흙에 떨어짐
-		Puff.Count = 34;
-		Puff.Nozzles = { FTransform(RootUpward, FVector(0.0f, 0.0f, 45.0f)) };
-		Puff.MinSpeed = 60.0f;
-		Puff.MaxSpeed = 190.0f;
-		Puff.YawSpread = 32.0f;
-		Puff.PitchSpread = 32.0f;
+		Puff.Material = OilMaterial;
+		Puff.Count = 16;
+		Puff.Nozzles = { FTransform(RootUpward, FVector(0.0f, 0.0f, 5.0f)) };
+		Puff.MinSpeed = 70.0f;
+		Puff.MaxSpeed = 150.0f;
+		Puff.YawSpread = 38.0f;
+		Puff.PitchSpread = 38.0f;
 		Puff.Gravity = 900.0f;
-		Puff.Life = 0.6f;
-		Puff.StartScale = FVector(0.045f);
-		Puff.EndScale = FVector(0.03f);
+		Puff.Life = 0.4f;
+		Puff.StartScale = FVector(0.036f);
+		Puff.EndScale = FVector(0.02f);
 		Puff.bStopAtFloor = true;
-		Puff.Color = Color;
-		Puff.Glow = 1.6f;
-		Puff.Opacity = 0.75f;
+		Spark.Count = 10;
+		Spark.MinSpeed = 40.0f;
+		Spark.MaxSpeed = 90.0f;
+		Spark.YawSpread = 10.0f;
+		Spark.PitchSpread = 10.0f;
+		Spark.Gravity = 0.0f;
+		Spark.Life = 0.7f;
+		Spark.StartScale = FVector(0.06f, 0.2f, 0.2f);
+		Spark.EndScale = FVector(0.03f, 0.1f, 0.1f);
+		Spark.Glow = 3.0f;
+		for (int32 Index = 0; Index < 8; ++Index)
+		{
+			const FVector Offset = FRotator(0.0f, Index * 45.0f, 0.0f).RotateVector(FVector(22.0f, 0.0f, 4.0f));
+			Spark.Nozzles.Add(FTransform(RootUpward, Offset));
+		}
 		break;
 
 	case ERootEffect::Harvest:
@@ -297,6 +333,42 @@ void ARootEffect::Configure(ERootEffect Effect)
 		Puff.Opacity = 0.16f;
 		break;
 	}
+
+	case ERootEffect::Plant:
+	case ERootEffect::Land:
+		Duration = 0.5f;
+		ConfigureDust(20, 85.0f, 0.55f, 0.12f, 0.28f, 0.2f);
+		for (int32 Index = 0; Index < 12; ++Index)
+		{
+			const FRotator Outward(20.0f, Index * 30.0f, 0.0f);
+			Puff.Nozzles.Add(FTransform(Outward, Outward.RotateVector(FVector(14.0f, 0.0f, 2.0f))));
+		}
+		if (Effect == ERootEffect::Plant)
+		{
+			Piece.Count = 6;
+			Piece.Nozzles = { FTransform(RootUpward, FVector(0.0f, 0.0f, 4.0f)) };
+			Piece.MinSpeed = 120.0f;
+			Piece.MaxSpeed = 210.0f;
+			Piece.YawSpread = 40.0f;
+			Piece.PitchSpread = 40.0f;
+			Piece.Life = 0.45f;
+			Piece.StartScale = Piece.EndScale = FVector(0.05f);
+		}
+		break;
+
+	case ERootEffect::Step:
+		Duration = 0.4f;
+		ConfigureDust(5, 55.0f, 0.5f, 0.08f, 0.22f, 0.18f);
+		Puff.Nozzles = { FTransform(FRotator(30.0f, 180.0f, 0.0f), FVector(-6.0f, 0.0f, 4.0f)) };
+		Puff.YawSpread = 40.0f;
+		break;
+
+	case ERootEffect::Dash:
+		Duration = 0.5f;
+		ConfigureDust(18, 240.0f, 0.6f, 0.14f, 0.42f, 0.13f);
+		Puff.Nozzles = { FTransform(FRotator(12.0f, 180.0f, 0.0f), FVector(-10.0f, 0.0f, 8.0f)) };
+		Puff.YawSpread = 28.0f;
+		break;
 	}
 
 	Spark.Color = Color;

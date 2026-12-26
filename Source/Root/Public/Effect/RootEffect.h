@@ -19,6 +19,7 @@ enum class ERootEffect : uint8
 	// 적이 부서지며 튀는 톱니바퀴
 	Break,
 
+	// 윤활유가 떨어져 튀는 방울과 금빛 고리
 	Water,
 	Harvest,
 
@@ -29,7 +30,15 @@ enum class ERootEffect : uint8
 	Landing,
 
 	// 보스가 바닥을 내리칠 때 퍼지는 충격파
-	Shockwave
+	Shockwave,
+
+	// 씨앗을 심을 때 튀는 부품과 먼지
+	Plant,
+
+	// 발을 디딜 때, 대시할 때, 뛰었다 내려올 때의 먼지. 회전은 나아가는 쪽
+	Step,
+	Dash,
+	Land
 };
 
 // 한 번 터지고 스스로 사라지는 연출. 소리는 내지 않음
@@ -54,6 +63,7 @@ protected:
 private:
 	// 종류에 맞춰 입자의 모양과 개수를 정함. BeginPlay보다 먼저 호출
 	void Configure(ERootEffect Effect);
+	void ConfigureDust(int32 Count, float Speed, float Life, float StartSize, float EndSize, float Opacity);
 	void UpdateRing(float Progress);
 	void UpdateSpiral(float Progress);
 
@@ -81,6 +91,13 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OverlayMaterial;
+
+	// 가장자리가 흐려지고 주변 빛을 받는 먼지
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> DustMaterial;
+
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> OilMaterial;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> RingMaterial;

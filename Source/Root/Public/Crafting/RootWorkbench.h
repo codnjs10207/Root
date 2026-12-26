@@ -22,6 +22,9 @@ public:
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
 
+	// 조합법 하나를 메뉴에 더함. 제련기의 장신구도 같은 방식으로 만듦
+	static void AddRecipe(URootMenuWidget& Menu, const URootRecipeData& Recipe, ARootCharacter& User);
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
 	TObjectPtr<URootMapMarkerComponent> MapMarker;

@@ -75,6 +75,9 @@ public:
 private:
 	static int32 GetProgress(const URootLetterData& Letter, const ARootGameState& GameState);
 
+	// 친한 주민으로 세는 하트의 수
+	static constexpr int32 FriendHearts = 4;
+
 	// 하루에 오는 편지의 수. 조건이 한꺼번에 맞으면 나머지는 다음 날에 옴
 	static constexpr int32 MaxDailyLetters = 2;
 

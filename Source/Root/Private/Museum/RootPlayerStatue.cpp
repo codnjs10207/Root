@@ -2,6 +2,7 @@
 
 #include "Components/PoseableMeshComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
@@ -23,6 +24,9 @@ namespace
 {
 	// 받침대의 윗면
 	constexpr float RootPlinthTop = 130.0f;
+
+	// 밤의 빛이 향하는 동상의 가슴 높이
+	constexpr double RootStatueChest = 290.0;
 }
 
 ARootPlayerStatue::ARootPlayerStatue()
@@ -47,6 +51,22 @@ ARootPlayerStatue::ARootPlayerStatue()
 	BackDecor->SetupAttachment(Body);
 	BackDecor->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
+	for (const TPair<const TCHAR*, double>& Side : { MakeTuple(TEXT("LeftLight"), -150.0), MakeTuple(TEXT("RightLight"), 150.0) })
+	{
+		const FVector Location(230.0, Side.Value, 25.0);
+		USpotLightComponent* NightLight = CreateDefaultSubobject<USpotLightComponent>(Side.Key);
+		NightLight->SetupAttachment(Plinth);
+		NightLight->SetRelativeLocationAndRotation(Location, (FVector(0.0, 0.0, RootStatueChest) - Location).Rotation());
+		NightLight->SetLightColor(FLinearColor(1.0f, 0.78f, 0.45f));
+		NightLight->SetIntensity(9000.0f);
+		NightLight->SetAttenuationRadius(700.0f);
+		NightLight->SetInnerConeAngle(16.0f);
+		NightLight->SetOuterConeAngle(30.0f);
+		NightLight->SetCastShadows(false);
+		NightLight->SetVisibility(false);
+		NightLights.Add(NightLight);
+	}
+
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MaterialFinder(TEXT("/Game/Root/Art/Props/M_StatueGold.M_StatueGold"));
 	StatueMaterial = MaterialFinder.Object;
 }
@@ -59,6 +79,7 @@ void ARootPlayerStatue::BeginPlay()
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnExhibitsChanged.AddUObject(this, &ARootPlayerStatue::UpdateStatue);
+		RootGameState->OnNightChanged.AddDynamic(this, &ARootPlayerStatue::HandleNightChanged);
 	}
 	if (ARootPlayerState* RootPlayerState = Model.IsValid() ? Model->GetPlayerState<ARootPlayerState>() : nullptr)
 	{
@@ -72,6 +93,7 @@ void ARootPlayerStatue::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnExhibitsChanged.RemoveAll(this);
+		RootGameState->OnNightChanged.RemoveDynamic(this, &ARootPlayerStatue::HandleNightChanged);
 	}
 	if (ARootPlayerState* RootPlayerState = Model.IsValid() ? Model->GetPlayerState<ARootPlayerState>() : nullptr)
 	{
@@ -94,6 +116,8 @@ void ARootPlayerStatue::UpdateStatue()
 	const bool bBuilt = IsMuseumComplete();
 	SetActorHiddenInGame(!bBuilt);
 	SetActorEnableCollision(bBuilt);
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	HandleNightChanged(RootGameState && RootGameState->IsNight());
 
 	const ARootCharacter* Character = Model.IsValid() ? Cast<ARootCharacter>(Model->GetPawn()) : nullptr;
 	USkeletalMeshComponent* Source = Character ? RootPlayerBody::FindVisible(*Character) : nullptr;
@@ -123,6 +147,14 @@ void ARootPlayerStatue::UpdateStatue()
 	const URootAppearanceComponent& Appearance = *Character->GetAppearance();
 	CopyDecor(*HeadDecor, Appearance.GetHeadDecor());
 	CopyDecor(*BackDecor, Appearance.GetBackDecor());
+}
+
+void ARootPlayerStatue::HandleNightChanged(bool bNewNight)
+{
+	for (USpotLightComponent* NightLight : NightLights)
+	{
+		NightLight->SetVisibility(bNewNight && IsMuseumComplete());
+	}
 }
 
 void ARootPlayerStatue::CopyDecor(UStaticMeshComponent& Decor, const UStaticMeshComponent* Source)

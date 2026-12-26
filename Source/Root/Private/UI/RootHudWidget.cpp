@@ -21,9 +21,12 @@
 #include "Interaction/RootInteractionComponent.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Memory/RootMemoryComponent.h"
 #include "Pet/RootPet.h"
 #include "Player/RootCharacter.h"
+#include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
+#include "UI/RootPlaceWidget.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -40,6 +43,10 @@ namespace
 	constexpr float RootNewQuestMarkSize = 58.0f;
 	constexpr float RootBondMarkSize = 46.0f;
 	constexpr double RootPetPlateGap = 10.0;
+
+	// 장소 이름의 높이. 보스의 내구도와 알림보다 아래이고, 첫걸음 안내가 있으면 그 아래로 내림
+	constexpr double RootPlaceTop = 196.0;
+	constexpr double RootGuidePlaceTop = 352.0;
 }
 
 URootHudWidget::URootHudWidget(const FObjectInitializer& ObjectInitializer)
@@ -60,6 +67,7 @@ void URootHudWidget::NativeOnInitialized()
 	ApplyStyle();
 	CreateQuestMark();
 	CreateBossPanel();
+	CreatePlacePanel();
 }
 
 void URootHudWidget::NativeConstruct()
@@ -76,6 +84,10 @@ void URootHudWidget::NativeConstruct()
 
 		RootGameState->GetQuests()->OnQuestChanged.RemoveAll(this);
 		RootGameState->GetQuests()->OnQuestChanged.AddUObject(this, &URootHudWidget::UpdateQuest);
+		RootGameState->GetGuide()->OnGuideChanged.RemoveAll(this);
+		RootGameState->GetGuide()->OnGuideChanged.AddUObject(this, &URootHudWidget::UpdateQuest);
+		RootGameState->GetMemories()->OnMemoriesChanged.RemoveAll(this);
+		RootGameState->GetMemories()->OnMemoriesChanged.AddUObject(this, &URootHudWidget::UpdateQuest);
 		UpdateQuest();
 	}
 
@@ -94,6 +106,8 @@ void URootHudWidget::NativeDestruct()
 	{
 		RootGameState->OnWeatherChanged.RemoveDynamic(this, &URootHudWidget::HandleWeatherChanged);
 		RootGameState->GetQuests()->OnQuestChanged.RemoveAll(this);
+		RootGameState->GetGuide()->OnGuideChanged.RemoveAll(this);
+		RootGameState->GetMemories()->OnMemoriesChanged.RemoveAll(this);
 	}
 
 	if (ARootPlayerState* RootPlayerState = GetRootPlayerState())
@@ -125,6 +139,20 @@ void URootHudWidget::ShowMessage(const FText& Message)
 	MessagePlate.SetRenderOpacity(1.0f);
 	MessagePlate.SetVisibility(ESlateVisibility::HitTestInvisible);
 	MessageTimeLeft = MessageDuration;
+}
+
+void URootHudWidget::ShowPlace(const FText& PlaceName)
+{
+	UCanvasPanelSlot* PlaceSlot = PlaceWidget ? Cast<UCanvasPanelSlot>(PlaceWidget->Slot) : nullptr;
+	if (!PlaceSlot)
+	{
+		return;
+	}
+
+	const ARootGameState* RootGameState = GetRootGameState();
+	const bool bGuiding = RootGameState && !RootGameState->GetGuide()->IsFinished();
+	PlaceSlot->SetPosition(FVector2D(0.0, bGuiding ? RootGuidePlaceTop : RootPlaceTop));
+	PlaceWidget->ShowPlace(PlaceName);
 }
 
 ARootGameState* URootHudWidget::GetRootGameState() const
@@ -291,6 +319,22 @@ void URootHudWidget::CreateBossPanel()
 	BossPanel->SetVisibility(ESlateVisibility::Collapsed);
 }
 
+void URootHudWidget::CreatePlacePanel()
+{
+	UCanvasPanel* Canvas = Cast<UCanvasPanel>(WidgetTree->RootWidget);
+	if (!Canvas)
+	{
+		return;
+	}
+
+	PlaceWidget = CreateWidget<URootPlaceWidget>(this, URootPlaceWidget::StaticClass());
+	UCanvasPanelSlot* PlaceSlot = Canvas->AddChildToCanvas(PlaceWidget);
+	PlaceSlot->SetAnchors(FAnchors(0.5f, 0.0f));
+	PlaceSlot->SetAlignment(FVector2D(0.5, 0.0));
+	PlaceSlot->SetPosition(FVector2D(0.0, RootPlaceTop));
+	PlaceSlot->SetAutoSize(true);
+}
+
 void URootHudWidget::UpdateBoss()
 {
 	if (!BossPanel)
@@ -370,7 +414,14 @@ void URootHudWidget::UpdateQuest()
 		return;
 	}
 
-	const FText TrackerText = RootGameState->GetQuests()->GetTrackerText();
+	// 첫날의 퀘스트는 첫걸음 안내와 같은 일이라 한 곳에만 보여 줌
+	FText TrackerText = RootGameState->GetGuide()->IsInChapter(ERootGuideChapter::Farm)
+		? FText::GetEmpty() : RootGameState->GetQuests()->GetTrackerText();
+	// 퀘스트를 모두 마친 뒤에는 거신의 기억을 되찾는 일을 보여 줌
+	if (TrackerText.IsEmpty() && RootGameState->GetGuide()->IsFinished())
+	{
+		TrackerText = RootGameState->GetMemories()->GetTaskText();
+	}
 	QuestText->SetText(TrackerText);
 	URootUIStyle::GetPlate(*QuestText).SetVisibility(
 		TrackerText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);

@@ -133,6 +133,11 @@ namespace
 
 	FText DescribeGround(const URootWeatherData* Weather)
 	{
+		if (Weather && !Weather->WindVelocity.IsNearlyZero())
+		{
+			return LOCTEXT("GroundWindy", "바람에 몸이 밀림");
+		}
+
 		const bool bSlippery = Weather && Weather->GroundFrictionScale < 1.0f;
 		const bool bSlowsPets = Weather && Weather->PetSpeedScale < 1.0f;
 		if (bSlippery && bSlowsPets)
@@ -396,7 +401,7 @@ UWidget* URootCommunicatorWidget::CreateForecastTable(const ARootGameState& Root
 		{ LOCTEXT("HeadingRow", "방향"), DescribeHeading(Tomorrow.Heading) },
 		{ LOCTEXT("RegionRow", "도착 지점"), GetRegionName(RootGameState.IsSettled() ? RootGameState.GetSettledRegion() : Weather) },
 		{ LOCTEXT("RainRow", "비"), Weather && Weather->bWatersCrops
-			? LOCTEXT("Rain", "하루 종일, 밭에 물을 안 줘도 됨") : LOCTEXT("NoRain", "없음, 밭에 물을 줘야 함") },
+			? LOCTEXT("Rain", "하루 종일, 밭에 윤활유를 안 줘도 됨") : LOCTEXT("NoRain", "없음, 밭에 윤활유를 줘야 함") },
 		{ LOCTEXT("CropRow", "작물"), DescribeCropEffects(Weather) },
 		{ LOCTEXT("GroundRow", "바닥"), DescribeGround(Weather) },
 		{ LOCTEXT("AdviceRow", "주의"), bHasAdvice ? Weather->Advice : LOCTEXT("NoAdvice", "따로 준비할 것 없음") },

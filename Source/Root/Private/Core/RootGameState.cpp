@@ -2,7 +2,10 @@
 
 #include "Inventory/RootItemData.h"
 #include "Mail/RootMailComponent.h"
+#include "Memory/RootMemoryComponent.h"
 #include "Quest/RootCommissionComponent.h"
+#include "Quest/RootErrandComponent.h"
+#include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Resident/RootAffinityComponent.h"
 #include "Weather/RootWeatherData.h"
@@ -13,6 +16,9 @@ ARootGameState::ARootGameState()
 	Commissions = CreateDefaultSubobject<URootCommissionComponent>(TEXT("Commissions"));
 	Mail = CreateDefaultSubobject<URootMailComponent>(TEXT("Mail"));
 	Affinity = CreateDefaultSubobject<URootAffinityComponent>(TEXT("Affinity"));
+	Errands = CreateDefaultSubobject<URootErrandComponent>(TEXT("Errands"));
+	Guide = CreateDefaultSubobject<URootGuideComponent>(TEXT("Guide"));
+	Memories = CreateDefaultSubobject<URootMemoryComponent>(TEXT("Memories"));
 }
 
 void ARootGameState::BeginPlay()
@@ -79,6 +85,25 @@ bool ARootGameState::Exhibit(URootItemData* Relic)
 	Exhibits.Add(Relic);
 	OnExhibitsChanged.Broadcast();
 	return true;
+}
+
+void ARootGameState::SetMeteorMined(int32 Index)
+{
+	MinedMeteors.AddUnique(Index);
+}
+
+void ARootGameState::SetMeteorSpots(const TArray<FVector>& Spots)
+{
+	MeteorDay = CurrentDay;
+	MeteorSpots = Spots;
+	MinedMeteors.Reset();
+}
+
+void ARootGameState::RestoreMeteors(int32 Day, const TArray<int32>& Indices, const TArray<FVector>& Spots)
+{
+	MeteorDay = Day;
+	MinedMeteors = Indices;
+	MeteorSpots = Spots;
 }
 
 bool ARootGameState::RestorePower(FName PowerId)

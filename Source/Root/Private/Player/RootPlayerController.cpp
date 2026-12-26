@@ -12,6 +12,7 @@
 #include "DayCycle/RootSleepComponent.h"
 #include "Dungeon/RootDungeonInterior.h"
 #include "Dungeon/RootHeartRoom.h"
+#include "Dungeon/RootPowerLine.h"
 #include "Dungeon/RootTitan.h"
 #include "Engine/LevelStreaming.h"
 #include "Engine/LocalPlayer.h"
@@ -19,6 +20,7 @@
 #include "EngineUtils.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Festival/RootFestival.h"
 #include "GameFramework/Character.h"
 #include "GameFramework/Pawn.h"
 #include "InputAction.h"
@@ -29,6 +31,7 @@
 #include "Map/RootMapArea.h"
 #include "Player/RootCharacter.h"
 #include "Prologue/RootLandingScene.h"
+#include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveSubsystem.h"
 #include "TimerManager.h"
@@ -63,6 +66,11 @@ namespace
 	const FVector2D RootMinimapWidgetSize(280.0, 316.0);
 	const FVector2D RootMinimapOffset(-36.0, -36.0);
 	constexpr float RootViewFadeTime = 1.2f;
+
+	// 문이나 출입구를 지날 때 어두워지고, 어두운 채로 있고, 밝아지는 시간
+	constexpr float RootPassageFadeOutTime = 0.22f;
+	constexpr float RootPassageDarkTime = 0.08f;
+	constexpr float RootPassageFadeInTime = 0.45f;
 	const FName RootPlazaLevelName = TEXT("L_SkyPlaza");
 	constexpr float RootSurroundingsInterval = 0.5f;
 }
@@ -253,7 +261,50 @@ void ARootPlayerController::OpenMap()
 	OpenModal(MapWidget, MapAction);
 }
 
-void ARootPlayerController::StartVoyage(ERootSkyPlace Destination)
+bool ARootPlayerController::PassThroughDark(APawn& Traveler, TFunction<void()> Move)
+{
+	ARootPlayerController* Player = Cast<ARootPlayerController>(Traveler.GetController());
+	if (!Player || !Player->PlayerCameraManager)
+	{
+		Move();
+		return true;
+	}
+	if (Player->PassageMove)
+	{
+		return false;
+	}
+
+	Player->PassageMove = MoveTemp(Move);
+	Player->SetIgnoreMoveInput(true);
+	Player->SetIgnoreLookInput(true);
+	Player->PlayerCameraManager->StartCameraFade(0.0f, 1.0f, RootPassageFadeOutTime, FLinearColor::Black, false, true);
+	Player->GetWorldTimerManager().SetTimer(Player->PassageTimer, Player, &ARootPlayerController::FinishPassage,
+		RootPassageFadeOutTime + RootPassageDarkTime, false);
+	return true;
+}
+
+void ARootPlayerController::FinishPassage()
+{
+	const TFunction<void()> Move = MoveTemp(PassageMove);
+	PassageMove = nullptr;
+	SetIgnoreMoveInput(false);
+	SetIgnoreLookInput(false);
+	Move();
+
+	// 하늘과 안개가 밝아진 뒤에 바뀌지 않도록 어두울 때 맞춤
+	UpdateSurroundings();
+
+	// 카메라가 도착한 자리를 잡는 한 프레임 동안은 어둡게 둠
+	GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		if (!PassageMove && PlayerCameraManager)
+		{
+			PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootPassageFadeInTime, FLinearColor::Black);
+		}
+	}));
+}
+
+void ARootPlayerController::StartVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice)
 {
 	CloseModal();
 
@@ -272,14 +323,14 @@ void ARootPlayerController::StartVoyage(ERootSkyPlace Destination)
 		{
 			return ARootSkyDock::Find(WeakThis->GetWorld(), Destination) != nullptr;
 		},
-		[WeakThis = TWeakObjectPtr<ARootPlayerController>(this), Destination]()
+		[WeakThis = TWeakObjectPtr<ARootPlayerController>(this), Destination, ArrivalNotice]()
 		{
-			WeakThis->FinishVoyage(Destination);
+			WeakThis->FinishVoyage(Destination, ArrivalNotice);
 		});
 	OpenModal(Travel);
 }
 
-void ARootPlayerController::FinishVoyage(ERootSkyPlace Destination)
+void ARootPlayerController::FinishVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice)
 {
 	CloseModal();
 	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
@@ -292,9 +343,13 @@ void ARootPlayerController::FinishVoyage(ERootSkyPlace Destination)
 	}
 
 	Dock->Receive(*ControlledPawn);
-	URootQuestComponent::Report(this, ERootQuestGoal::Sail);
-	if (ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
+	if (!ArrivalNotice.IsEmpty())
 	{
+		ShowNotice(LOCTEXT("PlazaClosed", "광장 문 닫음"), ArrivalNotice);
+	}
+	else if (ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>())
+	{
+		URootQuestComponent::Report(this, ERootQuestGoal::Sail);
 		const FText CargoMessage = Dock->CollectCargo(*RootPlayerState);
 		if (!CargoMessage.IsEmpty())
 		{
@@ -307,6 +362,23 @@ void ARootPlayerController::FinishVoyage(ERootSkyPlace Destination)
 	{
 		PlazaLevel->SetShouldBeVisible(false);
 	}
+}
+
+bool ARootPlayerController::LeaveClosedPlaza()
+{
+	const ULevelStreaming* PlazaLevel = UGameplayStatics::GetStreamingLevel(this, RootPlazaLevelName);
+	if (!PlazaLevel || !PlazaLevel->IsLevelVisible() || IsModalOpen() || bWatchingScene || SleepComponent->IsSleeping()
+		|| !RootFestival::IsPreparing(GetWorld()))
+	{
+		return false;
+	}
+
+	// 돌아온 뒤의 안내 창이 오늘의 축제도 알려 줌
+	CheckedFestivalDay = GetWorld()->GetGameState<ARootGameState>()->GetCurrentDay();
+	StartVoyage(ERootSkyPlace::Farm, FText::Format(
+		LOCTEXT("PlazaClosedText", "광장이 {0} 준비로 문을 닫아 농장으로 돌아왔습니다.\n아침 {1}시부터 다시 갈 수 있습니다."),
+		RootFestival::GetName(RootFestival::GetCurrent(GetWorld())), FText::AsNumber(RootFestival::OpeningHour)));
+	return true;
 }
 
 void ARootPlayerController::OpenMenu(const FText& Title, TFunction<void(URootMenuWidget&)> BuildContent,
@@ -340,6 +412,15 @@ void ARootPlayerController::OpenSystemMenu()
 				{
 					WeakThis->OpenSettings();
 				});
+			const ARootGameState* RootGameState = WeakThis->GetWorld()->GetGameState<ARootGameState>();
+			if (RootGameState && !RootGameState->GetGuide()->IsFinished())
+			{
+				Menu.AddEntry(LOCTEXT("SkipGuide", "첫걸음 안내 끄기"), LOCTEXT("SkipGuideDetail", "다시 켤 수 없고, 광장에 데려다주는 마중선도 떠남"), true,
+					[WeakThis]()
+					{
+						WeakThis->GetWorld()->GetGameState<ARootGameState>()->GetGuide()->Skip();
+					});
+			}
 			Menu.AddEntry(LOCTEXT("ToTitle", "처음 화면으로"), LOCTEXT("ToTitleDetail", "마지막으로 저장된 때(잠이나 자정)로 돌아감"), true,
 				[WeakThis]()
 				{
@@ -422,6 +503,10 @@ void ARootPlayerController::ShowGuide()
 	{
 		GuideWidget = CreateWidget<URootGuideWidget>(this, URootGuideWidget::StaticClass());
 		GuideWidget->AddToViewport(RootHudZOrder);
+		if (const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
+		{
+			RootGameState->GetGuide()->Begin(*this);
+		}
 	}
 }
 
@@ -451,7 +536,7 @@ void ARootPlayerController::UpdateSurroundings()
 	}
 
 	const APawn* ControlledPawn = GetPawn();
-	if (!ControlledPawn)
+	if (!ControlledPawn || LeaveClosedPlaza())
 	{
 		return;
 	}
@@ -496,6 +581,30 @@ void ARootPlayerController::UpdateSurroundings()
 		}
 	}
 
+	if (!bInDungeon)
+	{
+		ShownPlaceName = FText::GetEmpty();
+	}
+	else if (HudWidget && !bWatchingScene)
+	{
+		const FText PlaceName = bInHeartRoom ? HeartRoom->GetPlaceName() : Dungeon->GetPlaceName(*ControlledPawn);
+		if (!PlaceName.IsEmpty() && !PlaceName.EqualTo(ShownPlaceName))
+		{
+			ShownPlaceName = PlaceName;
+			HudWidget->ShowPlace(PlaceName);
+		}
+	}
+
+	const ARootGameState* Calendar = GetWorld()->GetGameState<ARootGameState>();
+	if (Calendar && Calendar->GetCurrentDay() != CheckedFestivalDay && HudWidget && !bWatchingScene && !SleepComponent->IsSleeping())
+	{
+		CheckedFestivalDay = Calendar->GetCurrentDay();
+		if (const FText Notice = RootFestival::GetTodayNotice(*Calendar); !Notice.IsEmpty())
+		{
+			HudWidget->ShowMessage(Notice);
+		}
+	}
+
 	// 자는 동안에는 거신의 발소리만 들리게 함
 	// 광장 맵은 광장에 있는 동안에만 보임
 	ERootMusic Music = bInDungeon ? ERootMusic::Dungeon : ERootMusic::Farm;
@@ -504,6 +613,23 @@ void ARootPlayerController::UpdateSurroundings()
 	{
 		const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
 		Music = RootGameState && RootGameState->IsNight() ? ERootMusic::PlazaNight : ERootMusic::Plaza;
+		switch (RootFestival::GetCurrent(GetWorld()))
+		{
+		case ERootFestival::Lantern:
+			Music = ERootMusic::FestivalLantern;
+			break;
+		case ERootFestival::Race:
+			Music = ERootMusic::FestivalRace;
+			break;
+		case ERootFestival::Harvest:
+			Music = ERootMusic::FestivalHarvest;
+			break;
+		case ERootFestival::Ball:
+			Music = ERootMusic::FestivalBall;
+			break;
+		default:
+			break;
+		}
 	}
 	if (SleepComponent->IsSleeping())
 	{
@@ -516,6 +642,14 @@ void ARootPlayerController::UpdateSurroundings()
 	if (URootAudioSubsystem* Audio = GetWorld()->GetSubsystem<URootAudioSubsystem>())
 	{
 		Audio->SetMusic(Music);
+	}
+
+	// 들어 본 곡은 주크박스에서 고를 수 있음
+	const ARootGameState* MusicGameState = GetWorld()->GetGameState<ARootGameState>();
+	const FName MusicName = URootAudioSubsystem::GetMusicName(Music);
+	if (MusicGameState && !MusicName.IsNone() && !MusicGameState->GetQuests()->HasRecord(ERootQuestGoal::HearMusic, MusicName))
+	{
+		URootQuestComponent::Report(this, ERootQuestGoal::HearMusic, nullptr, 1, MusicName);
 	}
 }
 
@@ -642,6 +776,15 @@ void ARootPlayerController::OpenModal(UUserWidget* Widget, const UInputAction* T
 	}
 }
 
+void ARootPlayerController::OpenScene(UUserWidget& Widget, AActor& CameraActor)
+{
+	if (!IsModalOpen())
+	{
+		WatchScene(CameraActor);
+		OpenModal(&Widget, InteractAction);
+	}
+}
+
 void ARootPlayerController::CloseModal()
 {
 	if (!IsModalOpen())
@@ -716,6 +859,19 @@ void ARootPlayerController::PlayEnding()
 {
 #if !UE_BUILD_SHIPPING
 	ShowEnding();
+#endif
+}
+
+void ARootPlayerController::WakeTitan()
+{
+#if !UE_BUILD_SHIPPING
+	if (ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
+	{
+		for (const ARootPowerLine* PowerLine : TActorRange<ARootPowerLine>(GetWorld()))
+		{
+			RootGameMode->RestorePower(PowerLine->GetPowerId());
+		}
+	}
 #endif
 }
 

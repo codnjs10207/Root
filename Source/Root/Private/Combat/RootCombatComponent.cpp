@@ -7,8 +7,10 @@
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Combat/RootArmoryComponent.h"
+#include "Combat/RootChainBolt.h"
+#include "Combat/RootEnemy.h"
 #include "Combat/RootHealthComponent.h"
-#include "Combat/RootWeaponData.h"
+#include "Combat/RootRivetProjectile.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootBatteryComponent.h"
@@ -24,6 +26,7 @@
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "Skill/RootSkillComponent.h"
+#include "Sound/SoundBase.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -37,6 +40,18 @@ namespace
 	// 맞는 순간의 게임 속도
 	constexpr float RootHitStopSpeed = 0.05f;
 	constexpr float RootHitFlashTime = 0.09f;
+
+	const FLinearColor RootCriticalColor(1.0f, 0.5f, 0.05f);
+
+	// 총구가 캐릭터 중심에서 앞과 위로 떨어진 거리
+	constexpr float RootMuzzleForward = 55.0f;
+	constexpr float RootMuzzleHeight = 15.0f;
+
+	// 정면에서 이 각도 안에 있는 적은 알아서 겨눔
+	constexpr float RootAimAssistAngle = 16.0f;
+
+	// 바닥에 거의 묻힌 광석도 리벳이 바닥보다 먼저 닿도록 겨누는 가장 낮은 높이
+	constexpr float RootLowAimHeight = 14.0f;
 
 	// ABP_Unarmed에서 온몸을 바꾸는 슬롯
 	const FName RootFullBodySlot(TEXT("DefaultSlot"));
@@ -52,7 +67,7 @@ URootCombatComponent::URootCombatComponent()
 		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_02.MM_Attack_02"));
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> DashFinder(
 		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jump/MM_Dash.MM_Dash"));
-	AttackAnimation = AttackFinder.Object;
+	AttackMotion.Animation = AttackFinder.Object;
 	GuardAnimation = GuardFinder.Object;
 	DashAnimation = DashFinder.Object;
 }
@@ -94,7 +109,9 @@ void URootCombatComponent::TryAttack()
 		return;
 	}
 	const URootWeaponData* Weapon = GetWeapon();
-	NextAttackTime = Now + (Weapon ? Weapon->AttackInterval : AttackInterval);
+	const FRootAttackMotion& Motion = GetMotion(Weapon);
+	const float Interval = Weapon ? Weapon->AttackInterval : AttackInterval;
+	NextAttackTime = Now + Interval;
 
 	// 카메라가 보는 쪽을 공격
 	ACharacter* Character = GetCharacter();
@@ -103,21 +120,45 @@ void URootCombatComponent::TryAttack()
 	// 달리면서 휘두르면 발이 미끄러져 보이므로 잠깐 늦춤. 공중에서는 뛰던 속도를 유지
 	Character->GetCharacterMovement()->bOrientRotationToMovement = false;
 	ARootCharacter* RootCharacter = Cast<ARootCharacter>(Character);
-	if (RootCharacter && !Character->GetCharacterMovement()->IsFalling())
+	const bool bShoots = Weapon && Weapon->ShotRange > 0.0f;
+	if (RootCharacter && !bShoots && !Character->GetCharacterMovement()->IsFalling())
 	{
 		RootCharacter->SetSpeedModifier(RootCharacter, AttackMoveScale);
+		ARootEffect::Spawn(this, ERootEffect::Step, Character->GetCharacterMovement()->GetActorFeetLocation(), Character->GetActorRotation());
 	}
-	GetWorld()->GetTimerManager().SetTimer(SwingTimerHandle, this, &URootCombatComponent::EndSwing, AttackSwingTime, false);
+	GetWorld()->GetTimerManager().SetTimer(SwingTimerHandle, this, &URootCombatComponent::EndSwing, Motion.SwingTime, false);
 
-	PlayAttackAnimation();
-	OnAttackStarted.Broadcast();
-	URootAudioSubsystem::Play(this, ERootSound::Swing, 0.6f, 0.08f);
-	ConsumeBattery(AttackBatteryCost);
+	PlayAttackAnimation(Weapon);
+	OnAttackStarted.Broadcast(Motion);
+	if (Weapon && Weapon->AttackSound)
+	{
+		GetWorld()->GetSubsystem<URootAudioSubsystem>()->PlaySoundAt(Weapon->AttackSound, Character->GetActorLocation());
+	}
+	else
+	{
+		URootAudioSubsystem::Play(this, ERootSound::Swing, 0.6f, 0.08f);
+	}
+
+	// 빠른 무기가 배터리를 더 빨리 닳게 하지 않도록 공격 간격에 맞춰 씀
+	ConsumeBattery(AttackBatteryCost * Interval / AttackInterval);
 	GetWorld()->GetTimerManager().SetTimer(
-		AttackHitTimerHandle, this, &URootCombatComponent::ApplyAttackHit, AttackHitDelay, false);
+		AttackHitTimerHandle, this, &URootCombatComponent::ApplyAttackHit, Motion.HitDelay, false);
 }
 
-void URootCombatComponent::PlayAttackAnimation() const
+const FRootAttackMotion& URootCombatComponent::GetMotion(const URootWeaponData* Weapon) const
+{
+	return Weapon && Weapon->Motion.Animation ? Weapon->Motion : AttackMotion;
+}
+
+float URootCombatComponent::GetAttackDamage() const
+{
+	const FRootWeaponTier* Tier = GetWeaponTier();
+	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
+	const float SkillBonus = RootPlayerState ? RootPlayerState->GetSkills()->GetBonus(ERootSkill::AttackPower) : 0.0f;
+	return (Tier ? Tier->AttackDamage : AttackDamage) * (1.0f + SkillBonus);
+}
+
+void URootCombatComponent::PlayAttackAnimation(const URootWeaponData* Weapon) const
 {
 	ACharacter* Character = GetCharacter();
 	const FRootWeaponTier* Tier = GetWeaponTier();
@@ -127,7 +168,10 @@ void URootCombatComponent::PlayAttackAnimation() const
 		return;
 	}
 
-	PlayAnimation(AttackAnimation, RootFullBodySlot, AttackAnimationStart, AttackAnimationRate, AttackSwingTime);
+	// 쏘는 무기는 걸으면서 쓰므로 상체만 움직임
+	const FRootAttackMotion& Motion = GetMotion(Weapon);
+	const FName Slot = Weapon && Weapon->ShotRange > 0.0f ? GuardSlot : RootFullBodySlot;
+	PlayAnimation(Motion.Animation, Slot, Motion.Start, Motion.Rate, Motion.SwingTime);
 }
 
 void URootCombatComponent::PlayGuardPose() const
@@ -166,6 +210,12 @@ void URootCombatComponent::EndSwing()
 	}
 }
 
+bool URootCombatComponent::IsBusy() const
+{
+	return bGuarding || GetWorld()->GetTimerManager().IsTimerActive(SwingTimerHandle)
+		|| GetWorld()->GetTimeSeconds() < DashEndTime;
+}
+
 void URootCombatComponent::SetGuarding(bool bNewGuarding)
 {
 	if (bGuarding == bNewGuarding)
@@ -186,9 +236,22 @@ void URootCombatComponent::SetGuarding(bool bNewGuarding)
 	OnGuardChanged.Broadcast(bGuarding);
 }
 
+bool URootCombatComponent::IsAttackTarget(const AActor* Actor)
+{
+	const APawn* Pawn = Cast<APawn>(Actor);
+	const bool bIsPlayer = Pawn && Pawn->IsPlayerControlled();
+	return Actor && !bIsPlayer && Actor->FindComponentByClass<URootHealthComponent>();
+}
+
 void URootCombatComponent::ApplyAttackHit()
 {
 	const URootWeaponData* Weapon = GetWeapon();
+	if (Weapon && Weapon->ShotRange > 0.0f)
+	{
+		Shoot(*Weapon);
+		return;
+	}
+
 	ACharacter* Character = GetCharacter();
 	const FVector Center = Character->GetActorLocation() + Character->GetActorForwardVector() * (Weapon ? Weapon->AttackReach : AttackReach);
 
@@ -202,36 +265,168 @@ void URootCombatComponent::ApplyAttackHit()
 		FCollisionShape::MakeSphere(Weapon ? Weapon->AttackRadius : AttackRadius), QueryParams);
 
 	// 액터 하나에 콜리전이 여러 개여도 한 번만 맞게 함
-	TSet<AActor*> HitActors;
+	TArray<AActor*> Targets;
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
-		AActor* HitActor = Overlap.GetActor();
-		const APawn* HitPawn = Cast<APawn>(HitActor);
-		const bool bIsPlayer = HitPawn && HitPawn->IsPlayerControlled();
-		if (HitActor && !bIsPlayer && HitActor->FindComponentByClass<URootHealthComponent>())
+		if (IsAttackTarget(Overlap.GetActor()))
 		{
-			HitActors.Add(HitActor);
+			Targets.AddUnique(Overlap.GetActor());
+		}
+	}
+	HitTargets(Targets, Center, Weapon, GetAttackDamage());
+}
+
+void URootCombatComponent::Shoot(const URootWeaponData& Weapon)
+{
+	ACharacter* Character = GetCharacter();
+
+	// 벽에 붙어 서도 총알이 벽 너머에서 나오지 않도록 몸 안에서 쏨
+	const FVector Start = Character->GetActorLocation() + FVector(0.0f, 0.0f, RootMuzzleHeight);
+	const FVector Direction = FindShotDirection(Start, Weapon.ShotRange);
+	ARootRivetProjectile::Launch(*this, Start, Direction, Weapon, GetAttackDamage());
+	ARootEffect::Spawn(this, ERootEffect::Hit, Start + Character->GetActorForwardVector() * RootMuzzleForward, Direction.Rotation());
+}
+
+FVector URootCombatComponent::FindShotDirection(const FVector& Start, float Range) const
+{
+	const ACharacter* Character = GetCharacter();
+	const FVector Forward = Character->GetActorForwardVector();
+
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	TArray<FOverlapResult> Overlaps;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootAim), false, Character);
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Start, FQuat::Identity, ObjectParams, FCollisionShape::MakeSphere(Range), QueryParams);
+
+	FVector Direction = Forward;
+	const float MinAlignment = FMath::Cos(FMath::DegreesToRadians(RootAimAssistAngle));
+	float BestAlignment = MinAlignment;
+	bool bFoundEnemy = false;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		const AActor* Target = Overlap.GetActor();
+		if (!IsAttackTarget(Target))
+		{
+			continue;
+		}
+
+		// 높이가 달라도 겨누도록 좌우 각도만 비교
+		FVector ToTarget = Target->GetActorLocation() - Start;
+		const float Alignment = FVector::DotProduct(ToTarget.GetSafeNormal2D(), Forward);
+
+		// 광석은 적이 없을 때만 겨누고, 원점의 높이가 저마다 다르므로 보이는 몸통의 가운데를 겨눔
+		const bool bEnemy = Target->IsA<APawn>();
+		if (!bEnemy)
+		{
+			const FBox Bounds = Target->GetComponentsBoundingBox();
+			ToTarget.Z = Bounds.Min.Z + FMath::Max(Bounds.GetSize().Z * 0.5, RootLowAimHeight) - Start.Z;
+		}
+
+		const float NeededAlignment = bEnemy && !bFoundEnemy ? MinAlignment : BestAlignment;
+		if (Alignment > NeededAlignment && (bEnemy || !bFoundEnemy))
+		{
+			bFoundEnemy = bEnemy;
+			BestAlignment = Alignment;
+			Direction = ToTarget.GetSafeNormal();
+		}
+	}
+	return Direction;
+}
+
+void URootCombatComponent::HitTargets(const TArray<AActor*>& Targets, const FVector& HitOrigin, const URootWeaponData* Weapon,
+	float Damage)
+{
+	if (Targets.IsEmpty())
+	{
+		return;
+	}
+
+	// 피해를 주면 사라지는 액터가 있으므로 번개를 먼저 옮김
+	if (Weapon && Weapon->ChainCount > 0)
+	{
+		ChainLightning(*Targets[0], Targets, *Weapon, Damage * Weapon->ChainDamageScale);
+	}
+	for (AActor* Target : Targets)
+	{
+		if (IsValid(Target))
+		{
+			HitTarget(*Target, FMath::Lerp(Target->GetActorLocation(), HitOrigin, 0.5f), Weapon, Damage);
 		}
 	}
 
-	const FRootWeaponTier* Tier = GetWeaponTier();
-	const ARootPlayerState* RootPlayerState = GetRootPlayerState();
-	const float SkillBonus = RootPlayerState ? RootPlayerState->GetSkills()->GetBonus(ERootSkill::AttackPower) : 0.0f;
-	const float Damage = (Tier ? Tier->AttackDamage : AttackDamage) * (1.0f + SkillBonus);
-
-	for (AActor* HitActor : HitActors)
+	if (Weapon && Weapon->HitSound)
 	{
-		const FVector HitLocation = FMath::Lerp(HitActor->GetActorLocation(), Center, 0.5f);
-		URootAudioSubsystem::PlayAt(this, ERootSound::Hit, HitLocation, 0.9f, 0.08f);
-		ARootEffect::Spawn(this, ERootEffect::Hit, HitLocation, Character->GetActorRotation());
-		ARootEffect::Flash(*HitActor, FLinearColor::White, 0.85f, RootHitFlashTime);
-		UGameplayStatics::ApplyDamage(HitActor, Damage, Character->GetController(), Character, nullptr);
+		GetWorld()->GetSubsystem<URootAudioSubsystem>()->PlaySoundAt(Weapon->HitSound, HitOrigin);
+	}
+	URootCameraShake::Shake(this, Weapon && Weapon->Knockback > 0.0f ? 0.55f : 0.32f);
+	StartHitStop();
+}
+
+void URootCombatComponent::HitTarget(AActor& Target, const FVector& HitLocation, const URootWeaponData* Weapon, float Damage)
+{
+	ACharacter* Character = GetCharacter();
+	const bool bCritical = Weapon && FMath::FRand() < Weapon->CriticalChance;
+
+	URootAudioSubsystem::PlayAt(this, ERootSound::Hit, HitLocation, bCritical ? 1.2f : 0.9f, 0.08f);
+	ARootEffect::Spawn(this, ERootEffect::Hit, HitLocation, Character->GetActorRotation());
+	if (bCritical)
+	{
+		ARootEffect::Spawn(this, ERootEffect::Hit, HitLocation + FVector(0.0f, 0.0f, 25.0f), FRotator(60.0f, Character->GetActorRotation().Yaw, 0.0f));
 	}
 
-	if (!HitActors.IsEmpty())
+	// 느려진 동안 덮이는 색이 지워지지 않도록 번쩍임을 먼저 보여 줌
+	ARootEffect::Flash(Target, bCritical ? RootCriticalColor : FLinearColor::White, 0.85f, RootHitFlashTime);
+	if (ARootEnemy* Enemy = Weapon ? Cast<ARootEnemy>(&Target) : nullptr)
 	{
-		URootCameraShake::Shake(this, 0.32f);
-		StartHitStop();
+		if (Weapon->SlowTime > 0.0f)
+		{
+			Enemy->Slow(Weapon->SlowScale, Weapon->SlowTime, Weapon->EffectColor);
+		}
+		if (Weapon->Knockback > 0.0f)
+		{
+			Enemy->KnockBack((Enemy->GetActorLocation() - Character->GetActorLocation()).GetSafeNormal2D() * Weapon->Knockback);
+		}
+	}
+
+	UGameplayStatics::ApplyDamage(&Target, bCritical ? Damage * Weapon->CriticalScale : Damage, Character->GetController(), Character, nullptr);
+}
+
+void URootCombatComponent::ChainLightning(const AActor& Source, const TArray<AActor*>& AlreadyHit, const URootWeaponData& Weapon,
+	float Damage)
+{
+	const FVector Origin = Source.GetActorLocation();
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
+	TArray<FOverlapResult> Overlaps;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootChain), false, GetOwner());
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Origin, FQuat::Identity, ObjectParams,
+		FCollisionShape::MakeSphere(Weapon.ChainRadius), QueryParams);
+
+	TArray<AActor*> Candidates;
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		AActor* Candidate = Overlap.GetActor();
+		if (IsAttackTarget(Candidate) && !AlreadyHit.Contains(Candidate))
+		{
+			Candidates.AddUnique(Candidate);
+		}
+	}
+	Candidates.Sort([&Origin](const AActor& A, const AActor& B)
+	{
+		return FVector::DistSquared(A.GetActorLocation(), Origin) < FVector::DistSquared(B.GetActorLocation(), Origin);
+	});
+
+	// 가까운 적부터 차례로 이어짐
+	FVector From = Origin;
+	for (int32 Index = 0; Index < FMath::Min(Candidates.Num(), Weapon.ChainCount); ++Index)
+	{
+		AActor& Target = *Candidates[Index];
+		const FVector To = Target.GetActorLocation();
+		ARootChainBolt::Spawn(this, From, To, Weapon.EffectColor);
+		ARootEffect::Flash(Target, Weapon.EffectColor, 0.85f, RootHitFlashTime);
+		UGameplayStatics::ApplyDamage(&Target, Damage, GetCharacter()->GetController(), GetOwner(), nullptr);
+		From = To;
 	}
 }
 
@@ -300,6 +495,7 @@ void URootCombatComponent::TryDash()
 	PlayAnimation(DashAnimation, RootFullBodySlot, DashAnimationStart, DashAnimationRate, DashPoseTime);
 	GetWorld()->GetTimerManager().SetTimer(DashTimerHandle, this, &URootCombatComponent::EndDash, DashDuration, false);
 	URootAudioSubsystem::Play(this, ERootSound::Dash, 0.7f, 0.05f);
+	ARootEffect::Spawn(this, ERootEffect::Dash, Movement->GetActorFeetLocation(), Direction.Rotation());
 	ConsumeBattery(DashBatteryCost);
 }
 

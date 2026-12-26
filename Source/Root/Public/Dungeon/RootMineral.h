@@ -6,6 +6,8 @@
 #include "RootMineral.generated.h"
 
 class URootHealthComponent;
+class URootItemData;
+class URootMineralBreakData;
 class URootWeatherData;
 class UStaticMeshComponent;
 
@@ -18,16 +20,28 @@ class ROOT_API ARootMineral : public AActor
 public:
 	ARootMineral();
 
+	// 게임 중에 광석 하나를 새로 놓음. Stack의 아이템에 맞는 모습이 됨
+	static ARootMineral* SpawnAt(UWorld* World, const FRootItemStack& Stack, const FTransform& Transform);
+
+	// 다 캐서 아이템을 떨어뜨린 뒤 호출
+	FSimpleMulticastDelegate OnMined;
+
 	virtual float TakeDamage(float DamageAmount, const FDamageEvent& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	bool IsMined() const { return bMined || !bPresent; }
+	bool NeedsLaser() const { return bRequiresLaser; }
 
 	// 던전이 그날 놓을 광석을 고름. false면 다음에 다시 고를 때까지 보이지 않음
 	void SetPresent(bool bNewPresent);
 	bool CanAppearIn(const URootWeatherData* Weather) const { return !RequiredWeather || RequiredWeather == Weather; }
 
+	// 아이템 하나만 나오는 희귀한 광맥으로 바꿈. 채광 보너스를 받지 않음
+	void MakeRare(URootItemData& Item);
+
 	// 캐면 나오는 첫 번째 아이템. 정해지지 않았으면 nullptr
 	const URootItemData* GetMainDrop() const { return Drops.IsEmpty() ? nullptr : Drops[0].Item.Get(); }
+
+	virtual void Tick(float DeltaSeconds) override;
 
 protected:
 	virtual void OnConstruction(const FTransform& Transform) override;
@@ -55,6 +69,19 @@ protected:
 	TObjectPtr<URootWeatherData> RequiredWeather;
 
 private:
+	// 떨어뜨리는 첫 번째 아이템과 남은 내구도에 맞는 모습으로 표시
+	void ApplyMesh();
+
+	// 정해지지 않았으면 nullptr
+	const URootMineralBreakData* GetBreakData() const;
+
+	// 지금 내구도에서 보일 금 간 모습의 번호. 멀쩡하면 INDEX_NONE
+	int32 GetCrackStage() const;
+
+	// Causer의 반대쪽으로 흔들리고, Causer 쪽으로 조각이 튐
+	void ShowHit(const AActor* Causer);
+	void StopShake();
+
 	void HandleDepleted(AController* Miner);
 	void SetMined(bool bNewMined);
 
@@ -63,4 +90,17 @@ private:
 
 	bool bMined = false;
 	bool bPresent = true;
+	bool bRare = false;
+
+	// 다 캔 자리에 부스러기가 남아 있음
+	bool bShowRubble = false;
+
+	int32 CrackStage = INDEX_NONE;
+
+	// 마지막으로 맞은 쪽. 부서질 때 조각이 튀는 방향에 사용
+	FVector HitDirection = FVector::ForwardVector;
+	FQuat RestRotation = FQuat::Identity;
+
+	// 0보다 작으면 흔들리지 않는 중
+	float ShakeTime = -1.0f;
 };

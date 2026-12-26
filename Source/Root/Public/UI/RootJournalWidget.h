@@ -7,6 +7,9 @@
 class ARootGameState;
 class UBorder;
 class URootButton;
+class URootErrandComponent;
+class URootMemoryComponent;
+class URootQuestComponent;
 class UScrollBox;
 class UTextBlock;
 struct FRootCommission;
@@ -31,6 +34,11 @@ private:
 
 	void ShowTab(ETab NewTab);
 	void ShowQuests();
+	// 아직 못 본 것은 ???로 보여 줌
+	void ShowSecrets(const URootQuestComponent& Quests);
+	void ShowErrands(const URootErrandComponent& Errands);
+	// 거신이 깨어난 뒤에만 보임. 아직 못 찾은 기억은 ???
+	void ShowMemories(const URootMemoryComponent& Memories);
 	void ShowCommissions();
 	void AddCommission(const FRootCommission& Commission);
 

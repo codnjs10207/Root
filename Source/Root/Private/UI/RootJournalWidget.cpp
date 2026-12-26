@@ -18,8 +18,11 @@
 #include "Engine/World.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Memory/RootMemoryComponent.h"
+#include "Memory/RootTitanData.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootCommissionComponent.h"
+#include "Quest/RootErrandComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "UI/RootButton.h"
 #include "UI/RootUIStyle.h"
@@ -187,20 +190,94 @@ void URootJournalWidget::ShowQuests()
 		AddHeader(LOCTEXT("NoQuest", "진행 중인 퀘스트가 없습니다"));
 	}
 
-	bool bHeaderAdded = false;
+	const URootErrandComponent& Errands = *RootGameState->GetErrands();
+	ShowErrands(Errands);
+	ShowMemories(*RootGameState->GetMemories());
+
+	TArray<const URootQuestData*> CompletedQuests;
 	for (const URootQuestData* Quest : Quests->GetQuests())
 	{
-		if (!Quest || !Quests->IsCompleted(Quest))
+		if (Quest && Quests->IsCompleted(Quest))
 		{
-			continue;
+			CompletedQuests.Add(Quest);
 		}
-
-		if (!bHeaderAdded)
-		{
-			AddHeader(LOCTEXT("CompletedHeader", "완료한 퀘스트"));
-			bHeaderAdded = true;
-		}
+	}
+	CompletedQuests.Append(Errands.GetCompletedErrands());
+	if (!CompletedQuests.IsEmpty())
+	{
+		AddHeader(LOCTEXT("CompletedHeader", "완료한 퀘스트"));
+	}
+	for (const URootQuestData* Quest : CompletedQuests)
+	{
 		AddText(Quest->Title, RootJournalNoteColor);
+	}
+	ShowSecrets(*Quests);
+}
+
+void URootJournalWidget::ShowSecrets(const URootQuestComponent& Quests)
+{
+	const TPair<FName, FText> Secrets[] =
+	{
+		{ RootSecret::StarMerchant, LOCTEXT("StarMerchant", "별 조각 상인: 별이 떨어지는 밤, 광장에 잠깐 들른다") },
+		{ RootSecret::StarFlower, LOCTEXT("StarFlower", "별꽃: 운석 조각을 밭에 심으면 피어난다") },
+		{ RootSecret::Aurora, LOCTEXT("Aurora", "오로라: 이 밤을 지난 작물은 하룻밤 더 자란다") },
+		{ RootSecret::ClockworkCat, LOCTEXT("ClockworkCat", "태엽 고양이: 모두와 친해진 사람에게 온다") },
+		{ RootSecret::KeeperShadow, LOCTEXT("KeeperShadow", "관리인의 그림자: 안개 낀 밤에 만난 첫 관리인") }
+	};
+
+	AddHeader(LOCTEXT("SecretHeader", "숨은 이야기"));
+	for (const TPair<FName, FText>& Secret : Secrets)
+	{
+		const bool bFound = Quests.HasRecord(ERootQuestGoal::SeeSecret, Secret.Key);
+		AddText(bFound ? Secret.Value : LOCTEXT("UnknownSecret", "???"),
+			bFound ? URootUIStyle::GetTextColor() : RootJournalNoteColor);
+	}
+}
+
+void URootJournalWidget::ShowMemories(const URootMemoryComponent& Memories)
+{
+	if (!Memories.IsAwake())
+	{
+		return;
+	}
+
+	const TArray<FRootStory>& Stories = Memories.GetTitan()->Stories;
+	AddHeader(FText::Format(LOCTEXT("MemoryHeader", "거신의 기억 {0}/{1}"),
+		FText::AsNumber(Memories.GetToldCount()), FText::AsNumber(Stories.Num())));
+	if (const FText Task = Memories.GetTaskText(); !Task.IsEmpty())
+	{
+		AddText(Task, URootUIStyle::GetTextColor());
+	}
+	else if (Memories.GetToldCount() < Stories.Num())
+	{
+		AddText(LOCTEXT("MemoryResting", "거신이 되찾은 기억을 천천히 되새기고 있습니다. 내일이면 다음 조각이 떨어질 듯합니다."), RootJournalNoteColor);
+	}
+	for (int32 Index = 0; Index < Stories.Num(); ++Index)
+	{
+		const bool bTold = Index < Memories.GetToldCount();
+		AddText(bTold ? Stories[Index].Title : LOCTEXT("UnknownMemory", "???"),
+			bTold ? URootUIStyle::GetTextColor() : RootJournalNoteColor);
+	}
+}
+
+void URootJournalWidget::ShowErrands(const URootErrandComponent& Errands)
+{
+	for (const URootErrandData* Errand : Errands.GetActiveErrands())
+	{
+		AddHeader(FText::Format(LOCTEXT("ErrandHeader", "광장 퀘스트: {0}"), Errand->Title));
+		AddText(Errand->Description, URootUIStyle::GetTextColor());
+		AddText(Errands.Describe(*Errand), URootUIStyle::GetTextColor());
+	}
+
+	TArray<FText> GiverNames;
+	for (const URootResidentData* Giver : Errands.GetWaitingGivers())
+	{
+		GiverNames.Add(Giver->DisplayName);
+	}
+	if (!GiverNames.IsEmpty())
+	{
+		AddText(FText::Format(LOCTEXT("WaitingGivers", "광장에서 도움을 기다리는 주민: {0}"),
+			FText::Join(INVTEXT(", "), GiverNames)), RootJournalNoteColor);
 	}
 }
 

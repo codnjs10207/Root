@@ -30,13 +30,26 @@
 #include "Pet/RootPet.h"
 #include "Player/RootAppearanceComponent.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootTalkCameraComponent.h"
+#include "Player/RootWorkMotionComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "UI/RootJournalWidget.h"
 #include "UI/RootMenuWidget.h"
 #include "Weather/RootWeatherData.h"
+#include "Weather/RootWindComponent.h"
 
 #define LOCTEXT_NAMESPACE "RootCharacter"
+
+namespace
+{
+	// 이보다 천천히 걸으면 먼지가 나지 않음
+	constexpr double RootStepDustSpeed = 260.0;
+	constexpr double RootStepHalfWidth = 11.0;
+
+	// 이보다 빠르게 떨어져야 착지로 봄
+	constexpr double RootLandingSpeed = 250.0;
+}
 
 ARootCharacter::ARootCharacter()
 {
@@ -47,9 +60,16 @@ ARootCharacter::ARootCharacter()
 	SpringArm->TargetArmLength = 400.0f;
 	SpringArm->bUsePawnControlRotation = true;
 
+	// 카메라가 몸을 조금 늦게 따라감. 순간 이동해도 CameraLagMaxDistance보다 멀리 뒤처지지 않음
+	SpringArm->bEnableCameraLag = true;
+	SpringArm->CameraLagSpeed = 12.0f;
+	SpringArm->CameraLagMaxDistance = 60.0f;
+
 	Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("Camera"));
 	Camera->SetupAttachment(SpringArm, USpringArmComponent::SocketName);
 	Camera->bUsePawnControlRotation = false;
+
+	TalkCamera = CreateDefaultSubobject<URootTalkCameraComponent>(TEXT("TalkCamera"));
 
 	Interaction = CreateDefaultSubobject<URootInteractionComponent>(TEXT("Interaction"));
 	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
@@ -59,6 +79,8 @@ ARootCharacter::ARootCharacter()
 	Build = CreateDefaultSubobject<URootBuildComponent>(TEXT("Build"));
 	FarmTool = CreateDefaultSubobject<URootFarmToolComponent>(TEXT("FarmTool"));
 	Sitting = CreateDefaultSubobject<URootSitComponent>(TEXT("Sitting"));
+	Wind = CreateDefaultSubobject<URootWindComponent>(TEXT("Wind"));
+	WorkMotion = CreateDefaultSubobject<URootWorkMotionComponent>(TEXT("WorkMotion"));
 
 	// 카메라는 마우스를 따라가고, 캐릭터는 이동 방향을 바라봄
 	bUseControllerRotationPitch = false;
@@ -66,6 +88,11 @@ ARootCharacter::ARootCharacter()
 	bUseControllerRotationRoll = false;
 	GetCharacterMovement()->bOrientRotationToMovement = true;
 	GetCharacterMovement()->RotationRate = FRotator(0.0f, 540.0f, 0.0f);
+
+	// 최고 속도까지 약 0.35초, 멈추기까지 약 0.2초
+	GetCharacterMovement()->MaxAcceleration = 1700.0f;
+	GetCharacterMovement()->BrakingDecelerationWalking = 1200.0f;
+	GetCharacterMovement()->BrakingFrictionFactor = 1.0f;
 
 	// 약 1m까지 뛰므로 농장 테두리(120cm)는 넘지 못함
 	GetCharacterMovement()->JumpZVelocity = 450.0f;
@@ -140,7 +167,7 @@ void ARootCharacter::UpdateWeapon()
 {
 	const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
 	const URootItemData* Weapon = RootPlayerState ? RootPlayerState->GetArmory()->GetActiveWeapon() : nullptr;
-	Equipment->ShowWeapon(Weapon ? Weapon->WeaponData->Mesh.Get() : nullptr);
+	Equipment->ShowWeapon(Weapon ? Weapon->WeaponData.Get() : nullptr);
 }
 
 void ARootCharacter::UpdateMovement()
@@ -163,6 +190,8 @@ void ARootCharacter::UpdateMovement()
 	Movement->MaxWalkSpeed = DefaultMovement->MaxWalkSpeed * (1.0f + SpeedBonus) * SpeedScale;
 	Movement->GroundFriction = DefaultMovement->GroundFriction * FrictionScale;
 	Movement->BrakingDecelerationWalking = DefaultMovement->BrakingDecelerationWalking * FrictionScale;
+	// 얼음에서는 부드러운 감속까지 겹쳐 너무 오래 미끄러지므로 마찰을 더 듣게 함
+	Movement->BrakingFrictionFactor = FMath::Lerp(2.0f, DefaultMovement->BrakingFrictionFactor, FrictionScale);
 
 	// 가속까지 마찰만큼 줄이면 거의 움직이지 못하므로 절반만 반영
 	Movement->MaxAcceleration = DefaultMovement->MaxAcceleration * (1.0f + FrictionScale) * 0.5f;
@@ -194,6 +223,25 @@ void ARootCharacter::TeleportSucceeded(bool bIsATest)
 	if (!bIsATest)
 	{
 		Sitting->HandleTeleported();
+	}
+}
+
+void ARootCharacter::Landed(const FHitResult& Hit)
+{
+	Super::Landed(Hit);
+
+	const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController());
+	const UCharacterMovementComponent* Movement = GetCharacterMovement();
+	if (!PlayerController || PlayerController->IsWatchingScene() || -Movement->Velocity.Z < RootLandingSpeed)
+	{
+		return;
+	}
+
+	URootAudioSubsystem::Play(this, ERootSound::Land, 0.5f, 0.08f);
+	URootCameraShake::Shake(this, 0.2f);
+	if (!PlayerController->IsIndoors())
+	{
+		ARootEffect::Spawn(this, ERootEffect::Land, Movement->GetActorFeetLocation());
 	}
 }
 
@@ -537,7 +585,23 @@ void ARootCharacter::HandleMovementUpdated(float DeltaSeconds, FVector OldLocati
 	{
 		WalkedDistance = 0.0f;
 		URootAudioSubsystem::Play(this, ERootSound::Footstep, 0.35f, 0.12f);
+		ShowStepDust();
 	}
+}
+
+void ARootCharacter::ShowStepDust()
+{
+	bLeftStep = !bLeftStep;
+	const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController());
+	const FVector Velocity = GetVelocity();
+	if (!PlayerController || PlayerController->IsIndoors() || Velocity.Size2D() < RootStepDustSpeed)
+	{
+		return;
+	}
+
+	const FRotator Heading(0.0f, Velocity.Rotation().Yaw, 0.0f);
+	const FVector Side = Heading.RotateVector(FVector(0.0, bLeftStep ? -RootStepHalfWidth : RootStepHalfWidth, 0.0));
+	ARootEffect::Spawn(this, ERootEffect::Step, GetCharacterMovement()->GetActorFeetLocation() + Side, Heading);
 }
 
 void ARootCharacter::HandleHealthDepleted(AController* Killer)

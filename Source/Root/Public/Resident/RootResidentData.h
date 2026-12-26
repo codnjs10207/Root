@@ -2,11 +2,13 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "Festival/RootFestival.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Quest/RootQuestData.h"
 #include "RootResidentData.generated.h"
 
 class UAnimSequenceBase;
+class URootBuildableData;
 class URootWeatherData;
 class USkeletalMesh;
 class UTexture2D;
@@ -88,6 +90,9 @@ struct FRootTalkLine
 
 	// 부탁을 들어줄지 묻는 말. 첫째 대답이 수락, 둘째가 거절
 	bool bFavorOffer = false;
+
+	// 광장 퀘스트를 받을지 묻는 말. 대답의 순서는 부탁과 같음
+	bool bErrandOffer = false;
 };
 
 // 하루 한 번 나누는 일상 대화. 조건이 맞는 것 중에서 최근에 하지 않은 말을 고름
@@ -112,6 +117,18 @@ struct FRootSmallTalk
 	// 체크하면 연인이 된 뒤에만 나옴
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Talk")
 	bool bPartnerOnly = false;
+
+	// 이 축제가 다가오거나 열린 날에만 나옴
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Talk")
+	ERootFestival Festival = ERootFestival::None;
+
+	// 체크하면 축제 전날까지, 아니면 축제 당일에 나옴
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Talk", meta = (EditCondition = "Festival != ERootFestival::None"))
+	bool bBeforeFestival = false;
+
+	// 이 숨은 이야기를 본 뒤에만 나옴. 비워 두면 가리지 않음
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Talk")
+	FName RequiredSecret;
 };
 
 // 하트가 차면 열리는 이야기 한 편
@@ -222,6 +239,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
 	TObjectPtr<UAnimSequenceBase> HappyAnimation;
 
+	// 무도회에서 두 손을 맞잡고 되풀이하는 동작
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look")
+	TObjectPtr<UAnimSequenceBase> DanceAnimation;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look", meta = (ClampMin = "10", Units = "cm/s"))
 	float WalkSpeed = 90.0f;
 
@@ -242,6 +263,17 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gift")
 	TMap<ERootGiftTaste, FRootTalkLine> GiftLines;
 
+	// 하트가 GiftFurnitureHearts칸 찬 뒤 말을 걸면 한 번 주는 가구
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gift")
+	TObjectPtr<URootBuildableData> GiftFurniture;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gift", meta = (ClampMin = "1"))
+	int32 GiftFurnitureHearts = 5;
+
+	// 가구를 주면서 하는 말
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gift")
+	TArray<FRootTalkLine> GiftFurnitureLines;
+
 	// 처음 만났을 때의 말
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Talk")
 	TArray<FRootTalkLine> FirstMeeting;
@@ -249,12 +281,23 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Talk")
 	TArray<FRootSmallTalk> SmallTalks;
 
+	// 무도회에서 춤을 신청받았을 때와 춤이 끝났을 때의 말
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Talk")
+	TArray<FRootTalkLine> DanceLines;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Talk")
+	TArray<FRootTalkLine> AfterDanceLines;
+
 	// 필요한 하트가 적은 순서
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Story")
 	TArray<FRootStory> Stories;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Story")
 	TArray<FRootFavor> Favors;
+
+	// 첫 관리인의 일을 아는 주민. 이런 주민의 이야기를 모두 보면 마지막 편이 열림
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Story")
+	bool bKnowsKeeper = false;
 
 	// 태엽 반지를 받고 연인이 될 때의 말
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Story", meta = (EditCondition = "bRomance"))

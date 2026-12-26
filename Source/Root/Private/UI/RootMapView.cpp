@@ -27,6 +27,7 @@
 #include "Map/RootMapArea.h"
 #include "Map/RootMapMarkerComponent.h"
 #include "Pet/RootPet.h"
+#include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Rendering/DrawElements.h"
 #include "Rendering/SlateRenderer.h"
@@ -477,6 +478,16 @@ void URootMapView::AddFieldPins()
 void URootMapView::AddQuestPin()
 {
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const URootGuideComponent* Guide = RootGameState ? RootGameState->GetGuide() : nullptr;
+	const FRootGuideStep* GuideStep = Guide ? Guide->GetShownStep() : nullptr;
+	const AActor* GuideTarget = Guide ? Guide->GetTarget() : nullptr;
+	if (GuideStep && GuideTarget && Area->ContainsLocation(GuideTarget->GetActorLocation()))
+	{
+		AddPin(ERootMapPinType::Quest, GuideTarget->GetActorLocation(),
+			URootGuideComponent::GetChapterName(GuideStep->Chapter), QuestIcon, true).Details.Add(GuideStep->Text);
+		return;
+	}
+
 	const URootQuestData* Quest = RootGameState ? RootGameState->GetQuests()->GetCurrentQuest() : nullptr;
 	if (!Quest || Quest->Objectives.IsEmpty())
 	{

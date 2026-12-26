@@ -7,6 +7,7 @@
 class URootBuildableData;
 class URootChestData;
 class URootCropData;
+class URootMineralBreakData;
 class URootPetElementData;
 class URootWeaponData;
 class UStaticMesh;
@@ -144,4 +145,8 @@ public:
 	// 이 아이템을 떨어뜨리는 광석의 모습. 원점이 바닥에서 50cm 위인 메시를 사용
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
 	TObjectPtr<UStaticMesh> MineralMesh;
+
+	// 그 광석이 금이 가고 부서지는 모습. 비워 두면 다 캘 때까지 그대로임
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Item")
+	TObjectPtr<URootMineralBreakData> MineralBreak;
 };

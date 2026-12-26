@@ -11,6 +11,7 @@
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
+#include "Pet/RootPet.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -138,7 +139,7 @@ void ARootWeatherHazard::DamagePlayers()
 
 	for (AActor* Actor : OverlappingPawns)
 	{
-		if (CastChecked<APawn>(Actor)->IsPlayerControlled())
+		if (CastChecked<APawn>(Actor)->IsPlayerControlled() && !ARootPet::IsCooled(*Actor))
 		{
 			UGameplayStatics::ApplyDamage(Actor, DamagePerSecond, nullptr, this, nullptr);
 		}

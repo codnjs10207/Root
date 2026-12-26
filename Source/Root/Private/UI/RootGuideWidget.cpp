@@ -6,42 +6,27 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Components/Image.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "Quest/RootQuestComponent.h"
+#include "GameFramework/PlayerController.h"
+#include "Quest/RootGuideComponent.h"
 #include "UI/RootUIStyle.h"
+#include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootGuideWidget"
 
 namespace
 {
-	struct FRootGuideStep
-	{
-		FText Key;
-		FText Text;
+	constexpr float RootGuideArrowSize = 26.0f;
 
-		// 이 행동을 한 번 하면 끝남. 첫 단계는 걸은 거리로 확인
-		ERootQuestGoal Goal;
-	};
-
-	const TArray<FRootGuideStep>& GetSteps()
-	{
-		static const TArray<FRootGuideStep> Steps =
-		{
-			{ INVTEXT("WASD"), LOCTEXT("Move", "걸어서 농장 둘러보기"), ERootQuestGoal::OpenCrate },
-			{ INVTEXT("E"), LOCTEXT("Crate", "보급 상자 열기"), ERootQuestGoal::OpenCrate },
-			{ INVTEXT("E"), LOCTEXT("Plant", "빈 땅에 씨앗 심기"), ERootQuestGoal::Plant },
-			{ INVTEXT("E"), LOCTEXT("Water", "심은 씨앗에 윤활유 주기"), ERootQuestGoal::Water },
-			{ INVTEXT("E"), LOCTEXT("Sleep", "충전 침대에서 아침까지 자기"), ERootQuestGoal::Sleep }
-		};
-		return Steps;
-	}
-
-	constexpr double RootGuideWalkDistance = 400.0;
+	// 이보다 먼 곳은 걸어서 갈 수 없는 다른 장소(집 안, 던전)이므로 화살표를 숨김
+	constexpr double RootGuideMaxDistance = 30000.0;
 
 	// 키 이름을 버튼 모양의 작은 판에 담고, 그 옆에 설명을 놓음
 	UTextBlock* AddKeyRow(UWidgetTree& WidgetTree, UVerticalBox& Column, const FText& Key, const FText& Text, int32 FontSize,
@@ -67,6 +52,13 @@ namespace
 		}
 		return Label;
 	}
+}
+
+URootGuideWidget::URootGuideWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	static ConstructorHelpers::FObjectFinder<UTexture2D> ArrowFinder(TEXT("/Game/Root/Art/UI/T_UI_MinimapArrow"));
+	ArrowTexture = ArrowFinder.Object;
 }
 
 UBorder* URootGuideWidget::AddPlate(const FAnchors& Anchors, const FVector2D& Alignment, const FVector2D& Position, UVerticalBox*& OutColumn)
@@ -99,6 +91,16 @@ void URootGuideWidget::NativeOnInitialized()
 	UTextBlock* KeyText = nullptr;
 	StepText = AddKeyRow(*WidgetTree, *StepColumn, FText::GetEmpty(), FText::GetEmpty(), 18, &KeyText);
 	StepKey = KeyText;
+
+	TargetRow = WidgetTree->ConstructWidget<UHorizontalBox>();
+	StepColumn->AddChildToVerticalBox(TargetRow)->SetHorizontalAlignment(HAlign_Center);
+	TargetArrow = URootUIStyle::CreateImage(*WidgetTree, ArrowTexture, RootGuideArrowSize);
+	TargetArrow->SetRenderTransformPivot(FVector2D(0.5, 0.5));
+	TargetRow->AddChildToHorizontalBox(TargetArrow)->SetVerticalAlignment(VAlign_Center);
+	TargetText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 15);
+	UHorizontalBoxSlot* TargetSlot = TargetRow->AddChildToHorizontalBox(TargetText);
+	TargetSlot->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
+	TargetSlot->SetVerticalAlignment(VAlign_Center);
 
 	UVerticalBox* ControlColumn = nullptr;
 	ControlPlate = AddPlate(FAnchors(1.0f, 0.5f), FVector2D(1.0, 0.5), FVector2D(-32.0, 60.0), ControlColumn);
@@ -133,78 +135,81 @@ void URootGuideWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	// 이미 첫날을 보낸 저장이면 아무것도 보여 주지 않음
-	const bool bFinished = IsStepDone(GetSteps().Num() - 1);
-	ControlPlate->SetVisibility(bFinished ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-	ShowStep(bFinished ? INDEX_NONE : 0);
+	const URootGuideComponent* Guide = GetGuide();
+	bFarmControls = Guide && Guide->IsInChapter(ERootGuideChapter::Farm);
+	ControlPlate->SetVisibility(bFarmControls ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	StepPlate->SetVisibility(ESlateVisibility::Collapsed);
+	CurrentStep = nullptr;
 }
 
 void URootGuideWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
-	if (CurrentStep == INDEX_NONE)
+	const URootGuideComponent* Guide = GetGuide();
+	if (!Guide)
 	{
 		return;
 	}
 
-	const APawn* Pawn = GetOwningPlayerPawn();
-	if (Pawn && !bHasStartLocation)
+	const FRootGuideStep* Step = Guide->GetShownStep();
+	if (Step != CurrentStep)
 	{
-		bHasStartLocation = true;
-		StartLocation = Pawn->GetActorLocation();
+		ShowStep(*Guide, Step);
 	}
-
-	if (!IsStepDone(CurrentStep))
+	if (CurrentStep)
 	{
-		return;
+		UpdateTarget(*Guide);
 	}
-
-	if (CurrentStep + 1 < GetSteps().Num())
+	if (bFarmControls && !Guide->IsInChapter(ERootGuideChapter::Farm))
 	{
-		ShowStep(CurrentStep + 1);
-	}
-	else
-	{
-		ShowStep(INDEX_NONE);
+		bFarmControls = false;
 		ControlPlate->SetVisibility(ESlateVisibility::Collapsed);
 	}
 }
 
-bool URootGuideWidget::IsStepDone(int32 Step) const
+const URootGuideComponent* URootGuideWidget::GetGuide() const
 {
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-	if (!RootGameState)
-	{
-		return false;
-	}
-
-	if (Step == 0)
-	{
-		const APawn* Pawn = GetOwningPlayerPawn();
-		if (Pawn && bHasStartLocation && FVector::Dist2D(Pawn->GetActorLocation(), StartLocation) > RootGuideWalkDistance)
-		{
-			return true;
-		}
-	}
-	return RootGameState->GetQuests()->HasRecord(GetSteps()[Step].Goal);
+	return RootGameState ? RootGameState->GetGuide() : nullptr;
 }
 
-void URootGuideWidget::ShowStep(int32 NewStep)
+void URootGuideWidget::ShowStep(const URootGuideComponent& Guide, const FRootGuideStep* NewStep)
 {
 	CurrentStep = NewStep;
-	if (CurrentStep == INDEX_NONE)
+	if (!CurrentStep)
 	{
 		StepPlate->SetVisibility(ESlateVisibility::Collapsed);
 		return;
 	}
 
-	const FRootGuideStep& Step = GetSteps()[CurrentStep];
-	StepTitle->SetText(FText::Format(LOCTEXT("StepTitle", "첫걸음 {0}/{1}"),
-		FText::AsNumber(CurrentStep + 1), FText::AsNumber(GetSteps().Num())));
-	StepKey->SetText(Step.Key);
-	StepText->SetText(Step.Text);
+	int32 Number = 0;
+	int32 Count = 0;
+	Guide.GetStepNumber(*CurrentStep, Number, Count);
+	StepTitle->SetText(FText::Format(LOCTEXT("StepTitle", "{0} {1}/{2}"),
+		URootGuideComponent::GetChapterName(CurrentStep->Chapter), FText::AsNumber(Number), FText::AsNumber(Count)));
+	StepKey->SetText(CurrentStep->Key);
+	StepText->SetText(CurrentStep->Text);
 	StepPlate->SetVisibility(ESlateVisibility::HitTestInvisible);
+}
+
+void URootGuideWidget::UpdateTarget(const URootGuideComponent& Guide)
+{
+	const AActor* Target = Guide.GetTarget();
+	const APawn* Pawn = GetOwningPlayerPawn();
+	const FVector ToTarget = Target && Pawn ? Target->GetActorLocation() - Pawn->GetActorLocation() : FVector::ZeroVector;
+	const bool bVisible = Target && Pawn && ToTarget.Size() < RootGuideMaxDistance;
+	TargetRow->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	if (!bVisible)
+	{
+		return;
+	}
+
+	// 화살표의 위쪽이 카메라가 보는 방향
+	const double CameraYaw = GetOwningPlayer()->GetControlRotation().Yaw;
+	TargetArrow->SetRenderTransformAngle(FRotator::NormalizeAxis(ToTarget.Rotation().Yaw - CameraYaw));
+	TargetText->SetText(FText::Format(LOCTEXT("Target", "{0}  {1}m"),
+		Guide.GetTargetName(), FText::AsNumber(FMath::RoundToInt(ToTarget.Size() / 100.0))));
 }
 
 void URootGuideWidget::ToggleControls()

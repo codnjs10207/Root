@@ -1,6 +1,8 @@
 #include "Leisure/RootSeat.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Components/BoxComponent.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Leisure/RootActivitySpot.h"
 #include "Leisure/RootSitComponent.h"
@@ -60,6 +62,11 @@ void ARootSeat::Interact(APawn* Interactor)
 	if (!Sitting->IsSitting())
 	{
 		Sitting->Sit(*this);
+		URootAudioSubsystem* Audio = GetWorld()->GetSubsystem<URootAudioSubsystem>();
+		if (Music && Audio && Sitting->IsSittingOn(*this))
+		{
+			Audio->PlayPerformance(Music, GetActorLocation());
+		}
 	}
 	else if (Sitting->HasTreat())
 	{

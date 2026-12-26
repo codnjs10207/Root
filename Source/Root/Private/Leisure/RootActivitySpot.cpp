@@ -35,7 +35,8 @@ void ARootActivitySpot::BeginPlay()
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
-		RootGameState->OnDayChanged.AddDynamic(this, &ARootActivitySpot::HandleDayChanged);
+		// 광장 맵에 돌아오면 BeginPlay를 다시 부르므로 두 번 등록하지 않음
+		RootGameState->OnDayChanged.AddUniqueDynamic(this, &ARootActivitySpot::HandleDayChanged);
 	}
 	UpdateShown();
 }

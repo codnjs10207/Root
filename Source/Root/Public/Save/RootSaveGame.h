@@ -9,7 +9,9 @@
 #include "Player/RootAppearanceComponent.h"
 #include "Leisure/RootLeisureComponent.h"
 #include "Mail/RootMailComponent.h"
+#include "Memory/RootMemoryComponent.h"
 #include "Quest/RootCommissionComponent.h"
+#include "Quest/RootErrandComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Resident/RootAffinityComponent.h"
 #include "Skill/RootSkillComponent.h"
@@ -144,6 +146,16 @@ public:
 	FRootAffinityState Affinity;
 
 	UPROPERTY()
+	FRootErrandState Errands;
+
+	// 첫걸음 안내의 단계. 안내가 생기기 전의 저장은 INDEX_NONE
+	UPROPERTY()
+	int32 GuideStep = INDEX_NONE;
+
+	UPROPERTY()
+	FRootMemoryState Memories;
+
+	UPROPERTY()
 	FRootSkillState Skills;
 
 	UPROPERTY()
@@ -164,6 +176,16 @@ public:
 
 	UPROPERTY()
 	int32 LastCargoDay = 0;
+
+	// 유성우가 내린 날과 그날 캔 운석의 번호, 떨어진 자리
+	UPROPERTY()
+	int32 MeteorDay = 0;
+
+	UPROPERTY()
+	TArray<int32> MinedMeteors;
+
+	UPROPERTY()
+	TArray<FVector> MeteorSpots;
 
 	// 맵에 놓인 RootFarmGrid의 액터 이름별 상태
 	UPROPERTY()
@@ -186,6 +208,13 @@ public:
 
 	UPROPERTY()
 	FTransform MirrorPlacement;
+
+	// 집 안에 바른 벽지와 바닥. 처음 모습이면 비어 있음
+	UPROPERTY()
+	TObjectPtr<URootBuildableData> Wallpaper;
+
+	UPROPERTY()
+	TObjectPtr<URootBuildableData> Flooring;
 
 	UPROPERTY()
 	TArray<FRootBuildingSave> Buildings;

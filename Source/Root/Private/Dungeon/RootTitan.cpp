@@ -9,6 +9,7 @@
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Resident/RootResidentData.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -28,6 +29,39 @@ namespace
 		{ 2.4f, 1.0f }, { 2.5f, 0.05f }, { 2.7f, 1.0f }
 	};
 	constexpr float RootSmileTime = 2.5f;
+
+	// 빛나는 눈알의 너비와 높이(1이면 유리를 다 채움), 바깥쪽이 처지는 각도
+	struct FRootEyeShape
+	{
+		float Width;
+		float Height;
+		float Droop;
+	};
+
+	struct FRootEyeLook
+	{
+		FRootEyeShape Left;
+		FRootEyeShape Right;
+		bool bSmiling;
+	};
+
+	// ERootFace의 순서. 얼굴 그림(T_Face_Titan)을 만든 스크립트와 같은 값
+	constexpr FRootEyeLook RootEyeLooks[] =
+	{
+		{ { 0.86f, 0.80f, 0.0f }, { 0.86f, 0.80f, 0.0f }, false },
+		{ { 1.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 0.0f }, true },
+		{ { 1.0f, 1.0f, 0.0f }, { 1.0f, 1.0f, 0.0f }, false },
+		{ { 0.82f, 0.46f, 20.0f }, { 0.82f, 0.46f, 20.0f }, false },
+		{ { 0.84f, 0.40f, -20.0f }, { 0.84f, 0.40f, -20.0f }, false },
+		{ { 0.92f, 0.62f, 8.0f }, { 0.92f, 0.62f, 8.0f }, true },
+		{ { 0.84f, 0.38f, -8.0f }, { 0.84f, 0.78f, 0.0f }, false },
+		{ { 0.86f, 0.16f, 0.0f }, { 0.86f, 0.16f, 0.0f }, false }
+	};
+
+	// 이야기하는 동안 눈을 감고 뜨는 데 걸리는 시간과, 표정이 그대로일 때 깜빡이는 간격(초)
+	constexpr float RootBlinkHalfTime = 0.1f;
+	constexpr float RootBlinkInterval = 4.5f;
+	constexpr float RootTalkFieldOfView = 46.0f;
 
 	constexpr float RootEndingFieldOfView = 50.0f;
 	constexpr float RootTitleFieldOfView = 34.0f;
@@ -77,6 +111,8 @@ ARootTitan::ARootTitan()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.bStartWithTickEnabled = false;
+	TalkFace = ERootFace::Smile;
+	LastFace = ERootFace::Smile;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> HeadMesh(TEXT("/Game/Root/Art/Environment/SM_TitanHead.SM_TitanHead"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BodyMesh(TEXT("/Game/Root/Art/Environment/SM_TitanBody.SM_TitanBody"));
@@ -152,7 +188,7 @@ void ARootTitan::OnConstruction(const FTransform& Transform)
 {
 	Super::OnConstruction(Transform);
 
-	SetEyes(0.0f, false);
+	SetEyes(0.0f, ERootFace::Surprise);
 	MoveEndingCamera(0.0f);
 }
 
@@ -172,7 +208,7 @@ void ARootTitan::HandlePowerRestored(FName PowerId)
 	if (!bPowered && ARootPowerLine::AreAllRestored(GetWorld()))
 	{
 		bPowered = true;
-		SetEyes(1.0f, true);
+		SetEyes(1.0f, ERootFace::Smile);
 	}
 }
 
@@ -181,7 +217,7 @@ void ARootTitan::StartEndingShot()
 	bTitleShot = false;
 	ShotElapsed = 0.0f;
 	EndingCamera->SetFieldOfView(RootEndingFieldOfView);
-	SetEyes(0.0f, false);
+	SetEyes(0.0f, ERootFace::Surprise);
 	MoveEndingCamera(0.0f);
 	SetActorTickEnabled(true);
 }
@@ -204,6 +240,47 @@ void ARootTitan::StopTitleShot()
 	}
 }
 
+void ARootTitan::StartTalk()
+{
+	bTalking = true;
+	BlinkElapsed = RootBlinkHalfTime * 2.0f;
+	EndingCamera->SetFieldOfView(RootTalkFieldOfView);
+	EndingCamera->SetRelativeLocationAndRotation(TalkShotLocation, (TalkShotTarget - TalkShotLocation).Rotation());
+	SetActorTickEnabled(true);
+}
+
+void ARootTitan::SetTalkFace(ERootFace NewFace)
+{
+	if (NewFace != TalkFace)
+	{
+		LastFace = TalkFace;
+		TalkFace = NewFace;
+		BlinkElapsed = 0.0f;
+	}
+}
+
+void ARootTitan::EndTalk()
+{
+	bTalking = false;
+	TalkFace = ERootFace::Smile;
+	SetEyes(1.0f, TalkFace);
+	SetActorTickEnabled(false);
+}
+
+void ARootTitan::UpdateTalk()
+{
+	if (BlinkElapsed >= RootBlinkInterval)
+	{
+		LastFace = TalkFace;
+		BlinkElapsed = 0.0f;
+	}
+
+	// 앞의 표정으로 눈을 감았다가 새 표정으로 뜸
+	const bool bClosing = BlinkElapsed < RootBlinkHalfTime;
+	const float Openness = FMath::Min(FMath::Abs(BlinkElapsed - RootBlinkHalfTime) / RootBlinkHalfTime, 1.0f);
+	SetEyes(FMath::Max(Openness, 0.05f), bClosing ? LastFace : TalkFace);
+}
+
 void ARootTitan::MoveTitleCamera()
 {
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, TitleShotTarget - TitleShotLocation).GetSafeNormal();
@@ -215,6 +292,13 @@ void ARootTitan::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (bTalking)
+	{
+		BlinkElapsed += DeltaSeconds;
+		UpdateTalk();
+		return;
+	}
+
 	ShotElapsed += DeltaSeconds;
 	if (bTitleShot)
 	{
@@ -225,7 +309,7 @@ void ARootTitan::Tick(float DeltaSeconds)
 	MoveEndingCamera(FMath::Min(ShotElapsed / EndingShotTime, 1.0f));
 
 	const float WakeTime = ShotElapsed - WakeDelay;
-	SetEyes(GetEyeOpenness(WakeTime), WakeTime >= RootSmileTime);
+	SetEyes(GetEyeOpenness(WakeTime), WakeTime >= RootSmileTime ? ERootFace::Smile : ERootFace::Surprise);
 
 	if (ShotElapsed >= FMath::Max(EndingShotTime, WakeDelay + RootEyeKeys[UE_ARRAY_COUNT(RootEyeKeys) - 1].Time))
 	{
@@ -233,21 +317,28 @@ void ARootTitan::Tick(float DeltaSeconds)
 	}
 }
 
-void ARootTitan::SetEyes(float Openness, bool bSmiling)
+void ARootTitan::SetEyes(float Openness, ERootFace Face)
 {
-	const FVector LidScale(1.0, 1.0, FMath::Max(Openness, 0.01f));
+	static_assert(UE_ARRAY_COUNT(RootEyeLooks) == static_cast<int32>(ERootFace::Sleepy) + 1);
+	const FRootEyeLook& Look = RootEyeLooks[static_cast<int32>(Face)];
+	const float Lid = FMath::Max(Openness, 0.01f);
 
 	// 꺼진 눈은 머리 메시의 검은 유리가 그대로 보임
-	for (UStaticMeshComponent* EyeLight : EyeLights)
+	for (int32 Index = 0; Index < EyeLights.Num(); ++Index)
 	{
+		// 왼쪽 눈이 먼저 들어 있음
+		const double Side = Index == 0 ? -1.0 : 1.0;
+		const FRootEyeShape& Shape = Index == 0 ? Look.Left : Look.Right;
+
+		UStaticMeshComponent* EyeLight = EyeLights[Index];
 		EyeLight->SetVisibility(Openness > 0.0f);
-		EyeLight->SetRelativeScale3D(RootEyeLightScale * LidScale);
+		EyeLight->SetRelativeRotation(FRotator(0.0, RootEyeAngle * Side, Shape.Droop * Side));
+		EyeLight->SetRelativeScale3D(RootEyeLightScale * FVector(1.0, Shape.Width, Shape.Height * Lid));
 		SetGlowColor(*EyeLight, EyeColor);
-	}
-	for (UStaticMeshComponent* EyeSmile : EyeSmiles)
-	{
-		EyeSmile->SetVisibility(bSmiling && Openness > 0.0f);
-		EyeSmile->SetRelativeScale3D(LidScale);
+
+		UStaticMeshComponent* EyeSmile = EyeSmiles[Index];
+		EyeSmile->SetVisibility(Look.bSmiling && Openness > 0.0f);
+		EyeSmile->SetRelativeScale3D(FVector(1.0, 1.0, Shape.Height * Lid));
 		SetGlowColor(*EyeSmile, FLinearColor::Black);
 	}
 }

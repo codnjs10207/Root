@@ -146,6 +146,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Shop")
 	TArray<TObjectPtr<URootBuildableData>> Furniture;
 
+	// 드물게 가구 탭에 함께 나오는 가구 (예: 주크박스)
+	UPROPERTY(EditAnywhere, Category = "Shop")
+	TObjectPtr<URootBuildableData> RareFurniture;
+
+	UPROPERTY(EditAnywhere, Category = "Shop", meta = (ClampMin = "0", ClampMax = "1"))
+	float RareFurnitureChance = 0.2f;
+
 	UPROPERTY(EditAnywhere, Category = "Shop", meta = (ClampMin = "1"))
 	int32 FirstVisitDay = 2;
 
@@ -162,7 +169,11 @@ protected:
 	float AirshipYaw = 0.0f;
 
 private:
+	// 광장의 가게에서 산 것을 퀘스트에 알림
+	void ReportPurchase() const;
+
 	bool IsVisitDay(int32 Day) const;
+	bool HasRareFurniture() const;
 	void WearHat();
 	void SpawnAirship();
 	void UpdatePresence();

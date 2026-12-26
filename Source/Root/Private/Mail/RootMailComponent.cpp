@@ -5,6 +5,7 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Mail/RootLetterData.h"
+#include "Resident/RootAffinityComponent.h"
 
 URootMailComponent::URootMailComponent()
 {
@@ -21,6 +22,13 @@ int32 URootMailComponent::GetProgress(const URootLetterData& Letter, const ARoot
 		return GameState.GetSkyshipStage();
 	case ERootLetterTrigger::Exhibits:
 		return GameState.GetExhibits().Num();
+	case ERootLetterTrigger::KeeperStory:
+		return GameState.GetAffinity()->IsKeeperStoryReady() ? 1 : 0;
+	case ERootLetterTrigger::Friends:
+		return GameState.GetAffinity()->CountFriends(FriendHearts);
+	case ERootLetterTrigger::Festival:
+		// 하늘선이 없어 광장에 갈 수 없으면 초대하지 않음
+		return GameState.GetSkyshipStage() > 0 && RootFestival::GetUpcoming(GameState.GetCurrentDay()) == Letter.Festival ? 1 : 0;
 	default:
 		return GameState.GetCurrentDay();
 	}
@@ -29,6 +37,15 @@ int32 URootMailComponent::GetProgress(const URootLetterData& Letter, const ARoot
 void URootMailComponent::Deliver()
 {
 	const ARootGameState* RootGameState = GetOwner<ARootGameState>();
+	const int32 Today = RootGameState->GetCurrentDay();
+
+	// 다 읽은 지난 초대장은 치워서 같은 축제가 돌아오면 다시 받게 함
+	State.Letters.RemoveAll([Today](const FRootLetter& Letter)
+	{
+		return Letter.Data && Letter.Data->Trigger == ERootLetterTrigger::Festival && Letter.bRead
+			&& (Letter.bGiftTaken || !Letter.Data->HasGift()) && Today - Letter.ArrivedDay > RootFestival::NoticeDays;
+	});
+
 	int32 Delivered = 0;
 	for (URootLetterData* Letter : AllLetters)
 	{
@@ -37,7 +54,7 @@ void URootMailComponent::Deliver()
 		{
 			FRootLetter& NewLetter = State.Letters.AddDefaulted_GetRef();
 			NewLetter.Data = Letter;
-			NewLetter.ArrivedDay = RootGameState->GetCurrentDay();
+			NewLetter.ArrivedDay = Today;
 			++Delivered;
 		}
 	}

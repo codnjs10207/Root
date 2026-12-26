@@ -34,6 +34,11 @@ enum class ERootSound : uint8
 	Bite,
 	Paper,
 	Radio,
+	TitanVoice,
+	MemoryChime,
+	Pickup,
+	Land,
+	Portal,
 	Count
 };
 
@@ -44,6 +49,10 @@ enum class ERootMusic : uint8
 	Dungeon,
 	Plaza,
 	PlazaNight,
+	FestivalLantern,
+	FestivalRace,
+	FestivalHarvest,
+	FestivalBall,
 	Count,
 	None
 };
@@ -64,7 +73,7 @@ public:
 	static void PlayAt(const UObject* Source, ERootSound Sound, const FVector& Location, float Volume = 1.0f, float PitchSpread = 0.0f);
 
 	// 목록에 없는 효과음을 Location에서 재생
-	void PlaySoundAt(USoundBase* Sound, const FVector& Location) const;
+	void PlaySoundAt(USoundBase* Sound, const FVector& Location, USoundAttenuation* Reach = nullptr) const;
 
 	// 연주가 끝나거나 StopPerformance를 부를 때까지 배경 음악을 줄이고 Location에서 Sound를 들려줌
 	void PlayPerformance(USoundBase* Sound, const FVector& Location);
@@ -72,6 +81,12 @@ public:
 
 	// 지금 곡을 줄이면서 새 곡으로 넘어감. 같은 곡이면 그대로 둠
 	void SetMusic(ERootMusic NewMusic);
+
+	// 주크박스에서 고른 곡. 농장 음악이 나올 곳에서 대신 나옴. None이면 다시 농장 음악
+	void SetJukeboxMusic(ERootMusic NewMusic);
+
+	// 들어 본 곡을 기록할 때 쓰는 이름
+	static FName GetMusicName(ERootMusic Music);
 
 	// 설정 창에서 소리 크기를 바꾸면 호출
 	void RefreshVolume();
@@ -104,4 +119,5 @@ private:
 	FTimerHandle PerformanceTimer;
 
 	ERootMusic CurrentMusic = ERootMusic::None;
+	ERootMusic JukeboxMusic = ERootMusic::None;
 };

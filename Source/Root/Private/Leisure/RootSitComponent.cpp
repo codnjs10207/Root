@@ -11,7 +11,6 @@
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootBatteryComponent.h"
-#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/SpringArmComponent.h"
@@ -40,26 +39,6 @@ namespace
 		{
 			SpringArm->TargetOffset.Z = Height;
 		}
-	}
-
-	// 손목에서 손바닥 가운데까지
-	constexpr float RootPalmDistance = 8.0f;
-
-	// 손바닥 가운데의 위치. 손목뼈를 기준으로 잼
-	FVector GetPalmOffset(const USkeletalMeshComponent& Body)
-	{
-		const USkeletalMesh* Mesh = Body.GetSkeletalMeshAsset();
-		if (!Mesh)
-		{
-			return FVector::ZeroVector;
-		}
-
-		// 뼈의 축은 메시마다 다르므로 아래팔이 뻗은 쪽으로 구함
-		const FReferenceSkeleton& Skeleton = Mesh->GetRefSkeleton();
-		const FTransform Hand = RootPlayerBody::GetReferenceTransform(Skeleton, Skeleton.FindBoneIndex(RootHoldBone));
-		const FTransform Forearm = RootPlayerBody::GetReferenceTransform(Skeleton, Skeleton.FindBoneIndex(TEXT("lowerarm_r")));
-		const FVector Direction = (Hand.GetLocation() - Forearm.GetLocation()).GetSafeNormal();
-		return Hand.InverseTransformPosition(Hand.GetLocation() + Direction * RootPalmDistance);
 	}
 
 	UAnimSequenceBase* FindPlayerAnimation(const TCHAR* Name)
@@ -219,7 +198,7 @@ void URootSitComponent::HoldTreat(const FRootTreat& NewTreat)
 	HeldMesh->SetStaticMesh(Treat.HeldMesh);
 	HeldMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	HeldMesh->SetupAttachment(Body, RootHoldBone);
-	HeldMesh->SetRelativeLocation(GetPalmOffset(*Body));
+	HeldMesh->SetRelativeLocation(RootPlayerBody::GetPalmOffset(*Body));
 	// 손이 어떻게 돌아가도 차가 쏟아져 보이지 않게 늘 똑바로 세움
 	HeldMesh->SetUsingAbsoluteRotation(true);
 	HeldMesh->RegisterComponent();

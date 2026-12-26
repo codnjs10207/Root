@@ -1,16 +1,15 @@
 #include "Building/RootDoor.h"
 
 #include "Audio/RootAudioSubsystem.h"
-#include "Camera/PlayerCameraManager.h"
 #include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
-#include "GameFramework/PlayerController.h"
+#include "Player/RootPlayerController.h"
+#include "Quest/RootQuestComponent.h"
 
 namespace
 {
 	constexpr float RootDoorNearDistance = 90.0f;
-	constexpr float RootDoorFadeTime = 0.6f;
 }
 
 ARootDoor::ARootDoor()
@@ -67,11 +66,20 @@ void ARootDoor::Interact(APawn* Interactor)
 		return;
 	}
 
-	URootAudioSubsystem::Play(this, ERootSound::Door);
-	const APlayerController* PlayerController = Cast<APlayerController>(Interactor->GetController());
-	if (PlayerController && PlayerController->PlayerCameraManager)
+	const bool bStarted = ARootPlayerController::PassThroughDark(*Interactor,
+		[WeakThis = TWeakObjectPtr<ARootDoor>(this), Visitor = TWeakObjectPtr<APawn>(Interactor)]()
+		{
+			if (WeakThis.IsValid() && WeakThis->OtherSide && Visitor.IsValid())
+			{
+				WeakThis->OtherSide->PlaceInFront(*Visitor);
+				if (!WeakThis->BuildingId.IsNone())
+				{
+					URootQuestComponent::Report(WeakThis.Get(), ERootQuestGoal::EnterBuilding, nullptr, 1, WeakThis->BuildingId);
+				}
+			}
+		});
+	if (bStarted)
 	{
-		PlayerController->PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootDoorFadeTime, FLinearColor::Black);
+		URootAudioSubsystem::Play(this, ERootSound::Door);
 	}
-	OtherSide->PlaceInFront(*Interactor);
 }

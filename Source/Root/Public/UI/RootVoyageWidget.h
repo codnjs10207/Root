@@ -27,6 +27,7 @@ protected:
 
 private:
 	void FillSide();
+	void AddFestivalBanner();
 	void AddFact(const FText& Name, const FText& Value);
 
 	UPROPERTY()
@@ -40,6 +41,10 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> PlazaPicture;
+
+	// 축제의 배너. ERootFestival의 순서로 등불 축제부터 놓임
+	UPROPERTY()
+	TArray<TObjectPtr<UTexture2D>> FestivalBanners;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> Chart;

@@ -51,6 +51,10 @@ struct FRootPetState
 
 	UPROPERTY()
 	FTransform Transform;
+
+	// 물건을 물어다 준 마지막 날
+	UPROPERTY()
+	int32 LastGiftDay = 0;
 };
 
 // 메카 펫. 광물을 먹이면 속성이 바뀌고, 속성에 따라 농장과 던전에서 일함
@@ -79,6 +83,7 @@ public:
 	const FText& GetPetName() const { return PetName; }
 	bool IsFollowing() const { return bFollowing; }
 
+	virtual void Tick(float DeltaSeconds) override;
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
 
@@ -100,6 +105,9 @@ public:
 	// 곁에 있는 펫을 따뜻하게 하는지 확인
 	bool IsWarming(const AActor& Target) const;
 
+	// 따라다니는 얼음 펭귄이 곁에서 열기를 막아 주는지 확인
+	static bool IsCooled(const AActor& Target);
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -115,6 +123,14 @@ protected:
 	// 화로를 품은 펫의 굴뚝에서 나는 연기
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
 	TObjectPtr<URootEmitterComponent> Smoke;
+
+	// 밭으로 뿜는 물줄기
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
+	TObjectPtr<URootEmitterComponent> Spray;
+
+	// 머리 위에서 찾은 것을 가리키는 나침반 바늘
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
+	TObjectPtr<UStaticMeshComponent> Needle;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Pet")
 	TObjectPtr<UMaterialInterface> LaserMaterial;
@@ -163,6 +179,11 @@ private:
 	// 속성이나 날씨가 바뀔 때 색, 조명, 속도, 작업 간격을 다시 맞춤
 	void ApplyElement();
 	void ApplyElementMesh();
+
+	// 뼈대가 다른 펫의 동작을 직접 고름
+	void UpdateAnimation(float DeltaSeconds);
+	void PlayWorkAnimation();
+	void TurnTo(const FVector& Location);
 	float GetBoost() const;
 
 	// 날씨가 좋으면 빨라지고, 추위에 얼면 느려짐
@@ -184,6 +205,14 @@ private:
 	void Work();
 	void Smelt() const;
 	void FireLaser();
+	void WaterTile();
+	void StopSpray();
+	void ShieldCrops();
+	void BringGift();
+
+	// 가까운 보물 상자나 알을 찾고, 새로 찾았으면 알려 줌
+	void FindTreasure();
+	void UpdateNeedle(float DeltaSeconds);
 
 	// 뇌우에 과충전된 전기 펫이 가까운 적을 감전시킴
 	void ShockEnemy();
@@ -203,6 +232,7 @@ private:
 	TObjectPtr<URootPetElementData> FeedingElement;
 
 	int32 FeedCount = 0;
+	int32 LastGiftDay = 0;
 	bool bFollowing = false;
 
 	// 화염 펫이 가방의 고철을 주괴로 녹일지. 돌보기 메뉴에서 바꿈
@@ -212,6 +242,13 @@ private:
 	bool bDyed = false;
 	FLinearColor DyeColor = FLinearColor::White;
 
+	// 나침반이 가리키는 것
+	TWeakObjectPtr<AActor> Treasure;
+
+	// WorkAnimation이 끝날 때까지 남은 시간
+	float WorkAnimationTime = 0.0f;
+
+	FTimerHandle SprayTimerHandle;
 	FTimerHandle FollowTimerHandle;
 	FTimerHandle AttackTimerHandle;
 	FTimerHandle WorkTimerHandle;

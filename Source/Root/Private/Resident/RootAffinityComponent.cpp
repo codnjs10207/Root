@@ -1,11 +1,13 @@
 #include "Resident/RootAffinityComponent.h"
 
+#include "Building/RootBuildableData.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "Dungeon/RootPowerLine.h"
 #include "EngineUtils.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Quest/RootErrandComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Weather/RootWeatherData.h"
 
@@ -97,6 +99,35 @@ int32 URootAffinityComponent::GetHearts(const URootResidentData* Resident) const
 {
 	const FRootBond* Bond = FindBond(Resident);
 	return Bond ? Bond->Hearts : 0;
+}
+
+bool URootAffinityComponent::IsKeeperStoryReady() const
+{
+	bool bFound = false;
+	for (const URootResidentData* Resident : Residents)
+	{
+		if (!Resident->bKnowsKeeper)
+		{
+			continue;
+		}
+		bFound = true;
+		const FRootBond* Bond = FindBond(Resident);
+		if (!Bond || Bond->SeenStories < Resident->Stories.Num())
+		{
+			return false;
+		}
+	}
+	return bFound;
+}
+
+int32 URootAffinityComponent::CountFriends(int32 MinHearts) const
+{
+	int32 Count = 0;
+	for (const URootResidentData* Resident : Residents)
+	{
+		Count += GetHearts(Resident) >= MinHearts ? 1 : 0;
+	}
+	return Count;
 }
 
 int32 URootAffinityComponent::GetPointsPerHeart(const URootResidentData& Resident)
@@ -293,6 +324,10 @@ TArray<FRootTalkLine> URootAffinityComponent::Talk(URootResidentData& Resident, 
 		Lines = Favor->AskLines;
 		Lines.Add(MakeFavorOffer(Resident));
 	}
+	else if (TArray<FRootTalkLine> ErrandLines = GetOwner<ARootGameState>()->GetErrands()->Talk(Resident); !ErrandLines.IsEmpty())
+	{
+		Lines = MoveTemp(ErrandLines);
+	}
 	else
 	{
 		Lines = PickSmallTalk(Bond);
@@ -300,6 +335,17 @@ TArray<FRootTalkLine> URootAffinityComponent::Talk(URootResidentData& Resident, 
 		{
 			Lines.Add(MakeFavorTask(Resident));
 		}
+	}
+
+	// 부탁을 수락할지 묻는 말은 맨 끝에 있어야 하므로 그때는 다음으로 미룸
+	const bool bAsking = !Lines.IsEmpty() && Lines.Last().bFavorOffer;
+	if (Resident.GiftFurniture && !Bond.bFurnitureGiven && Bond.Hearts >= Resident.GiftFurnitureHearts && !bAsking)
+	{
+		Bond.bFurnitureGiven = true;
+		Player.AddFurniture(Resident.GiftFurniture, 1);
+		Lines.Append(Resident.GiftFurnitureLines);
+		Lines.Add(MakeNarration(FText::Format(LOCTEXT("GotFurniture", "{0}|hpp(을,를) 받았습니다.\nB 메뉴의 내 가구에 넣어 두었습니다."),
+			Resident.GiftFurniture->DisplayName)));
 	}
 
 	if (Lines.IsEmpty())
@@ -317,13 +363,20 @@ TArray<FRootTalkLine> URootAffinityComponent::PickSmallTalk(FRootBond& Bond) con
 	const ARootGameState* RootGameState = GetOwner<ARootGameState>();
 	const TArray<FRootSmallTalk>& Talks = Bond.Resident->SmallTalks;
 
+	const int32 Today = RootGameState->GetCurrentDay();
+	const ERootFestival Festival = RootFestival::GetUpcoming(Today);
+	const bool bFestivalDay = RootFestival::GetOn(Today) != ERootFestival::None;
+
 	TArray<int32> Candidates;
 	for (int32 Index = 0; Index < Talks.Num(); ++Index)
 	{
 		const FRootSmallTalk& SmallTalk = Talks[Index];
 		if (!SmallTalk.Lines.IsEmpty() && Bond.Hearts >= SmallTalk.MinHearts
 			&& (!SmallTalk.bPartnerOnly || State.Partner == Bond.Resident)
+			&& (SmallTalk.RequiredSecret.IsNone() || GetQuests().HasRecord(ERootQuestGoal::SeeSecret, SmallTalk.RequiredSecret))
 			&& (!SmallTalk.Weather || SmallTalk.Weather == RootGameState->GetCurrentWeather())
+			&& (SmallTalk.Festival == ERootFestival::None
+				|| (SmallTalk.Festival == Festival && SmallTalk.bBeforeFestival != bFestivalDay))
 			&& IsTalkTime(SmallTalk.Time, RootGameState->GetMinuteOfDay()))
 		{
 			Candidates.Add(Index);
@@ -332,6 +385,13 @@ TArray<FRootTalkLine> URootAffinityComponent::PickSmallTalk(FRootBond& Bond) con
 	if (Candidates.IsEmpty())
 	{
 		return {};
+	}
+
+	// 축제 날에는 축제 이야기만 함
+	const auto IsAboutToday = [&Talks](int32 Index) { return Talks[Index].Festival != ERootFestival::None; };
+	if (bFestivalDay && Candidates.ContainsByPredicate(IsAboutToday))
+	{
+		Candidates = Candidates.FilterByPredicate(IsAboutToday);
 	}
 
 	// 최근에 한 말을 뺌. 고를 것이 남도록 기억하는 수를 후보의 절반까지로 줄임
@@ -343,10 +403,11 @@ TArray<FRootTalkLine> URootAffinityComponent::PickSmallTalk(FRootBond& Bond) con
 		return {};
 	}
 
-	// 지금의 날씨나 시간에만 하는 말이 있으면 절반은 그중에서 고름
+	// 지금의 날씨, 시간, 축제, 숨은 이야기에만 하는 말이 있으면 절반은 그중에서 고름
 	const TArray<int32> Special = Candidates.FilterByPredicate([&Talks](int32 Index)
 	{
-		return Talks[Index].Weather || Talks[Index].Time != ERootTalkTime::Any;
+		return Talks[Index].Weather || Talks[Index].Time != ERootTalkTime::Any || Talks[Index].Festival != ERootFestival::None
+			|| !Talks[Index].RequiredSecret.IsNone();
 	});
 	const TArray<int32>& Pool = !Special.IsEmpty() && FMath::RandBool() ? Special : Candidates;
 	const int32 Picked = Pool[FMath::RandHelper(Pool.Num())];
@@ -412,6 +473,10 @@ TArray<FRootTalkLine> URootAffinityComponent::Give(URootResidentData& Resident, 
 	Bond.GivenItems.AddUnique(&Item);
 	AddPoints(Bond, GetGiftPoints(OutTaste));
 	URootQuestComponent::Report(this, ERootQuestGoal::GiveGift, &Resident);
+	if (OutTaste == ERootGiftTaste::Love)
+	{
+		URootQuestComponent::Report(this, ERootQuestGoal::GiveLovedGift, &Resident);
+	}
 	OnAffinityChanged.Broadcast();
 
 	const FRootTalkLine* Line = Resident.GiftLines.Find(OutTaste);

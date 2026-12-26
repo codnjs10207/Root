@@ -3,6 +3,7 @@
 #include "Building/RootBuildableData.h"
 #include "Building/RootBuilding.h"
 #include "Building/RootBuildZone.h"
+#include "Building/RootCabinInterior.h"
 #include "Building/RootRelocation.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -65,6 +66,12 @@ namespace
 	constexpr double RootMaxWallNormalZ = 0.3;
 	constexpr double RootIndoorFloorTraceDistance = 500.0;
 
+	// 벽을 찾으면서 지나쳐 볼 수 있는 가구의 수
+	constexpr int32 RootMaxWallTraceCount = 8;
+
+	// 맞닿게 건 것을 겹친 것으로 보지 않기 위한 여유
+	constexpr double RootWallItemClearance = 2.0;
+
 	FCollisionObjectQueryParams GetBuildObjectTypes()
 	{
 		FCollisionObjectQueryParams ObjectParams;
@@ -77,6 +84,13 @@ namespace
 	bool BlocksPawn(const UPrimitiveComponent* Component)
 	{
 		return Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
+	}
+
+	// 벽에 건 것은 몸을 막지 않지만 자리는 차지함
+	bool TakesSpace(const FOverlapResult& Overlap)
+	{
+		const ARootBuilding* Building = Cast<ARootBuilding>(Overlap.GetActor());
+		return BlocksPawn(Overlap.GetComponent()) || (Building && Building->GetData() && Building->GetData()->IsWallItem());
 	}
 
 	// 눈에 보이는 메시만 모음. 연기 같은 입자와 벨트의 쇠판은 뺌
@@ -195,12 +209,34 @@ void URootBuildComponent::BuildMenu(URootMenuWidget& Menu)
 void URootBuildComponent::AddFurnitureEntries(URootMenuWidget& Menu)
 {
 	const ARootPlayerState* RootPlayerState = GetPawn()->GetPlayerState<ARootPlayerState>();
-	if (!RootPlayerState || RootPlayerState->GetFurniture().IsEmpty())
+	const ARootCabinInterior* Interior = ARootCabinInterior::Find(GetWorld());
+	const TWeakObjectPtr<URootBuildComponent> WeakThis(this);
+	TArray<URootBuildableData*> Applied;
+	for (const ERootRoomSurface Surface : { ERootRoomSurface::Wallpaper, ERootRoomSurface::Flooring })
+	{
+		if (URootBuildableData* Data = Interior ? Interior->GetSurface(Surface) : nullptr)
+		{
+			Applied.Add(Data);
+		}
+	}
+	if (!RootPlayerState || (RootPlayerState->GetFurniture().IsEmpty() && Applied.IsEmpty()))
 	{
 		return;
 	}
 
 	Menu.AddHeader(LOCTEXT("FurnitureHeader", "내 가구"));
+	for (URootBuildableData* Data : Applied)
+	{
+		Menu.AddEntry(Data->DisplayName, LOCTEXT("AppliedSurface", "바르는 중, 누르면 떼어 냄"), true,
+			[WeakThis, Surface = Data->Surface]()
+			{
+				if (WeakThis.IsValid())
+				{
+					WeakThis->ApplySurface(Surface, nullptr);
+				}
+			},
+			Data->Description, Data->Icon);
+	}
 	for (const TPair<TObjectPtr<URootBuildableData>, int32>& Owned : RootPlayerState->GetFurniture())
 	{
 		URootBuildableData* Data = Owned.Key;
@@ -209,13 +245,37 @@ void URootBuildComponent::AddFurnitureEntries(URootMenuWidget& Menu)
 			continue;
 		}
 
-		FText Place = LOCTEXT("PlaceAnywhere", "어디에나");
-		if (Data->Placement != ERootPlacement::Anywhere)
+		if (Data->Surface != ERootRoomSurface::None)
 		{
-			Place = Data->Placement == ERootPlacement::Indoor ? LOCTEXT("PlaceIndoor", "집 안") : LOCTEXT("PlaceOutdoor", "농장");
+			Menu.AddEntry(Data->DisplayName, FText::Format(LOCTEXT("OwnedSurface", "{0}개, 누르면 집 안에 바름"), FText::AsNumber(Owned.Value)), true,
+				[WeakThis, Data]()
+				{
+					if (WeakThis.IsValid())
+					{
+						WeakThis->ApplySurface(Data->Surface, Data);
+					}
+				},
+				Data->Description, Data->Icon);
+			continue;
+		}
+
+		FText Place = LOCTEXT("PlaceAnywhere", "어디에나");
+		switch (Data->Placement)
+		{
+		case ERootPlacement::Indoor:
+			Place = LOCTEXT("PlaceIndoor", "집 안");
+			break;
+		case ERootPlacement::Outdoor:
+			Place = LOCTEXT("PlaceOutdoor", "농장");
+			break;
+		case ERootPlacement::Wall:
+			Place = LOCTEXT("PlaceWall", "집 안의 벽");
+			break;
+		default:
+			break;
 		}
 		Menu.AddEntry(Data->DisplayName, FText::Format(LOCTEXT("OwnedFurniture", "{0}개, {1}"), FText::AsNumber(Owned.Value), Place), true,
-			[WeakThis = TWeakObjectPtr<URootBuildComponent>(this), Data]()
+			[WeakThis, Data]()
 			{
 				if (WeakThis.IsValid())
 				{
@@ -224,6 +284,35 @@ void URootBuildComponent::AddFurnitureEntries(URootMenuWidget& Menu)
 			},
 			Data->Description, Data->Icon);
 	}
+}
+
+void URootBuildComponent::ApplySurface(ERootRoomSurface Surface, URootBuildableData* NewData)
+{
+	ARootPlayerState* RootPlayerState = GetPawn()->GetPlayerState<ARootPlayerState>();
+	ARootCabinInterior* Interior = ARootCabinInterior::Find(GetWorld());
+	if (!RootPlayerState || !Interior || !Interior->Contains(*GetPawn()))
+	{
+		// 안내가 메뉴 뒤에 가리지 않게 닫음
+		if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetPawn()->GetController()))
+		{
+			PlayerController->CloseModal();
+		}
+		ARootPlayerController::ShowMessageTo(GetPawn(), LOCTEXT("SurfaceIndoors", "집 안에서만 바꿀 수 있습니다"));
+		return;
+	}
+	if (NewData && RootPlayerState->GetFurnitureCount(NewData) <= 0)
+	{
+		return;
+	}
+
+	if (NewData)
+	{
+		RootPlayerState->AddFurniture(NewData, -1);
+	}
+	RootPlayerState->AddFurniture(Interior->SetSurface(Surface, NewData), 1);
+	ARootPlayerController::ShowMessageTo(GetPawn(), NewData
+		? FText::Format(LOCTEXT("SurfaceApplied", "{0}|hpp(을,를) 발랐습니다"), NewData->DisplayName)
+		: LOCTEXT("SurfaceRemoved", "떼어 내어 내 가구에 넣었습니다"));
 }
 
 void URootBuildComponent::AddModeEntry(URootMenuWidget& Menu, const FText& Name, const FText& Detail, EMode NewMode)
@@ -296,6 +385,16 @@ void URootBuildComponent::StartPlacing(URootBuildableData* Data)
 		}
 		SetFurnitureFootprint(*Data);
 	}
+	if (Data->IsFurniture() && Data->SpinMesh)
+	{
+		AddPreview(*SourceMesh, FTransform::Identity);
+		PreviewOffsets.Last() = FTransform(Data->SpinLocation);
+		CastChecked<UStaticMeshComponent>(PreviewMeshes.Last())->SetStaticMesh(Data->SpinMesh);
+		for (int32 Index = 0; Index < PreviewMeshes.Last()->GetNumMaterials(); ++Index)
+		{
+			PreviewMeshes.Last()->SetMaterial(Index, PreviewMaterial);
+		}
+	}
 }
 
 void URootBuildComponent::SetFurnitureFootprint(const URootBuildableData& Data)
@@ -354,6 +453,12 @@ void URootBuildComponent::Confirm()
 
 void URootBuildComponent::Rotate()
 {
+	// 벽에 거는 것은 늘 방 안쪽을 봄
+	if (IsHoldingWallItem())
+	{
+		return;
+	}
+
 	// 비스듬히 놓인 것은 첫 번째에 가장 가까운 다음 각도로 맞춰짐
 	const float YawStep = Footprint.Tiles.X > 0 ? RootGridYawStep : RootFreeYawStep;
 	PlacementYaw = FRotator::ClampAxis((FMath::FloorToFloat(PlacementYaw / YawStep + UE_KINDA_SMALL_NUMBER) + 1.0f) * YawStep);
@@ -394,7 +499,9 @@ void URootBuildComponent::Place()
 	URootInventoryComponent* Inventory = GetInventory();
 	if (!Inventory || !bCanPlace)
 	{
-		ARootPlayerController::ShowMessageTo(GetPawn(), LOCTEXT("Blocked", "여기에는 지을 수 없습니다"));
+		ARootPlayerController::ShowMessageTo(GetPawn(), IsHoldingWallItem()
+			? LOCTEXT("WallBlocked", "집 안의 빈 벽을 바라보세요")
+			: LOCTEXT("Blocked", "여기에는 지을 수 없습니다"));
 		return;
 	}
 
@@ -737,8 +844,96 @@ void URootBuildComponent::SetPreviewVisible(bool bVisible)
 	}
 }
 
+const URootBuildableData* URootBuildComponent::GetHeldData() const
+{
+	if (Mode == EMode::Relocate)
+	{
+		const ARootBuilding* Building = Cast<ARootBuilding>(Target.Get());
+		return Building ? Building->GetData() : nullptr;
+	}
+	return SelectedData;
+}
+
+bool URootBuildComponent::IsHoldingWallItem() const
+{
+	const URootBuildableData* Data = Mode == EMode::Place || Mode == EMode::Relocate ? GetHeldData() : nullptr;
+	return Data && Data->IsWallItem() && Data->Mesh;
+}
+
+bool URootBuildComponent::FindWallPlacement(FTransform& OutPlacement, bool& bOutClear) const
+{
+	FVector ViewLocation;
+	FVector ViewDirection;
+	const ARootCabinInterior* Interior = ARootCabinInterior::Find(GetWorld());
+	if (!Interior || !Interior->Contains(*GetPawn()) || !GetView(ViewLocation, ViewDirection))
+	{
+		return false;
+	}
+
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildWall), false, GetOwner());
+	IgnoreHeldActors(QueryParams);
+	for (int32 Count = 0; Count < RootMaxWallTraceCount; ++Count)
+	{
+		FHitResult Hit;
+		if (!GetWorld()->LineTraceSingleByChannel(Hit, ViewLocation, ViewLocation + ViewDirection * BuildDistance, ECC_Camera, QueryParams)
+			|| !Hit.GetActor())
+		{
+			return false;
+		}
+		if (Hit.GetActor() == Interior)
+		{
+			if (FMath::Abs(Hit.ImpactNormal.Z) > RootMaxWallNormalZ)
+			{
+				return false;
+			}
+			bOutClear = Interior->FindWallMount(Hit.ImpactPoint, Hit.ImpactNormal, GetHeldData()->Mesh->GetBoundingBox(), OutPlacement);
+			return true;
+		}
+		QueryParams.AddIgnoredActor(Hit.GetActor());
+	}
+	return false;
+}
+
+bool URootBuildComponent::CanHangAt(const FTransform& Transform, const FBox& Bounds) const
+{
+	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildWallOverlap), false);
+	IgnoreHeldActors(QueryParams);
+
+	const FVector HalfExtent = (Bounds.GetExtent() - FVector(RootWallItemClearance)).ComponentMax(FVector::OneVector);
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Transform.TransformPosition(Bounds.GetCenter()), Transform.GetRotation(),
+		GetBuildObjectTypes(), FCollisionShape::MakeBox(HalfExtent), QueryParams);
+	for (const FOverlapResult& Overlap : Overlaps)
+	{
+		const AActor* Other = Overlap.GetActor();
+		if (Other && !Other->IsA<ARootCabinInterior>() && !Other->IsA<APawn>() && TakesSpace(Overlap))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+void URootBuildComponent::UpdateWallPreview()
+{
+	bool bClear = false;
+	const bool bFound = FindWallPlacement(PlacementTransform, bClear);
+	SetPreviewVisible(bFound);
+	bCanPlace = bFound && bClear && CanHangAt(PlacementTransform, GetHeldData()->Mesh->GetBoundingBox());
+	if (bFound)
+	{
+		ShowPreviewAtPlacement();
+	}
+}
+
 void URootBuildComponent::UpdatePreview()
 {
+	if (IsHoldingWallItem())
+	{
+		UpdateWallPreview();
+		return;
+	}
+
 	FHitResult Hit;
 	const bool bHit = TraceView(Hit);
 	SetPreviewVisible(bHit);
@@ -755,7 +950,11 @@ void URootBuildComponent::UpdatePreview()
 	PlacementTransform = FTransform(Turn * SourceTransform.GetRotation(), Location, SourceTransform.GetScale3D());
 	bCanPlace = Hit.ImpactNormal.Z >= RootMinFloorNormalZ && CanPlaceAt(PlacementTransform)
 		&& CanArriveAt(PlacementTransform);
+	ShowPreviewAtPlacement();
+}
 
+void URootBuildComponent::ShowPreviewAtPlacement()
+{
 	const FTransform Origin(PlacementTransform.GetRotation(), PlacementTransform.GetLocation());
 	for (int32 Index = 0; Index < PreviewMeshes.Num(); ++Index)
 	{
@@ -851,17 +1050,12 @@ FVector URootBuildComponent::SnapToGrid(const FVector& Location) const
 bool URootBuildComponent::IsPlacementAllowedAt(const FVector& Location) const
 {
 	const bool bIndoors = ARootBuildZone::IsIndoorsAt(GetWorld(), Location);
-	const URootBuildableData* Data = SelectedData;
-	if (Mode == EMode::Relocate)
-	{
-		const ARootBuilding* Building = Cast<ARootBuilding>(Target.Get());
-		Data = Building ? Building->GetData() : nullptr;
+	const URootBuildableData* Data = GetHeldData();
 
-		// 데이터가 없는 침대나 광석은 원래 있던 쪽에만 놓음
-		if (!Data)
-		{
-			return bIndoors == ARootBuildZone::IsIndoorsAt(GetWorld(), SourceTransform.GetLocation());
-		}
+	// 데이터가 없는 침대나 광석은 원래 있던 쪽에만 놓음
+	if (Mode == EMode::Relocate && !Data)
+	{
+		return bIndoors == ARootBuildZone::IsIndoorsAt(GetWorld(), SourceTransform.GetLocation());
 	}
 
 	return !Data || Data->Placement == ERootPlacement::Anywhere || (Data->Placement == ERootPlacement::Indoor) == bIndoors;
@@ -899,7 +1093,7 @@ bool URootBuildComponent::CanPlaceAt(const FTransform& Transform) const
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		const bool bIgnored = Footprint.bIgnorePawns && Overlap.GetActor() && Overlap.GetActor()->IsA<APawn>();
-		if (!bIgnored && BlocksPawn(Overlap.GetComponent()))
+		if (!bIgnored && TakesSpace(Overlap))
 		{
 			return false;
 		}
@@ -938,6 +1132,11 @@ bool URootBuildComponent::CanArriveAt(const FTransform& TargetTransform) const
 
 FText URootBuildComponent::GetPromptText() const
 {
+	if (IsHoldingWallItem())
+	{
+		return LOCTEXT("WallPrompt", "벽을 바라보고 [좌클릭] 걸기  [우클릭] 그만두기");
+	}
+
 	switch (Mode)
 	{
 	case EMode::Place:

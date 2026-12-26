@@ -5,17 +5,24 @@
 #include "RootGuideWidget.generated.h"
 
 class UBorder;
+class UHorizontalBox;
+class UImage;
 class UTextBlock;
+class UTexture2D;
 class UVerticalBox;
+class URootGuideComponent;
+struct FRootGuideStep;
 
-// 처음 하는 사람에게 할 일과 누를 키를 알려 줌. 첫날 밤을 보내면 할 일은 사라짐
-// 조작 목록은 H 키로 언제든지 켜고 끔
+// URootGuideComponent의 할 일과 누를 키, 가야 할 방향을 화면 위에 보여 줌
+// 조작 목록은 농사를 배우는 첫날에만 켜 두고, H 키로 언제든지 켜고 끔
 UCLASS()
 class ROOT_API URootGuideWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
+	URootGuideWidget(const FObjectInitializer& ObjectInitializer);
+
 	void ToggleControls();
 
 protected:
@@ -24,8 +31,9 @@ protected:
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
 private:
-	bool IsStepDone(int32 Step) const;
-	void ShowStep(int32 NewStep);
+	const URootGuideComponent* GetGuide() const;
+	void ShowStep(const URootGuideComponent& Guide, const FRootGuideStep* NewStep);
+	void UpdateTarget(const URootGuideComponent& Guide);
 	UBorder* AddPlate(const FAnchors& Anchors, const FVector2D& Alignment, const FVector2D& Position, UVerticalBox*& OutColumn);
 
 	UPROPERTY(Transient)
@@ -41,11 +49,23 @@ private:
 	TObjectPtr<UTextBlock> StepText;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> TargetRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UImage> TargetArrow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> TargetText;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UBorder> ControlPlate;
 
-	FVector StartLocation = FVector::ZeroVector;
-	bool bHasStartLocation = false;
+	UPROPERTY(Transient)
+	TObjectPtr<UTexture2D> ArrowTexture;
 
-	// 모두 끝났으면 INDEX_NONE
-	int32 CurrentStep = 0;
+	// 지금 화면에 나온 단계. 모두 끝났으면 nullptr
+	const FRootGuideStep* CurrentStep = nullptr;
+
+	// 농사를 배우는 동안 켜 둔 조작 목록을 한 번만 끄기 위한 것
+	bool bFarmControls = false;
 };

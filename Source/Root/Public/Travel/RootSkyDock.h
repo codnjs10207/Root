@@ -74,6 +74,10 @@ public:
 	// 박물관의 유물이 충분히 모이면 하늘선을 황금색으로 칠할 수 있음
 	bool CanPaintGold() const;
 
+	// 하늘선이 없는 사람을 태워 주는 관제소의 배가 와 있는지. 광장에서는 늘 돌아갈 수 있음
+	bool HasFerry() const;
+	static FText GetFerryName();
+
 	// 만든 하늘선이 없으면 빈 이름
 	FText GetShipName() const;
 	void OpenBuildMenu(APawn* Interactor);

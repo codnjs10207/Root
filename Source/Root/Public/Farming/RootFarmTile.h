@@ -26,6 +26,10 @@ struct FRootFarmTileState
 	UPROPERTY()
 	int32 GrownDays = 0;
 
+	// 심은 뒤로 거둔 횟수
+	UPROPERTY()
+	int32 HarvestedTimes = 0;
+
 	UPROPERTY()
 	bool bWatered = false;
 
@@ -61,9 +65,13 @@ public:
 
 	// 자동화 시설이 사용
 	void WaterIfNeeded();
+	bool NeedsWater() const;
 	void ProtectToday();
 
-	// 거둔 아이템을 반환하고 타일을 비움. 다 자라지 않았으면 빈 묶음 반환
+	// 오늘 날씨가 성장을 멈추는데 아직 막지 않았는지 확인
+	bool NeedsProtection() const { return !IsMature() && IsGrowthStopped(); }
+
+	// 거둔 아이템을 반환하고, 여러 번 거두는 작물이 아니면 타일을 비움. 다 자라지 않았으면 빈 묶음 반환
 	FRootItemStack TakeHarvest();
 
 	FRootFarmTileState GetState() const;
@@ -115,6 +123,8 @@ private:
 	// 성장 정지나 녹을 막을 소모품. 막을 것이 없으면 nullptr
 	const URootItemData* GetProtectionItem() const;
 
+	// 농사 도구의 범위에 맞춰 한 칸이나 여러 칸에 일을 함
+	void Work(ETileAction Action, APawn* Interactor);
 	void PerformAction(ETileAction Action, APawn* Interactor);
 
 	// 농사 도구를 강화했으면 같은 작업을 할 수 있는 주변 타일도 함께 작업
@@ -137,6 +147,8 @@ private:
 
 	// 물을 준 채로 보낸 날의 수
 	int32 GrownDays = 0;
+
+	int32 HarvestedTimes = 0;
 
 	bool bWatered = false;
 

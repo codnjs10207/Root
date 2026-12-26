@@ -29,6 +29,10 @@ namespace
 
 	// 이보다 가까운 곳에 플레이어가 있으면 갑자기 나타나거나 사라지지 않음
 	constexpr float RootResidentAppearDistance = 1500.0f;
+
+	// 이만큼 걸어도 머무는 곳에 닿지 못하면 길이 막힌 것으로 봄
+	constexpr int32 RootResidentMaxWalks = 3;
+	constexpr float RootResidentArriveDistance = 150.0f;
 }
 
 ARootResident::ARootResident()
@@ -70,7 +74,10 @@ void ARootResident::ApplyBody()
 	{
 		GetMesh()->SetSkeletalMeshAsset(Data->BodyMesh);
 		GetCharacterMovement()->MaxWalkSpeed = Data->WalkSpeed;
-		MapMarker->SetMarker(Data->DisplayName, FLinearColor(1.0f, 0.45f, 0.6f));
+		if (MapMarker)
+		{
+			MapMarker->SetMarker(Data->DisplayName, FLinearColor(1.0f, 0.45f, 0.6f));
+		}
 	}
 }
 
@@ -79,15 +86,39 @@ void ARootResident::BeginPlay()
 	Super::BeginPlay();
 
 	ApplyBody();
-	HomeTransform = GetActorTransform();
+	// 광장 맵은 떠났다가 돌아와도 같은 액터가 남아 BeginPlay를 다시 부르므로 처음 자리만 기억함
+	if (!bHomeKnown)
+	{
+		HomeTransform = GetActorTransform();
+		bHomeKnown = true;
+	}
+
+	// 축제 날에 광장에 도착하면 이미 축제 자리에 모여 있음
+	if (const FRootResidentStop* FestivalStop = GetFestivalStop())
+	{
+		const FVector2D Offset = FMath::RandPointInCircle(FestivalStop->Radius * 0.6f);
+		TeleportTo(HomeTransform.TransformPosition(FestivalStop->Location) + FVector(Offset, RootResidentHalfHeight), GetActorRotation());
+	}
 
 	// 한꺼번에 움직이지 않도록 첫 걸음의 때를 흩음
 	RestUntil = GetWorld()->GetTimeSeconds() + FMath::FRandRange(0.0, 6.0);
 	GetWorldTimerManager().SetTimer(ThinkTimerHandle, this, &ARootResident::Think, RootResidentThinkInterval, true);
 }
 
+const FRootResidentStop* ARootResident::GetFestivalStop() const
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	const FRootResidentStop* Stop = FestivalStops.Find(RootFestival::GetCurrent(GetWorld()));
+	return Stop && RootGameState->GetMinuteOfDay() / 60.0f >= Stop->StartHour ? Stop : nullptr;
+}
+
 const FRootResidentStop& ARootResident::GetCurrentStop() const
 {
+	if (const FRootResidentStop* FestivalStop = GetFestivalStop())
+	{
+		return *FestivalStop;
+	}
+
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
 	if (Stops.IsEmpty() || !RootGameState)
 	{
@@ -104,7 +135,7 @@ void ARootResident::Think()
 {
 	AAIController* AIController = GetController<AAIController>();
 	const double Now = GetWorld()->GetTimeSeconds();
-	if (!AIController || TalkingTo.IsValid() || Now < RestUntil || Now < GestureUntil
+	if (!AIController || bDancing || TalkingTo.IsValid() || Now < RestUntil || Now < GestureUntil
 		|| AIController->GetMoveStatus() != EPathFollowingStatus::Idle)
 	{
 		return;
@@ -114,6 +145,14 @@ void ARootResident::Think()
 	if (MoveToFarStop(Stop))
 	{
 		return;
+	}
+
+	// 축제 소품에 막혀 걸어갈 수 없으면 플레이어가 보지 않을 때 옮김
+	const double Distance = FVector::Dist2D(HomeTransform.TransformPosition(Stop.Location), GetActorLocation());
+	FailedWalks = Distance > Stop.Radius + RootResidentArriveDistance ? FailedWalks + 1 : 0;
+	if (FailedWalks > RootResidentMaxWalks && AppearAt(Stop))
+	{
+		FailedWalks = 0;
 	}
 
 	const UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
@@ -130,25 +169,31 @@ void ARootResident::Think()
 bool ARootResident::MoveToFarStop(const FRootResidentStop& Stop)
 {
 	// 건물에서 다른 건물로 옮길 때도 걸어갈 수 없으므로 거리로도 확인
-	const FVector Center = HomeTransform.TransformPosition(Stop.Location);
-	const bool bFar = FVector::Dist2D(Center, GetActorLocation()) > Stop.Radius + RootResidentAppearDistance;
+	const bool bFar = FVector::Dist2D(HomeTransform.TransformPosition(Stop.Location), GetActorLocation())
+		> Stop.Radius + RootResidentAppearDistance;
 	if (Stop.bIndoors == bIsIndoors && !(bIsIndoors && bFar))
 	{
 		return false;
 	}
 
+	// 옮기지 못했으면 지금 있는 곳에 머물다가 다음에 다시 확인
+	AppearAt(Stop);
+	return true;
+}
+
+bool ARootResident::AppearAt(const FRootResidentStop& Stop)
+{
 	const APawn* Player = GetWorld()->GetFirstPlayerController() ? GetWorld()->GetFirstPlayerController()->GetPawn() : nullptr;
 	const auto IsNearPlayer = [Player](const FVector& Location)
 	{
 		return Player && FVector::Dist(Player->GetActorLocation(), Location) < RootResidentAppearDistance;
 	};
-	const FVector Destination = Center + FVector(0.0, 0.0, RootResidentHalfHeight);
-	if (!IsNearPlayer(GetActorLocation()) && !IsNearPlayer(Destination) && TeleportTo(Destination, GetActorRotation()))
+	const FVector Destination = HomeTransform.TransformPosition(Stop.Location) + FVector(0.0, 0.0, RootResidentHalfHeight);
+	if (IsNearPlayer(GetActorLocation()) || IsNearPlayer(Destination) || !TeleportTo(Destination, GetActorRotation()))
 	{
-		bIsIndoors = Stop.bIndoors;
+		return false;
 	}
-
-	// 옮기지 못했으면 지금 있는 곳에 머물다가 다음에 다시 확인
+	bIsIndoors = Stop.bIndoors;
 	return true;
 }
 
@@ -172,6 +217,12 @@ void ARootResident::UpdateAnimation()
 		return;
 	}
 
+	if (bDancing && Data->DanceAnimation)
+	{
+		Animation->Play(Data->DanceAnimation, true);
+		return;
+	}
+
 	const float Speed = GetVelocity().Size2D();
 	if (Speed > RootResidentWalkThreshold && Data->WalkAnimation)
 	{
@@ -191,6 +242,30 @@ void ARootResident::PlayGesture(UAnimSequenceBase* GestureAnimation)
 		Animation->Play(GestureAnimation, false);
 		GestureUntil = GetWorld()->GetTimeSeconds() + GestureAnimation->GetPlayLength();
 	}
+}
+
+bool ARootResident::CanDance() const
+{
+	return Data && !IsHidden() && !TalkingTo.IsValid();
+}
+
+void ARootResident::SetDancing(bool bNewDancing)
+{
+	if (bDancing == bNewDancing)
+	{
+		return;
+	}
+
+	bDancing = bNewDancing;
+	// 대사를 하며 시작한 몸짓이 남아 있으면 춤이 늦게 시작되므로 끊음
+	GestureUntil = 0.0;
+	if (AAIController* AIController = GetController<AAIController>(); AIController && bDancing)
+	{
+		AIController->StopMovement();
+	}
+	GetCharacterMovement()->StopMovementImmediately();
+	GetCharacterMovement()->SetComponentTickEnabled(!bDancing);
+	RestUntil = GetWorld()->GetTimeSeconds() + FMath::FRandRange(2.0, 5.0);
 }
 
 void ARootResident::StartTalk(const APawn& Visitor)

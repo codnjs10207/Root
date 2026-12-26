@@ -8,6 +8,7 @@ class ARootGameState;
 class ARootPlayerState;
 class UImage;
 class UProgressBar;
+class URootPlaceWidget;
 class URootWeatherData;
 class UTextBlock;
 class UTexture2D;
@@ -24,6 +25,9 @@ public:
 
 	// 화면에 잠깐 나타났다 사라지는 알림
 	void ShowMessage(const FText& Message);
+
+	// 새로 들어선 장소의 이름을 화면 위쪽에 서서히 보여 줌
+	void ShowPlace(const FText& PlaceName);
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -86,6 +90,8 @@ private:
 	void CreateBossPanel();
 	void UpdateBoss();
 
+	void CreatePlacePanel();
+
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
@@ -118,6 +124,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UProgressBar> BossBar;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootPlaceWidget> PlaceWidget;
 
 	float MessageTimeLeft = 0.0f;
 	int32 ShownDay = 0;

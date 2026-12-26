@@ -1,6 +1,7 @@
 #include "Pet/RootPet.h"
 
 #include "AIController.h"
+#include "Animation/AnimSequenceBase.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Building/RootHeater.h"
 #include "Combat/RootEnemy.h"
@@ -12,6 +13,7 @@
 #include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
+#include "Dungeon/RootChestDeposit.h"
 #include "Dungeon/RootMineral.h"
 #include "Effect/RootEffect.h"
 #include "Effect/RootEmitterComponent.h"
@@ -19,10 +21,12 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "Farming/RootFarmTile.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Inventory/RootItemPickup.h"
 #include "Kismet/GameplayStatics.h"
 #include "Map/RootMapMarkerComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -31,6 +35,7 @@
 #include "Pet/RootPetElementData.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootQuestComponent.h"
+#include "Resident/RootResidentAnimInstance.h"
 #include "TimerManager.h"
 #include "UI/RootMenuWidget.h"
 #include "UObject/ConstructorHelpers.h"
@@ -59,11 +64,36 @@ namespace
 
 	// 속성별 메시를 염색할 때 섞는 비율. 놋쇠나 수정 같은 원래 색이 남도록 옅게 입힘
 	constexpr float RootPetElementDyeAmount = 0.35f;
+
+	// 물줄기는 45도로 날아가고, 거리에 맞춰 세기를 바꿈
+	constexpr float RootSprayTime = 1.1f;
+	constexpr float RootSprayGravity = 980.0f;
+
+	// 이보다 높이 차이가 나면 다른 공간에 있는 것으로 봄(cm)
+	constexpr float RootCompassMaxHeight = 1200.0f;
+	constexpr float RootNeedleHeight = 78.0f;
+
+	// 가까이 온 것은 눈에 보이므로 가리키지 않음(cm)
+	constexpr float RootCompassArriveDistance = 180.0f;
+
+	bool IsTreasure(const AActor& Actor)
+	{
+		if (Actor.IsA<ARootChestDeposit>())
+		{
+			return true;
+		}
+
+		const ARootItemPickup* Pickup = Cast<ARootItemPickup>(&Actor);
+		const FRootItemStack Stack = Pickup ? Pickup->GetStack() : FRootItemStack();
+		return !Stack.IsEmpty() && (Stack.Item->ItemType == ERootItemType::Egg || Stack.Item->ItemType == ERootItemType::Chest);
+	}
 }
 
 ARootPet::ARootPet()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	// 뼈대가 다른 펫과 나침반을 가진 펫만 틱을 돌림
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 	AutoPossessAI = EAutoPossessAI::PlacedInWorldOrSpawned;
 	AIControllerClass = AAIController::StaticClass();
 	PetName = LOCTEXT("DefaultName", "깡통 로봇");
@@ -115,6 +145,35 @@ ARootPet::ARootPet()
 	Smoke->Settings.Glow = 0.6f;
 	Smoke->Settings.Opacity = 0.22f;
 
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DropMesh(TEXT("/Game/Root/Art/Weather/SM_Weather_Meteor.SM_Weather_Meteor"));
+	Spray = CreateDefaultSubobject<URootEmitterComponent>(TEXT("Spray"));
+	Spray->SetupAttachment(RootComponent);
+	Spray->SetRelativeLocation(FVector(46.0f, 0.0f, 20.0f));
+	Spray->SetRelativeRotation(FRotator(45.0f, 0.0f, 0.0f));
+	Spray->SetStaticMesh(DropMesh.Object);
+	Spray->Settings.Count = 90;
+	Spray->Settings.YawSpread = 7.0f;
+	Spray->Settings.PitchSpread = 4.0f;
+	Spray->Settings.Gravity = RootSprayGravity;
+	Spray->Settings.Life = 1.3f;
+	Spray->Settings.StartScale = FVector(0.12f, 0.6f, 0.6f);
+	Spray->Settings.EndScale = FVector(0.2f, 0.9f, 0.9f);
+	Spray->Settings.AlignAxis = FVector::ForwardVector;
+	Spray->Settings.bStopAtFloor = true;
+	Spray->Settings.FloorOffset = -30.0f;
+	Spray->Settings.Color = FLinearColor(1.0f, 0.52f, 0.10f);
+	Spray->Settings.Opacity = 0.8f;
+
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> NeedleMesh(TEXT("/Game/Root/Art/Props/SM_CompassNeedle.SM_CompassNeedle"));
+	Needle = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Needle"));
+	Needle->SetupAttachment(RootComponent);
+	Needle->SetRelativeLocation(FVector(0.0f, 0.0f, RootNeedleHeight));
+	Needle->SetUsingAbsoluteRotation(true);
+	Needle->SetStaticMesh(NeedleMesh.Object);
+	Needle->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Needle->SetCastShadow(false);
+	Needle->SetVisibility(false);
+
 	Lamp = CreateDefaultSubobject<UPointLightComponent>(TEXT("Lamp"));
 	Lamp->SetupAttachment(RootComponent);
 	Lamp->SetMobility(EComponentMobility::Movable);
@@ -142,7 +201,10 @@ ARootPet* ARootPet::SpawnHatched(UWorld* World, URootPetElementData* HatchElemen
 		Pet->Element = HatchElement;
 		if (HatchElement)
 		{
-			Pet->PetName = FText::Format(LOCTEXT("HatchedName", "{0} 로봇"), HatchElement->DisplayName);
+			Pet->PetName = HatchElement->HatchedName.IsEmpty()
+				? FText::Format(LOCTEXT("HatchedName", "{0} 로봇"), HatchElement->DisplayName)
+				: HatchElement->HatchedName;
+			URootQuestComponent::FindSecret(Pet, HatchElement->Secret);
 		}
 		Pet->ApplyElement();
 	}
@@ -249,6 +311,11 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 {
 	Menu.AddHeader(FText::Format(LOCTEXT("Element", "속성: {0}"),
 		Element ? Element->DisplayName : LOCTEXT("Neutral", "없음")));
+
+	if (Element && !Element->AbilityText.IsEmpty())
+	{
+		Menu.AddText(Element->AbilityText);
+	}
 
 	if (bFrozen)
 	{
@@ -467,6 +534,15 @@ void ARootPet::ApplyElementMesh()
 
 	GetMesh()->EmptyOverrideMaterials();
 	GetMesh()->SetSkeletalMeshAsset(NewMesh);
+	WorkAnimationTime = 0.0f;
+	if (bHasElementMesh && Element->IdleAnimation)
+	{
+		GetMesh()->SetAnimInstanceClass(URootResidentAnimInstance::StaticClass());
+	}
+	else
+	{
+		GetMesh()->SetAnimInstanceClass(DefaultMesh->AnimClass);
+	}
 	if (!bHasElementMesh)
 	{
 		GetMesh()->SetMaterial(0, DefaultMesh->GetMaterial(0));
@@ -503,6 +579,14 @@ void ARootPet::ApplyElement()
 	}
 
 	Smoke->SetEmitting(Element && Element->Ability == ERootPetAbility::Furnace);
+	Spray->SetEmitting(false);
+	Needle->SetVisibility(false);
+	if (UMaterialInstanceDynamic* NeedleMaterial = Needle->CreateDynamicMaterialInstance(0))
+	{
+		NeedleMaterial->SetVectorParameterValue(TEXT("Color"), ElementColor);
+	}
+	Treasure = nullptr;
+	SetActorTickEnabled(Element && (Element->IdleAnimation || Element->Ability == ERootPetAbility::Compass));
 	Lamp->SetVisibility(Element && Element->Ability == ERootPetAbility::Battery);
 	Lamp->SetLightColor(ElementColor);
 	GetCharacterMovement()->MaxWalkSpeed = WalkSpeed * GetSpeedScale();
@@ -538,11 +622,23 @@ bool ARootPet::IsWarming(const AActor& Target) const
 	return Element && Element->Ability == ERootPetAbility::Furnace && GetDistanceTo(&Target) <= WorkRadius;
 }
 
+bool ARootPet::IsCooled(const AActor& Target)
+{
+	for (const ARootPet* Pet : GetFollowing(Target.GetWorld()))
+	{
+		if (Pet->Element && Pet->Element->Ability == ERootPetAbility::Cooler && Pet->GetDistanceTo(&Target) <= Pet->WorkRadius)
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 bool ARootPet::IsFreezing() const
 {
 	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
 	const URootWeatherData* Weather = RootGameState ? RootGameState->GetCurrentWeather() : nullptr;
-	if (!Weather || Weather->PetSpeedScale >= 1.0f)
+	if (!Weather || Weather->PetSpeedScale >= 1.0f || (Element && Element->Ability == ERootPetAbility::Cooler))
 	{
 		return false;
 	}
@@ -663,11 +759,45 @@ void ARootPet::Work()
 		// 전력은 시설이 GetPowerOutput으로 직접 확인
 		ShockEnemy();
 		break;
+	case ERootPetAbility::Waterer:
+		WaterTile();
+		break;
+	case ERootPetAbility::Cooler:
+		ShieldCrops();
+		break;
+	case ERootPetAbility::Compass:
+		FindTreasure();
+		break;
+	case ERootPetAbility::Gifter:
+		BringGift();
+		break;
 	case ERootPetAbility::Prospector:
 		// 광석을 캘 때 RollExtraOre로 확인
 	case ERootPetAbility::None:
 		break;
 	}
+}
+
+void ARootPet::BringGift()
+{
+	const APawn* PlayerPawn = GetPlayerPawn();
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (!bFollowing || !PlayerPawn || !RootGameState || Element->Gifts.IsEmpty()
+		|| LastGiftDay == RootGameState->GetCurrentDay() || GetDistanceTo(PlayerPawn) > WorkRadius)
+	{
+		return;
+	}
+
+	const FRootItemStack& Gift = Element->Gifts[FMath::RandHelper(Element->Gifts.Num())];
+	if (Gift.IsEmpty())
+	{
+		return;
+	}
+	LastGiftDay = RootGameState->GetCurrentDay();
+	PlayWorkAnimation();
+	ARootItemPickup::SpawnDrop(this, Gift);
+	ARootPlayerController::ShowMessageTo(PlayerPawn, FText::Format(LOCTEXT("Gift", "{0}: 어디선가 {1} {2}개를 물어 왔습니다"),
+		PetName, Gift.Item->DisplayName, FText::AsNumber(Gift.Count)));
 }
 
 void ARootPet::Smelt() const
@@ -713,6 +843,167 @@ void ARootPet::FireLaser()
 
 	ShowBeamTo(Target->GetActorLocation());
 	UGameplayStatics::ApplyDamage(Target, Element->LaserDamage, GetController(), this, URootLaserDamageType::StaticClass());
+}
+
+void ARootPet::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	if (Element && Element->IdleAnimation)
+	{
+		UpdateAnimation(DeltaSeconds);
+	}
+	UpdateNeedle(DeltaSeconds);
+}
+
+void ARootPet::UpdateAnimation(float DeltaSeconds)
+{
+	URootResidentAnimInstance* Animation = Cast<URootResidentAnimInstance>(GetMesh()->GetAnimInstance());
+	if (!Animation)
+	{
+		return;
+	}
+
+	WorkAnimationTime = FMath::Max(WorkAnimationTime - DeltaSeconds, 0.0f);
+	const float Speed = GetVelocity().Size2D();
+	if (Speed > 10.0f && Element->RunAnimation)
+	{
+		WorkAnimationTime = 0.0f;
+		Animation->Play(Element->RunAnimation, true, FMath::Clamp(Speed / Element->RunAnimationSpeed, 0.5f, 2.0f));
+	}
+	else if (WorkAnimationTime <= 0.0f)
+	{
+		Animation->Play(Element->IdleAnimation, true);
+	}
+}
+
+void ARootPet::PlayWorkAnimation()
+{
+	URootResidentAnimInstance* Animation = Cast<URootResidentAnimInstance>(GetMesh()->GetAnimInstance());
+	if (Animation && Element->WorkAnimation && GetVelocity().Size2D() < 10.0f)
+	{
+		Animation->Play(Element->WorkAnimation, false);
+		WorkAnimationTime = Element->WorkAnimation->GetPlayLength();
+	}
+}
+
+void ARootPet::TurnTo(const FVector& Location)
+{
+	if (GetVelocity().Size2D() < 10.0f)
+	{
+		SetActorRotation(FRotator(0.0f, (Location - GetActorLocation()).Rotation().Yaw, 0.0f));
+	}
+}
+
+void ARootPet::WaterTile()
+{
+	ARootFarmTile* Target = nullptr;
+	float NearestDistance = WorkRadius;
+	for (ARootFarmTile* Tile : TActorRange<ARootFarmTile>(GetWorld()))
+	{
+		const float Distance = GetDistanceTo(Tile);
+		if (Distance <= NearestDistance && Tile->NeedsWater())
+		{
+			NearestDistance = Distance;
+			Target = Tile;
+		}
+	}
+	if (!Target)
+	{
+		return;
+	}
+
+	const FVector Location = Target->GetActorLocation();
+	TurnTo(Location);
+	PlayWorkAnimation();
+	Target->WaterIfNeeded();
+	ARootEffect::Spawn(this, ERootEffect::Water, Location + FVector(0.0f, 0.0f, 8.0f));
+	URootAudioSubsystem::PlayAt(this, ERootSound::Water, Location, 0.45f, 0.1f);
+
+	// 걷는 중에는 엉뚱한 곳으로 뿜지 않도록 물줄기를 생략
+	if (GetVelocity().Size2D() < 10.0f)
+	{
+		const float Reach = FMath::Max(NearestDistance - Spray->GetRelativeLocation().X, 60.0f);
+		const float Speed = FMath::Sqrt(RootSprayGravity * Reach);
+		Spray->Settings.MinSpeed = Speed * 0.9f;
+		Spray->Settings.MaxSpeed = Speed * 1.04f;
+		Spray->SetEmitting(true);
+		GetWorldTimerManager().SetTimer(SprayTimerHandle, this, &ARootPet::StopSpray, RootSprayTime, false);
+	}
+}
+
+void ARootPet::StopSpray()
+{
+	Spray->SetEmitting(false);
+}
+
+void ARootPet::ShieldCrops()
+{
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (!RootGameState || !Element->ShieldWeather || RootGameState->GetCurrentWeather() != Element->ShieldWeather)
+	{
+		return;
+	}
+
+	int32 ShieldedCount = 0;
+	for (ARootFarmTile* Tile : TActorRange<ARootFarmTile>(GetWorld()))
+	{
+		if (GetDistanceTo(Tile) <= WorkRadius && Tile->NeedsProtection())
+		{
+			Tile->ProtectToday();
+			ARootEffect::Flash(*Tile, FLinearColor(0.35f, 0.75f, 1.0f), 0.5f, 0.6f);
+			++ShieldedCount;
+		}
+	}
+	if (ShieldedCount > 0)
+	{
+		PlayWorkAnimation();
+		ARootPlayerController::ShowMessageTo(GetPlayerPawn(), FText::Format(
+			LOCTEXT("Shielded", "{0}: 찬바람으로 작물 {1}칸을 지켰습니다"), PetName, FText::AsNumber(ShieldedCount)));
+	}
+}
+
+void ARootPet::FindTreasure()
+{
+	AActor* Nearest = nullptr;
+	float NearestDistance = Element->CompassRange;
+	for (AActor* Actor : TActorRange<AActor>(GetWorld()))
+	{
+		const float Distance = GetDistanceTo(Actor);
+		if (Distance <= NearestDistance && FMath::Abs(Actor->GetActorLocation().Z - GetActorLocation().Z) <= RootCompassMaxHeight
+			&& IsTreasure(*Actor))
+		{
+			NearestDistance = Distance;
+			Nearest = Actor;
+		}
+	}
+
+	if (Nearest && Treasure != Nearest)
+	{
+		TurnTo(Nearest->GetActorLocation());
+		PlayWorkAnimation();
+		URootAudioSubsystem::PlayAt(this, ERootSound::Pet, GetActorLocation(), 0.7f, 0.05f);
+		const FText Format = Nearest->IsA<ARootChestDeposit>()
+			? LOCTEXT("FoundChest", "{0}: {1}m 떨어진 곳에 보물 상자가 있습니다")
+			: LOCTEXT("FoundItem", "{0}: {1}m 떨어진 곳에 귀한 물건이 떨어져 있습니다");
+		ARootPlayerController::ShowMessageTo(GetPlayerPawn(),
+			FText::Format(Format, PetName, FText::AsNumber(FMath::CeilToInt32(NearestDistance / 100.0f))));
+	}
+	Treasure = Nearest;
+}
+
+void ARootPet::UpdateNeedle(float DeltaSeconds)
+{
+	const AActor* Target = Treasure.Get();
+	const FVector ToTarget = Target ? Target->GetActorLocation() - GetActorLocation() : FVector::ZeroVector;
+	const bool bPointing = Target && ToTarget.Size2D() > RootCompassArriveDistance;
+	Needle->SetVisibility(bPointing);
+	if (bPointing)
+	{
+		// 바늘이 흔들리다가 천천히 맞춰지는 느낌을 줌
+		const FRotator Aim(0.0f, ToTarget.Rotation().Yaw + 5.0f * FMath::Sin(GetWorld()->GetTimeSeconds() * 5.0f), 0.0f);
+		Needle->SetWorldRotation(FMath::RInterpTo(Needle->GetComponentRotation(), Aim, DeltaSeconds, 5.0f));
+	}
 }
 
 void ARootPet::ShockEnemy()
@@ -801,6 +1092,7 @@ FRootPetState ARootPet::GetState() const
 	State.bDyed = bDyed;
 	State.DyeColor = DyeColor;
 	State.Transform = GetActorTransform();
+	State.LastGiftDay = LastGiftDay;
 	return State;
 }
 
@@ -817,6 +1109,7 @@ void ARootPet::RestoreState(const FRootPetState& State)
 	bSmelting = State.bSmelting;
 	bDyed = State.bDyed;
 	DyeColor = State.DyeColor;
+	LastGiftDay = State.LastGiftDay;
 	SetActorLocationAndRotation(State.Transform.GetLocation(), State.Transform.GetRotation(), false, nullptr,
 		ETeleportType::TeleportPhysics);
 	ApplyElement();

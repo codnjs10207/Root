@@ -5,10 +5,15 @@
 #include "Combat/RootWeaponData.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RootGameMode.h"
 #include "Core/RootPlayerState.h"
+#include "Crafting/RootRecipeData.h"
+#include "Crafting/RootWorkbench.h"
+#include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
+#include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "UI/RootMenuWidget.h"
 
@@ -97,6 +102,22 @@ void ARootSmelter::BuildMenu(URootMenuWidget& Menu, const ARootPlayerState& User
 			},
 			FText::Format(LOCTEXT("Change", "공격력 {0}에서 {1}(으)로"), FText::AsNumber(Tier->AttackDamage), FText::AsNumber(NextTier->AttackDamage)),
 			Weapon->Icon);
+	}
+
+	const ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>();
+	ARootCharacter* Crafter = User.GetPawn<ARootCharacter>();
+	if (!RootGameMode || !Crafter || RootGameMode->GetSmelterRecipes().IsEmpty())
+	{
+		return;
+	}
+
+	Menu.AddHeader(LOCTEXT("JewelryHeader", "세공"));
+	for (const URootRecipeData* Recipe : RootGameMode->GetSmelterRecipes())
+	{
+		if (Recipe)
+		{
+			ARootWorkbench::AddRecipe(Menu, *Recipe, *Crafter);
+		}
 	}
 }
 

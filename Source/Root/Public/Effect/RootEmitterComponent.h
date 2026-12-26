@@ -58,9 +58,16 @@ struct FRootEmitterSettings
 	UPROPERTY(EditAnywhere, Category = "Emitter")
 	TObjectPtr<UMaterialInterface> Material;
 
-	// 주인 액터의 원점보다 낮아지면 사라짐
+	// 주인 액터의 원점(에 FloorOffset을 더한 높이)보다 낮아지면 사라짐
 	UPROPERTY(EditAnywhere, Category = "Emitter")
 	bool bStopAtFloor = false;
+
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (Units = "cm"))
+	float FloorOffset = 0.0f;
+
+	// 0보다 크면 바닥에서 이 비율의 속도로 튀어 오르고, 느려지면 그 자리에 멈춤
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", ClampMax = "1"))
+	float Bounciness = 0.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Emitter")
 	FLinearColor Color = FLinearColor::White;
@@ -101,10 +108,16 @@ private:
 		FVector Velocity = FVector::ZeroVector;
 		FVector SpinAxis = FVector::UpVector;
 		float Age = 0.0f;
+
+		// 지금까지 돈 각도와 1초에 도는 각도
+		float SpinAngle = 0.0f;
+		float SpinSpeed = 0.0f;
 		bool bAlive = false;
+		bool bResting = false;
 	};
 
 	void SpawnParticle(FParticle& Particle) const;
+	void BounceParticle(FParticle& Particle, float FloorHeight) const;
 	FTransform GetParticleTransform(const FParticle& Particle) const;
 
 	UPROPERTY()

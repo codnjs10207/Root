@@ -67,6 +67,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	TArray<FRootWeatherCropEffect> CropEffects;
 
+	// 체크하면 이 날의 밤을 지난 작물은 물을 주지 않아도 한 단계 더 자람 (오로라)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
+	bool bHastensGrowth = false;
+
 	// 플레이어가 밟는 바닥의 마찰 비율. 작을수록 미끄러워 관성이 붙음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (ClampMin = "0.01", ClampMax = "1"))
 	float GroundFrictionScale = 1.0f;
@@ -75,6 +79,25 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (ClampMin = "0.1", ClampMax = "1"))
 	float PetSpeedScale = 1.0f;
 
+	// 바깥에 서 있는 플레이어를 미는 바람의 속도. 가림막 뒤나 실내에서는 밀리지 않음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Movement", meta = (Units = "cm/s"))
+	FVector WindVelocity = FVector::ZeroVector;
+
+	// 아침에 농장 여기저기에 떨어져 있는 광석. 이 아이템의 MineralMesh로 보임 (유성우의 운석)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
+	TObjectPtr<URootItemData> FallenOre;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather", meta = (ClampMin = "0", ClampMax = "20"))
+	int32 FallenOreCount = 0;
+
+	// 광석에서 유물이 나올 확률에 곱하는 값
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Dungeon", meta = (ClampMin = "0"))
+	float RelicChanceScale = 1.0f;
+
+	// 체크하면 집에 건 창문에 김이 서림
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky")
+	bool bFrostsWindows = false;
+
 	// 맑은 날의 햇빛 세기에 곱하는 값
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky", meta = (ClampMin = "0"))
 	float SunIntensityScale = 1.0f;
@@ -82,8 +105,16 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky")
 	FLinearColor SunColor = FLinearColor::White;
 
-	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky", meta = (ClampMin = "0", ClampMax = "0.5"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky", meta = (ClampMin = "0", ClampMax = "2"))
 	float FogDensity = 0.02f;
+
+	// 낮에 안개에 더하는 색. 검정이면 하늘빛만 받아 푸르게 보임. 밤에는 어두워짐
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky")
+	FLinearColor FogColor = FLinearColor::Black;
+
+	// 구름이 없어 밤에 별이 보이는 날씨
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky")
+	bool bShowsStars = false;
 
 	// 화면 전체에 곱하는 색
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Sky")

@@ -27,6 +27,14 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "1"))
 	int32 HarvestCount = 1;
 
+	// 한 번 심어 수확할 수 있는 횟수. 1보다 크면 거둔 뒤에도 남아 다시 열매를 맺음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "1"))
+	int32 HarvestTimes = 1;
+
+	// 거둔 뒤 다시 다 자라기까지 물을 준 날의 수
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop", meta = (ClampMin = "1", EditCondition = "HarvestTimes > 1"))
+	int32 RegrowDays = 1;
+
 	// 수확할 때 낮은 확률로 하나 더 얻는 희귀 아이템. 비워 두면 나오지 않음
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop")
 	TObjectPtr<URootItemData> RareHarvestItem;
@@ -45,6 +53,10 @@ public:
 	// 심은 직후부터 다 자란 모습까지의 메시. 비어 있으면 임시 구체로 표시
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop")
 	TArray<TObjectPtr<UStaticMesh>> StageMeshes;
+
+	// 처음 거두면 기록되는 숨은 이야기의 이름. 비워 두면 없음
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop")
+	FName Secret;
 
 	// 임시 구체의 색
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Crop")

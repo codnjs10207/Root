@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Building/RootBuildableData.h"
 #include "Components/ActorComponent.h"
 #include "RootBuildComponent.generated.h"
 
@@ -9,7 +10,6 @@ class ARootPlayerState;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
-class URootBuildableData;
 class URootInventoryComponent;
 class URootMenuWidget;
 struct FCollisionQueryParams;
@@ -94,6 +94,9 @@ private:
 	void StartMode(EMode NewMode);
 	void StartPlacing(URootBuildableData* Data);
 	void SetFurnitureFootprint(const URootBuildableData& Data);
+
+	// 벽지와 바닥은 놓지 않고 고르자마자 바름. NewData가 nullptr이면 바른 것을 떼어 냄
+	void ApplySurface(ERootRoomSurface Surface, URootBuildableData* NewData);
 	void StartRelocating();
 
 	void Place();
@@ -106,6 +109,14 @@ private:
 	// 집 안에서 벽이나 다른 가구의 옆면을 바라보면 그 앞의 바닥을 대신 씀
 	void DropToFloorIndoors(FHitResult& InOutHit) const;
 
+	// 놓거나 옮기는 중인 것의 데이터. 데이터가 없는 것이면 nullptr
+	const URootBuildableData* GetHeldData() const;
+	bool IsHoldingWallItem() const;
+
+	// 바라본 벽에 걸 자리를 구함. 앞을 가린 가구는 지나쳐 봄. 벽을 보고 있지 않으면 false
+	bool FindWallPlacement(FTransform& OutPlacement, bool& bOutClear) const;
+	bool CanHangAt(const FTransform& Transform, const FBox& Bounds) const;
+
 	// 옮기는 중인 대상은 자기 자신이나 함께 움직일 것에 막히지 않게 함
 	void IgnoreHeldActors(FCollisionQueryParams& QueryParams) const;
 
@@ -117,6 +128,8 @@ private:
 	void ClearPreview();
 	void SetPreviewVisible(bool bVisible);
 	void UpdatePreview();
+	void UpdateWallPreview();
+	void ShowPreviewAtPlacement();
 
 	FFootprint MeasureTarget() const;
 	double GetHeightAboveFloor(const AActor& Actor) const;
