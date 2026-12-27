@@ -36,7 +36,7 @@
 #include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "UI/RootJournalWidget.h"
-#include "UI/RootMenuWidget.h"
+#include "UI/RootSkillWidget.h"
 #include "Weather/RootWeatherData.h"
 #include "Weather/RootWindComponent.h"
 
@@ -548,21 +548,11 @@ void ARootCharacter::OpenBuildMenu()
 void ARootCharacter::OpenSkillMenu()
 {
 	ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController());
-	const ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
-	if (!PlayerController || !RootPlayerState)
+	if (PlayerController && GetPlayerState<ARootPlayerState>())
 	{
-		return;
+		PlayerController->OpenModal(CreateWidget<URootSkillWidget>(PlayerController, URootSkillWidget::StaticClass()),
+			PlayerController->GetSkillAction());
 	}
-
-	PlayerController->OpenMenu(LOCTEXT("SkillTitle", "스킬"),
-		[WeakSkills = TWeakObjectPtr<URootSkillComponent>(RootPlayerState->GetSkills())](URootMenuWidget& Menu)
-		{
-			if (WeakSkills.IsValid())
-			{
-				WeakSkills->BuildMenu(Menu);
-			}
-		},
-		PlayerController->GetSkillAction());
 }
 
 void ARootCharacter::OpenJournal()

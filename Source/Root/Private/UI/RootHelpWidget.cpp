@@ -116,7 +116,7 @@ namespace
 					{ LOCTEXT("WorkbenchTitle", "작업대"), LOCTEXT("Workbench",
 						"농사 도구를 강화하고 소모품을 만듭니다.") },
 					{ LOCTEXT("SkillTitle", "스킬"), LOCTEXT("Skill",
-						"레벨이 오르면 스킬 포인트를 얻습니다. {Skill} 키를 눌러 농사, 전투, 탐험 스킬을 올리세요.") }
+						"레벨이 오르면 스킬 포인트를 얻습니다. {Skill} 키를 눌러 농사, 전투, 탐험 스킬을 올리세요. 코인을 내면 찍은 포인트를 모두 돌려받고 다시 고를 수 있습니다.") }
 				} },
 			{ LOCTEXT("Dungeon", "던전과 전투"),
 				{
