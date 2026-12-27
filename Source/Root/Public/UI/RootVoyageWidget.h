@@ -19,7 +19,7 @@ public:
 	URootVoyageWidget(const FObjectInitializer& ObjectInitializer);
 
 	// 화면에 추가하기 전에 호출
-	void SetDock(ARootSkyDock* NewDock) { Dock = NewDock; }
+	void SetDock(ARootSkyDock* NewDock);
 
 protected:
 	virtual void NativeOnInitialized() override;

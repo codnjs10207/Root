@@ -266,7 +266,8 @@ void ARootWeatherSky::UpdateFog(const URootWeatherData* Weather, float Night)
 	}
 
 	// 던전의 농도는 EnterDungeon에서 정함. 집 안에는 바깥 안개가 들어오지 않음
-	const bool bFoggy = Weather && !bInDungeon && !bIndoors;
+	// 타이틀과 엔딩은 거신을 멀리서 보므로, 안개 낀 날에도 맑은 날의 농도로 둠
+	const bool bFoggy = Weather && !bInDungeon && !bIndoors && !bShownScene;
 	UExponentialHeightFogComponent* FogComponent = Fog->GetComponent();
 	FogComponent->SetFogInscatteringColor(
 		bFoggy ? ClearFogColor + Weather->FogColor * FMath::Lerp(1.0f, RootNightFogScale, Night) : ClearFogColor);

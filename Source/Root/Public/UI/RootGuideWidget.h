@@ -14,7 +14,7 @@ class URootGuideComponent;
 struct FRootGuideStep;
 
 // URootGuideComponent의 할 일과 누를 키, 가야 할 방향을 화면 위에 보여 줌
-// 조작 목록은 농사를 배우는 첫날에만 켜 두고, H 키로 언제든지 켜고 끔
+// 조작 목록은 농사를 배우는 첫날에만 켜 두고, 조작 표시 키로 언제든지 켜고 끔
 UCLASS()
 class ROOT_API URootGuideWidget : public UUserWidget
 {
@@ -24,6 +24,7 @@ public:
 	URootGuideWidget(const FObjectInitializer& ObjectInitializer);
 
 	void ToggleControls();
+	bool IsShowingControls() const;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -34,6 +35,10 @@ private:
 	const URootGuideComponent* GetGuide() const;
 	void ShowStep(const URootGuideComponent& Guide, const FRootGuideStep* NewStep);
 	void UpdateTarget(const URootGuideComponent& Guide);
+
+	// 조작 목록을 지금의 키로 채움
+	void FillControls();
+	void HandleKeysChanged();
 	UBorder* AddPlate(const FAnchors& Anchors, const FVector2D& Alignment, const FVector2D& Position, UVerticalBox*& OutColumn);
 
 	UPROPERTY(Transient)
@@ -59,6 +64,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> ControlPlate;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UVerticalBox> ControlColumn;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTexture2D> ArrowTexture;

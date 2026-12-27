@@ -76,6 +76,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> HeldMesh;
 
+	// 앉은 때(초)
+	double SitStartTime = 0.0;
 	bool bHasTreat = false;
 	FTimerHandle PoseTimer;
 	FTimerHandle ConsumeTimer;

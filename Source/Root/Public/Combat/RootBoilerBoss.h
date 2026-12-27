@@ -17,6 +17,9 @@ class ROOT_API ARootBoilerBoss : public ARootEnemy
 	GENERATED_BODY()
 
 public:
+	// 이 보스를 쓰러뜨린 기록의 이름. 저장에 남으므로 바꾸지 말 것
+	inline static const FName RecordName = TEXT("BoilerBoss");
+
 	ARootBoilerBoss();
 
 	virtual void Tick(float DeltaSeconds) override;
@@ -31,6 +34,7 @@ protected:
 	virtual void StartAttack(APawn* Target) override;
 	virtual void PerformAttack(APawn* Target) override;
 	virtual void HandleDepleted(AController* Killer) override;
+	virtual FName GetRecordName() const override { return RecordName; }
 	virtual float GetAttackReach() const override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0"))
@@ -112,6 +116,10 @@ private:
 	// 드릴을 내민 정도와 몸을 들어 올린 정도
 	float Thrust = 0.0f;
 	float Lift = 0.0f;
+
+	// 싸움을 시작할 때까지 플레이어가 맞은 횟수와 대시한 횟수
+	int32 HitsBeforeFight = 0;
+	int32 DashesBeforeFight = 0;
 
 	int32 CloseAttackCount = 0;
 	bool bFighting = false;

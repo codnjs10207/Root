@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "TimerManager.h"
+#include "Weather/RootShootingStarComponent.h"
 #include "Weather/RootWeatherEffect.h"
 #include "RootMeteorEffect.generated.h"
 
@@ -24,7 +25,13 @@ protected:
 
 	// 하늘을 긋는 별똥별. Count만큼 되풀이됨
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Meteor")
-	TObjectPtr<URootWeatherParticleComponent> Streaks;
+	TObjectPtr<URootShootingStarComponent> Streaks;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Meteor", meta = (ClampMin = "0"))
+	float StreakGlow = 6.0f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Meteor")
+	FLinearColor StreakColor = FLinearColor(0.45f, 0.74f, 1.0f);
 
 	// 별똥별 하나가 떨어지는 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Meteor", meta = (ClampMin = "0.1", Units = "s"))
@@ -32,7 +39,7 @@ protected:
 
 	// 하나가 사라진 뒤 같은 것이 다시 나올 때까지의 가장 긴 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Meteor", meta = (ClampMin = "0", Units = "s"))
-	float MaxStreakWait = 5.0f;
+	float MaxStreakWait = 2.5f;
 
 	// 운석이 떨어지는 자리와 베이스캠프 사이의 거리
 	UPROPERTY(EditDefaultsOnly, Category = "Meteor")
@@ -41,9 +48,8 @@ protected:
 private:
 	struct FStreak
 	{
-		FVector Start = FVector::ZeroVector;
-		FVector Travel = FVector::ZeroVector;
-		float Length = 0.0f;
+		// 시작하는 자리는 이 액터에서 떨어진 거리
+		FRootShootingStar Path;
 
 		// 0보다 작으면 아직 나타나기 전
 		float Age = 0.0f;
@@ -57,7 +63,6 @@ private:
 	bool FindFallSpot(FRandomStream& Random, const FVector& Center, const TArray<FVector>& Spots, FVector& OutLocation) const;
 
 	TArray<FStreak> StreakStates;
-	TArray<FTransform> StreakTransforms;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<ARootMineral>> Meteorites;

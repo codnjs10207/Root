@@ -1,5 +1,6 @@
 #include "Player/RootCharacter.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Building/RootBuildComponent.h"
 #include "Camera/CameraComponent.h"
@@ -126,6 +127,7 @@ float ARootCharacter::TakeDamage(float DamageAmount, const FDamageEvent& DamageE
 	const float Damage = Combat->ModifyIncomingDamage(DamageAmount);
 	if (Damage > 0.0f)
 	{
+		URootAchievements::Report(*this, RootDeed::TakeHit);
 		URootCameraShake::Shake(this, Combat->IsGuarding() ? 0.25f : 0.5f);
 
 		// 방패로 막았으면 푸른빛, 그대로 맞았으면 붉은빛
@@ -224,6 +226,12 @@ void ARootCharacter::TeleportSucceeded(bool bIsATest)
 	{
 		Sitting->HandleTeleported();
 	}
+}
+
+void ARootCharacter::OnJumped_Implementation()
+{
+	Super::OnJumped_Implementation();
+	URootAchievements::Report(*this, RootDeed::Jump);
 }
 
 void ARootCharacter::Landed(const FHitResult& Hit)
@@ -520,6 +528,10 @@ void ARootCharacter::CallPets()
 	for (int32 Index = 0; Index < FMath::Min(Pets.Num(), ARootPet::MaxFollowing); ++Index)
 	{
 		Pets[Index]->CallTo(this);
+	}
+	if (!Pets.IsEmpty())
+	{
+		URootAchievements::Report(*this, RootDeed::CallPets);
 	}
 }
 

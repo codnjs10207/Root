@@ -1,5 +1,6 @@
 #include "Combat/RootCombatComponent.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimMontage.h"
 #include "Animation/AnimSequenceBase.h"
@@ -458,8 +459,10 @@ void URootCombatComponent::TryDash()
 	if (RootPlayerState && !RootPlayerState->GetBattery()->HasCharge(GetBatteryCost(DashBatteryCost)))
 	{
 		ARootPlayerController::ShowMessageTo(GetCharacter(), LOCTEXT("NoCharge", "배터리가 부족해 대시할 수 없습니다"));
+		URootAchievements::Report(*this, RootDeed::FailedDash);
 		return;
 	}
+	URootAchievements::Report(*this, RootDeed::Dash);
 	NextDashTime = Now + DashInterval;
 	DashEndTime = Now + DashDuration;
 	InvulnerableUntil = Now + DashInvulnerableTime;

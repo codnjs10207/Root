@@ -192,7 +192,7 @@ FText URootMemoryComponent::FinishTalk(const APawn& Visitor, const TArray<int32>
 		if (Player && Memory.GiftFurniture)
 		{
 			Player->AddFurniture(Memory.GiftFurniture, 1);
-			Gifts.Add(FText::Format(LOCTEXT("Furniture", "{0}(B 메뉴의 내 가구)"), Memory.GiftFurniture->DisplayName));
+			Gifts.Add(FText::Format(LOCTEXT("Furniture", "{0}(건축 메뉴의 내 가구)"), Memory.GiftFurniture->DisplayName));
 		}
 		if (Player && Memory.GiftCoins > 0)
 		{

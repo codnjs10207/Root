@@ -1,5 +1,6 @@
 #include "Dungeon/RootLaserTrap.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Components/BoxComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/SceneComponent.h"
@@ -126,6 +127,7 @@ void ARootLaserTrap::DamagePlayers()
 		if (CastChecked<APawn>(Actor)->IsPlayerControlled())
 		{
 			UGameplayStatics::ApplyDamage(Actor, Damage, nullptr, this, nullptr);
+			URootAchievements::Report(*this, RootDeed::LaserHit);
 		}
 	}
 }

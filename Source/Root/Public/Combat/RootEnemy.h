@@ -35,6 +35,9 @@ protected:
 
 	virtual void HandleDepleted(AController* Killer);
 
+	// 쓰러뜨린 기록에서 다른 적과 구분하는 이름. 보통 적은 비어 있음
+	virtual FName GetRecordName() const { return NAME_None; }
+
 	// 이 거리 안에 들어오면 더 다가가지 않고 공격함
 	virtual float GetAttackReach() const { return AttackRange; }
 

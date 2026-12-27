@@ -1,5 +1,6 @@
 #include "Resident/RootAffinityComponent.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Building/RootBuildableData.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
@@ -476,6 +477,10 @@ TArray<FRootTalkLine> URootAffinityComponent::Give(URootResidentData& Resident, 
 	if (OutTaste == ERootGiftTaste::Love)
 	{
 		URootQuestComponent::Report(this, ERootQuestGoal::GiveLovedGift, &Resident);
+	}
+	else if (OutTaste == ERootGiftTaste::Dislike)
+	{
+		URootAchievements::Report(*this, RootDeed::BadGift);
 	}
 	OnAffinityChanged.Broadcast();
 

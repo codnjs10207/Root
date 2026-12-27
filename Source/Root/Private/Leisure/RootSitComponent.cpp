@@ -1,5 +1,6 @@
 #include "Leisure/RootSitComponent.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Audio/RootAudioSubsystem.h"
@@ -29,6 +30,9 @@ namespace
 	const FName RootHoldBone(TEXT("hand_r"));
 	constexpr float RootSitBlendTime = 0.25f;
 	constexpr int32 RootSitLoopCount = 100000;
+
+	// 도전과제에서 오래 앉아 있었다고 보는 시간(초)
+	constexpr double RootLongSitTime = 300.0;
 
 	// 벤치의 충돌이 허리까지 감싸므로, 카메라가 몸속으로 끌려오지 않게 기준을 머리 높이로 올림
 	constexpr double RootSitCameraHeight = 35.0;
@@ -88,6 +92,7 @@ void URootSitComponent::Sit(ARootSeat& NewSeat)
 	Character.GetCharacterMovement()->SetComponentTickEnabled(false);
 	StandTransform = Character.GetActorTransform();
 	Seat = &NewSeat;
+	SitStartTime = GetWorld()->GetTimeSeconds();
 
 	// 의자와 겹쳐 앉으므로 밀려나지 않게 함
 	Character.SetActorEnableCollision(false);
@@ -132,6 +137,10 @@ void URootSitComponent::EndSitting()
 {
 	ARootCharacter& Character = GetCharacter();
 	Seat = nullptr;
+	if (GetWorld()->GetTimeSeconds() - SitStartTime >= RootLongSitTime)
+	{
+		URootAchievements::Report(*this, RootDeed::LongSit);
+	}
 	GetWorld()->GetTimerManager().ClearTimer(PoseTimer);
 	if (GetWorld()->GetTimerManager().IsTimerActive(ConsumeTimer))
 	{
@@ -239,6 +248,7 @@ void URootSitComponent::FinishConsume()
 
 	Character.GetHealth()->Heal(Finished.HealAmount);
 	RootPlayerState->GetBattery()->Charge(Finished.BatteryCharge);
+	URootAchievements::Report(*this, RootDeed::EatTreat);
 	FText Effect = LOCTEXT("Tasty", "맛있게 먹고 기운이 났습니다");
 	if (Finished.Tea != ERootTea::None)
 	{

@@ -1,5 +1,6 @@
 #include "Building/RootMirror.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Camera/CameraComponent.h"
@@ -77,6 +78,7 @@ void ARootMirror::Interact(APawn* Interactor)
 		URootMirrorWidget* Widget = CreateWidget<URootMirrorWidget>(PlayerController, URootMirrorWidget::StaticClass());
 		Widget->SetMirror(this);
 		PlayerController->OpenModal(Widget, PlayerController->GetInteractAction());
+		URootAchievements::Report(*this, RootDeed::LookInMirror);
 	}
 }
 

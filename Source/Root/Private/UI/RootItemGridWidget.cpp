@@ -55,6 +55,8 @@ void URootItemTileWidget::NativeOnInitialized()
 
 	CornerText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 14);
 	URootUIStyle::ApplyTitle(*CornerText);
+	// 거친 붓으로는 작은 숫자가 읽히지 않음
+	URootUIStyle::ApplyText(*CornerText);
 	UOverlaySlot* CornerSlot = Layers->AddChildToOverlay(CornerText);
 	CornerSlot->SetHorizontalAlignment(HAlign_Left);
 	CornerSlot->SetVerticalAlignment(VAlign_Top);

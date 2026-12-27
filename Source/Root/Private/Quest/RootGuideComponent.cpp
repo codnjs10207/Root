@@ -5,6 +5,7 @@
 #include "Building/RootDoor.h"
 #include "Combat/RootEnemy.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "DayCycle/RootBed.h"
 #include "DayCycle/RootSleepComponent.h"
 #include "Dungeon/RootDungeonInterior.h"
@@ -36,32 +37,32 @@ namespace
 		static const TArray<FRootGuideStep> Steps =
 		{
 			// 첫 단계는 걸은 거리로 확인
-			{ ERootGuideChapter::Farm, ERootQuestGoal::OpenCrate, INVTEXT("WASD"), LOCTEXT("Move", "걸어서 농장 둘러보기") },
-			{ ERootGuideChapter::Farm, ERootQuestGoal::OpenCrate, INVTEXT("E"), LOCTEXT("Crate", "보급 상자 열기"),
+			{ ERootGuideChapter::Farm, ERootQuestGoal::OpenCrate, INVTEXT("{Forward} {Left} {Back} {Right}"), LOCTEXT("Move", "걸어서 농장 둘러보기") },
+			{ ERootGuideChapter::Farm, ERootQuestGoal::OpenCrate, INVTEXT("{Interact}"), LOCTEXT("Crate", "보급 상자 열기"),
 				LOCTEXT("CratePlace", "보급 상자") },
-			{ ERootGuideChapter::Farm, ERootQuestGoal::Plant, INVTEXT("E"), LOCTEXT("Plant", "빈 땅에 씨앗 심기"),
+			{ ERootGuideChapter::Farm, ERootQuestGoal::Plant, INVTEXT("{Interact}"), LOCTEXT("Plant", "빈 땅에 씨앗 심기"),
 				LOCTEXT("PlantPlace", "빈 땅") },
-			{ ERootGuideChapter::Farm, ERootQuestGoal::Water, INVTEXT("E"), LOCTEXT("Water", "심은 씨앗에 윤활유 주기"),
+			{ ERootGuideChapter::Farm, ERootQuestGoal::Water, INVTEXT("{Interact}"), LOCTEXT("Water", "심은 씨앗에 윤활유 주기"),
 				LOCTEXT("WaterPlace", "심은 씨앗") },
-			{ ERootGuideChapter::Farm, ERootQuestGoal::Sleep, INVTEXT("E"), LOCTEXT("Sleep", "충전 침대에서 아침까지 자기"),
+			{ ERootGuideChapter::Farm, ERootQuestGoal::Sleep, INVTEXT("{Interact}"), LOCTEXT("Sleep", "충전 침대에서 아침까지 자기"),
 				LOCTEXT("SleepPlace", "집") },
 
-			{ ERootGuideChapter::Plaza, ERootQuestGoal::Sail, INVTEXT("E"), LOCTEXT("Sail", "선착장에서 마중선을 타고 광장에 가기"),
+			{ ERootGuideChapter::Plaza, ERootQuestGoal::Sail, INVTEXT("{Interact}"), LOCTEXT("Sail", "선착장에서 마중선을 타고 광장에 가기"),
 				LOCTEXT("SailPlace", "선착장") },
-			{ ERootGuideChapter::Plaza, ERootQuestGoal::Talk, INVTEXT("E"), LOCTEXT("Talk", "광장 주민에게 인사하기"),
+			{ ERootGuideChapter::Plaza, ERootQuestGoal::Talk, INVTEXT("{Interact}"), LOCTEXT("Talk", "광장 주민에게 인사하기"),
 				LOCTEXT("TalkPlace", "주민") },
-			{ ERootGuideChapter::Plaza, ERootQuestGoal::EnterBuilding, INVTEXT("E"), LOCTEXT("EnterBuilding", "광장의 건물에 들어가 보기"),
+			{ ERootGuideChapter::Plaza, ERootQuestGoal::EnterBuilding, INVTEXT("{Interact}"), LOCTEXT("EnterBuilding", "광장의 건물에 들어가 보기"),
 				LOCTEXT("EnterBuildingPlace", "건물의 문") },
-			{ ERootGuideChapter::Plaza, ERootQuestGoal::Sail, INVTEXT("E"), LOCTEXT("SailHome", "다 둘러봤으면 배를 타고 농장으로 돌아가기"),
+			{ ERootGuideChapter::Plaza, ERootQuestGoal::Sail, INVTEXT("{Interact}"), LOCTEXT("SailHome", "다 둘러봤으면 배를 타고 농장으로 돌아가기"),
 				LOCTEXT("SailHomePlace", "선착장"), true },
 
-			{ ERootGuideChapter::Dungeon, ERootQuestGoal::UsePortal, INVTEXT("E"), LOCTEXT("EnterDungeon", "출입구를 지나 거신의 몸속으로 내려가기"),
+			{ ERootGuideChapter::Dungeon, ERootQuestGoal::UsePortal, INVTEXT("{Interact}"), LOCTEXT("EnterDungeon", "출입구를 지나 거신의 몸속으로 내려가기"),
 				LOCTEXT("EnterDungeonPlace", "출입구") },
-			{ ERootGuideChapter::Dungeon, ERootQuestGoal::Mine, LOCTEXT("LeftClick", "좌클릭"), LOCTEXT("Mine", "광석을 때려서 캐기"),
+			{ ERootGuideChapter::Dungeon, ERootQuestGoal::Mine, INVTEXT("{Attack}"), LOCTEXT("Mine", "광석을 때려서 캐기"),
 				LOCTEXT("MinePlace", "광석") },
-			{ ERootGuideChapter::Dungeon, ERootQuestGoal::DefeatEnemy, LOCTEXT("Clicks", "좌클릭, 우클릭"), LOCTEXT("Defeat", "공격하고 막으며 기생충 쓰러뜨리기"),
+			{ ERootGuideChapter::Dungeon, ERootQuestGoal::DefeatEnemy, INVTEXT("{Attack}, {Guard}"), LOCTEXT("Defeat", "공격하고 막으며 기생충 쓰러뜨리기"),
 				LOCTEXT("DefeatPlace", "기생충") },
-			{ ERootGuideChapter::Dungeon, ERootQuestGoal::UsePortal, INVTEXT("E"), LOCTEXT("LeaveDungeon", "출입구로 농장에 돌아가기"),
+			{ ERootGuideChapter::Dungeon, ERootQuestGoal::UsePortal, INVTEXT("{Interact}"), LOCTEXT("LeaveDungeon", "출입구로 농장에 돌아가기"),
 				LOCTEXT("LeaveDungeonPlace", "출입구"), true }
 		};
 		return Steps;
@@ -298,9 +299,9 @@ void URootGuideComponent::Announce()
 {
 	if (IsFinished())
 	{
-		Player->ShowNotice(LOCTEXT("FinishedTitle", "첫걸음을 모두 마쳤습니다"), LOCTEXT("FinishedText",
-			"이제 J의 퀘스트를 따라 거신의 동력선을 고쳐 보세요.\n"
-			"첫 동력을 되찾으면 나만의 하늘선을 만들어 광장에 언제든지 갈 수 있습니다."));
+		Player->ShowNotice(LOCTEXT("FinishedTitle", "첫걸음을 모두 마쳤습니다"), FRootKeys::Describe(LOCTEXT("FinishedText",
+			"이제 {Journal} 키로 퀘스트를 보며 거신의 동력선을 고쳐 보세요.\n"
+			"첫 동력을 되찾으면 나만의 하늘선을 만들어 광장에 언제든지 갈 수 있습니다.")));
 	}
 	else if (IsInChapter(ERootGuideChapter::Plaza))
 	{
@@ -310,9 +311,9 @@ void URootGuideComponent::Announce()
 	}
 	else if (IsInChapter(ERootGuideChapter::Dungeon))
 	{
-		Player->ShowNotice(GetChapterName(ERootGuideChapter::Dungeon), LOCTEXT("DungeonText",
+		Player->ShowNotice(GetChapterName(ERootGuideChapter::Dungeon), FRootKeys::Describe(LOCTEXT("DungeonText",
 			"이제 농장의 출입구로 내려가 볼 차례입니다.\n"
-			"왼쪽 클릭으로 공격하고, 오른쪽 클릭으로 막고, Shift로 피하세요. 쓰러져도 물건은 잃지 않습니다."));
+			"공격은 {Attack}, 막기는 {Guard}, 피하기는 {Dash}입니다. 쓰러져도 물건은 잃지 않습니다.")));
 	}
 }
 

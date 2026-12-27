@@ -24,6 +24,7 @@ struct FRootGuideStep
 	// 이 행동을 한 번 하면 끝남
 	ERootQuestGoal Goal;
 
+	// 누를 키. FRootKeys::Describe로 지금의 키를 넣어서 보여 줌
 	FText Key;
 	FText Text;
 

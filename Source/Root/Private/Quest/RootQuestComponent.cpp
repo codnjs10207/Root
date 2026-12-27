@@ -119,10 +119,7 @@ int32 URootQuestComponent::GetProgress(const FRootQuestObjective& Objective) con
 
 	if (Objective.bDistinct)
 	{
-		// 대상마다 기록이 하나씩 있음
-		const int32 Kinds = State.Records.FilterByPredicate(
-			[&Objective](const FRootQuestRecord& Record) { return Record.Goal == Objective.Goal; }).Num();
-		return FMath::Min(Kinds, Objective.Count);
+		return FMath::Min(CountKinds(Objective.Goal), Objective.Count);
 	}
 
 	// 퀘스트를 받기 전에 한 행동도 셈. 이미 한 일을 다시 시키지 않기 위함
@@ -140,6 +137,12 @@ int32 URootQuestComponent::GetCount(ERootQuestGoal Goal, const UPrimaryDataAsset
 		}
 	}
 	return Total;
+}
+
+int32 URootQuestComponent::CountKinds(ERootQuestGoal Goal) const
+{
+	// 대상마다 기록이 하나씩 있음
+	return State.Records.FilterByPredicate([Goal](const FRootQuestRecord& Record) { return Record.Goal == Goal; }).Num();
 }
 
 bool URootQuestComponent::IsComplete(const URootQuestData& Quest) const

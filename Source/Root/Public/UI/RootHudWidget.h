@@ -9,12 +9,14 @@ class ARootPlayerState;
 enum class ERootBanner : uint8;
 class UImage;
 class UProgressBar;
+class URootAchievementWidget;
 class URootBannerWidget;
 class URootPlaceWidget;
 class URootWeatherData;
 class UTextBlock;
 class UTexture2D;
 class UVerticalBox;
+struct FRootAchievement;
 
 // 플레이 중 항상 보이는 화면. 날짜, 날씨, 내구도, 배터리, 코인, 씨앗, 상호작용 안내, 알림을 표시
 UCLASS(Abstract)
@@ -33,6 +35,9 @@ public:
 
 	// 화면이 비면 나타나는 큰 알림
 	void ShowBanner(ERootBanner Kind, const FText& Title, const FText& Detail);
+
+	// 화면 왼쪽 아래의 작은 판에 이룬 도전과제를 차례로 알림
+	void ShowAchievements(const TArray<const FRootAchievement*>& Achievements);
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -91,6 +96,9 @@ private:
 	// 오른쪽 위 코인 아래의 퀘스트와 호감도 표시. 새 퀘스트가 생기면 노란 느낌표로 바뀜
 	void CreateQuestMark();
 
+	// 화면에 적힌 키 이름을 설정에서 정한 키로 바꿈
+	void UpdateKeys();
+
 	// 화면 위쪽 가운데에 보스의 이름과 내구도를 만듦. 싸우는 동안에만 보임
 	void CreateBossPanel();
 	void UpdateBoss();
@@ -98,6 +106,10 @@ private:
 	void CreatePlacePanel();
 	void CreateBannerPanel();
 	void UpdateBanner();
+	void CreateAchievementPanel();
+
+	// 창이 열려 있거나 자는 중이 아니어서 새 알림을 띄워도 되는지
+	bool CanShowNotice() const;
 
 	// 코인 판의 왼쪽에 벌거나 쓴 만큼을 잠깐 띄우는 글
 	void CreateCoinDelta();
@@ -130,6 +142,12 @@ private:
 	TObjectPtr<UImage> QuestMark;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> QuestKeyText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> BondKeyText;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> PetText;
 
 	UPROPERTY(Transient)
@@ -146,6 +164,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootBannerWidget> BannerWidget;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootAchievementWidget> AchievementWidget;
 
 	// CoinText를 감싼 판. 코인 그림까지 함께 움직임
 	UPROPERTY(Transient)

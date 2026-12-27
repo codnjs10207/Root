@@ -1,5 +1,6 @@
 #include "Skill/RootSkillComponent.h"
 
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Leisure/RootLeisureComponent.h"
 #include "Player/RootPlayerController.h"
@@ -61,7 +62,7 @@ void URootSkillComponent::AddExperience(int32 Amount)
 	{
 		ARootPlayerController::ShowBannerTo(CastChecked<APlayerState>(GetOwner())->GetPawn(), ERootBanner::LevelUp,
 			FText::Format(LOCTEXT("LevelUp", "레벨 {0}"), FText::AsNumber(State.Level)),
-			LOCTEXT("LevelUpDetail", "스킬 포인트를 얻었습니다. K 키로 스킬을 올리세요"));
+			FRootKeys::Describe(LOCTEXT("LevelUpDetail", "스킬 포인트를 얻었습니다. {Skill} 키로 스킬을 올리세요")));
 	}
 }
 
@@ -79,7 +80,7 @@ float URootSkillComponent::GetBonus(ERootSkill Skill) const
 
 void URootSkillComponent::BuildMenu(URootMenuWidget& Menu)
 {
-	Menu.AddHeader(FText::Format(LOCTEXT("Header", "레벨 {0} (경험치 {1}/{2}), 스킬 포인트 {3}"),
+	Menu.AddText(FText::Format(LOCTEXT("Header", "레벨 {0} (경험치 {1}/{2}), 스킬 포인트 {3}"),
 		FText::AsNumber(State.Level), FText::AsNumber(State.Experience), FText::AsNumber(GetRequiredExperience()),
 		FText::AsNumber(State.SkillPoints)));
 

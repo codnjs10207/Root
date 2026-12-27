@@ -1,9 +1,11 @@
 #include "Pet/RootPet.h"
 
+#include "Achievement/RootAchievements.h"
 #include "AIController.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Building/RootHeater.h"
+#include "Collection/RootCollectionComponent.h"
 #include "Combat/RootEnemy.h"
 #include "Combat/RootLaserDamageType.h"
 #include "Components/CapsuleComponent.h"
@@ -464,6 +466,7 @@ void ARootPet::Dye(const URootItemData* DyeItem, const APawn* Painter)
 		bDyed = true;
 		DyeColor = DyeItem->DyeColor;
 		ApplyElement();
+		URootAchievements::Report(*this, RootDeed::DyePet);
 	}
 }
 
@@ -508,6 +511,8 @@ void ARootPet::Feed(URootItemData* Food, const APawn* Feeder)
 		return;
 	}
 
+	// 진화하기 전의 모습도 도감에 남김
+	RootPlayerState->GetCollection()->Add(Element);
 	Element = FoodElement;
 	FeedingElement = nullptr;
 	FeedCount = 0;

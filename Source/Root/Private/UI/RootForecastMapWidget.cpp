@@ -5,6 +5,7 @@
 #include "Fonts/SlateFontInfo.h"
 #include "Rendering/DrawElements.h"
 #include "Styling/CoreStyle.h"
+#include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
 
@@ -80,7 +81,7 @@ namespace
 		void Text(const FVector2f& Position, const FText& Content, int32 FontSize, const FLinearColor& Color) const
 		{
 			FSlateDrawElement::MakeText(Elements, Layer, Geometry.ToPaintGeometry(FVector2f(400.0f, 40.0f), FSlateLayoutTransform(Position)),
-				Content, FCoreStyle::GetDefaultFontStyle("Bold", FontSize), ESlateDrawEffect::None, Fade(Color));
+				Content, URootUIStyle::GetFont(FontSize), ESlateDrawEffect::None, Fade(Color));
 		}
 	};
 

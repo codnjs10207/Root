@@ -1,7 +1,9 @@
 #include "Combat/RootEnemy.h"
 
+#include "Achievement/RootAchievements.h"
 #include "AIController.h"
 #include "Animation/AnimMontage.h"
+#include "Combat/RootArmoryComponent.h"
 #include "Combat/RootHealthComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -13,6 +15,7 @@
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "GameFramework/PlayerController.h"
+#include "Inventory/RootItemData.h"
 #include "Inventory/RootItemPickup.h"
 #include "Kismet/GameplayStatics.h"
 #include "Navigation/PathFollowingComponent.h"
@@ -223,13 +226,17 @@ void ARootEnemy::KnockBack(const FVector& Velocity)
 
 void ARootEnemy::HandleDepleted(AController* Killer)
 {
-	URootQuestComponent::Report(this, ERootQuestGoal::DefeatEnemy);
+	URootQuestComponent::Report(this, ERootQuestGoal::DefeatEnemy, nullptr, 1, GetRecordName());
 	ARootEffect::Spawn(this, ERootEffect::Break, GetActorLocation());
 
 	const ARootPlayerState* RootPlayerState = Killer ? Killer->GetPlayerState<ARootPlayerState>() : nullptr;
 	if (RootPlayerState)
 	{
 		RootPlayerState->GetSkills()->AddExperience(Experience);
+		if (const URootItemData* Weapon = RootPlayerState->GetArmory()->GetActiveWeapon())
+		{
+			URootAchievements::Report(*this, RootDeed::WeaponDefeat, 1, Weapon->GetFName());
+		}
 	}
 
 	for (const FRootItemStack& Stack : Loot)

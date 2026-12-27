@@ -1,5 +1,6 @@
 #include "Quest/RootCommissionComponent.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Core/RootPlayerState.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
@@ -108,5 +109,6 @@ bool URootCommissionComponent::Deliver(ARootPlayerState& Player, int32 Index)
 	Player.AddCoins(State.Commissions[Index].RewardCoins);
 	State.Commissions.RemoveAt(Index);
 	URootQuestComponent::Report(this, ERootQuestGoal::DeliverCommission);
+	URootAchievements::Report(*this, RootDeed::Commission);
 	return true;
 }

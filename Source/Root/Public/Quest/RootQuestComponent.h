@@ -74,6 +74,9 @@ public:
 	// 지금까지 이 행동을 한 횟수. Target을 비우면 종류를 가리지 않음
 	int32 GetCount(ERootQuestGoal Goal, const UPrimaryDataAsset* Target = nullptr) const;
 
+	// 서로 다른 대상이나 장소의 수 (예: 거둔 작물의 종류)
+	int32 CountKinds(ERootQuestGoal Goal) const;
+
 	const TArray<TObjectPtr<URootQuestData>>& GetQuests() const { return Quests; }
 	bool IsCompleted(const URootQuestData* Quest) const { return State.CompletedQuests.Contains(Quest); }
 
@@ -85,6 +88,9 @@ public:
 	const URootQuestData* GetCurrentQuest() const;
 
 	FText DescribeObjectives(const URootQuestData& Quest) const;
+
+	// Objective.Count를 넘지 않는 진행도
+	int32 GetProgress(const FRootQuestObjective& Objective) const;
 
 	bool IsComplete(const URootQuestData& Quest) const;
 
@@ -103,9 +109,6 @@ private:
 	const ARootGameState* GetGameState() const;
 
 	void AddRecord(ERootQuestGoal Goal, UPrimaryDataAsset* Target, int32 Count, FName Place);
-
-	// Objective.Count를 넘지 않는 진행도
-	int32 GetProgress(const FRootQuestObjective& Objective) const;
 
 	// 조건을 채운 퀘스트를 끝내고 화면을 새로 고침
 	void UpdateQuests();

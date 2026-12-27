@@ -13,6 +13,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootBatteryComponent.h"
 #include "DayCycle/RootSleepComponent.h"
@@ -29,7 +30,9 @@
 #include "Player/RootPlayerController.h"
 #include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
+#include "UI/RootAchievementWidget.h"
 #include "UI/RootBannerWidget.h"
+#include "UI/RootGuideWidget.h"
 #include "UI/RootPlaceWidget.h"
 #include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
@@ -56,6 +59,11 @@ namespace
 	// 배너의 높이. 장소 이름과 같은 까닭으로 첫걸음 안내가 있으면 내림
 	constexpr double RootBannerTop = 248.0;
 	constexpr double RootGuideBannerTop = 340.0;
+
+	const FVector2D RootAchievementOffset(36.0, -44.0);
+
+	// 첫날처럼 왼쪽 아래에 조작 목록이 켜져 있을 때는 그 오른쪽에 띄움
+	const FVector2D RootAchievementBesideControlsOffset(262.0, -44.0);
 
 	constexpr float RootMessageSlideTime = 0.2f;
 	constexpr double RootMessageSlideDistance = 24.0;
@@ -100,7 +108,11 @@ void URootHudWidget::NativeOnInitialized()
 	CreateBossPanel();
 	CreatePlacePanel();
 	CreateBannerPanel();
+	CreateAchievementPanel();
 	CreateCoinDelta();
+
+	UpdateKeys();
+	FRootKeys::OnChanged().AddUObject(this, &URootHudWidget::UpdateKeys);
 }
 
 void URootHudWidget::NativeConstruct()
@@ -166,6 +178,16 @@ void URootHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	UpdateBoss();
 	UpdatePets();
 	UpdateBanner();
+	if (AchievementWidget && AchievementWidget->IsWaiting() && CanShowNotice())
+	{
+		const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer());
+		const URootGuideWidget* Guide = PlayerController ? PlayerController->GetGuideWidget() : nullptr;
+		if (UCanvasPanelSlot* AchievementSlot = Cast<UCanvasPanelSlot>(AchievementWidget->Slot))
+		{
+			AchievementSlot->SetPosition(Guide && Guide->IsShowingControls() ? RootAchievementBesideControlsOffset : RootAchievementOffset);
+		}
+		AchievementWidget->ShowNext();
+	}
 	UpdateCoins(InDeltaTime);
 	UpdateQuestMark(InDeltaTime);
 }
@@ -318,19 +340,30 @@ void URootHudWidget::CreateQuestMark()
 	QuestMark = URootUIStyle::CreateImage(*WidgetTree, QuestTexture, RootQuestMarkSize);
 	Column->AddChildToVerticalBox(QuestMark)->SetHorizontalAlignment(HAlign_Center);
 
-	const auto AddKey = [this, Column](const FText& Key)
+	const auto AddKey = [this, Column]()
 	{
-		UTextBlock* KeyText = URootUIStyle::CreateText(*WidgetTree, Key, 16);
+		UTextBlock* KeyText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 16);
 		KeyText->SetShadowOffset(FVector2D(1.0, 1.0));
 		KeyText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
 		Column->AddChildToVerticalBox(KeyText)->SetHorizontalAlignment(HAlign_Center);
+		return KeyText;
 	};
-	AddKey(INVTEXT("J"));
+	QuestKeyText = AddKey();
 
 	UVerticalBoxSlot* BondSlot = Column->AddChildToVerticalBox(URootUIStyle::CreateImage(*WidgetTree, BondTexture, RootBondMarkSize));
 	BondSlot->SetHorizontalAlignment(HAlign_Center);
 	BondSlot->SetPadding(FMargin(0.0f, 10.0f, 0.0f, 0.0f));
-	AddKey(INVTEXT("L"));
+	BondKeyText = AddKey();
+}
+
+void URootHudWidget::UpdateKeys()
+{
+	if (QuestKeyText && BondKeyText)
+	{
+		QuestKeyText->SetText(FRootKeys::GetKeyName(ERootKey::Journal));
+		BondKeyText->SetText(FRootKeys::GetKeyName(ERootKey::Bonds));
+	}
+	HandleInventoryChanged();
 }
 
 void URootHudWidget::CreateBossPanel()
@@ -413,7 +446,7 @@ void URootHudWidget::UpdatePrompt()
 	}
 
 	// 건축 중에는 상호작용보다 건축 조작을 먼저 안내
-	PromptText->SetText(BuildText.IsEmpty() ? FText::Format(LOCTEXT("Prompt", "[E] {0}"), ActionText) : BuildText);
+	PromptText->SetText(BuildText.IsEmpty() ? FText::Format(LOCTEXT("Prompt", "[{0}] {1}"), FRootKeys::GetKeyName(ERootKey::Interact), ActionText) : BuildText);
 	if (PromptPlate.GetVisibility() == ESlateVisibility::Collapsed)
 	{
 		URootUIMotion::Play(PromptPlate, ERootMotion::Rise, RootPromptRise);
@@ -522,8 +555,8 @@ void URootHudWidget::HandleInventoryChanged()
 		return;
 	}
 
-	SeedText->SetText(FText::Format(LOCTEXT("Seed", "[R] {0} x{1}"),
-		Seed->DisplayName, FText::AsNumber(Inventory->GetItemCount(Seed))));
+	SeedText->SetText(FText::Format(LOCTEXT("Seed", "[{0}] {1} x{2}"),
+		FRootKeys::GetKeyName(ERootKey::QuickSwitch), Seed->DisplayName, FText::AsNumber(Inventory->GetItemCount(Seed))));
 	SeedPlate.SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
@@ -668,11 +701,40 @@ void URootHudWidget::ShowBanner(ERootBanner Kind, const FText& Title, const FTex
 	}
 }
 
-void URootHudWidget::UpdateBanner()
+void URootHudWidget::CreateAchievementPanel()
+{
+	UCanvasPanel* Canvas = Cast<UCanvasPanel>(WidgetTree->RootWidget);
+	if (!Canvas)
+	{
+		return;
+	}
+
+	AchievementWidget = CreateWidget<URootAchievementWidget>(this, URootAchievementWidget::StaticClass());
+	UCanvasPanelSlot* AchievementSlot = Canvas->AddChildToCanvas(AchievementWidget);
+	AchievementSlot->SetAnchors(FAnchors(0.0f, 1.0f));
+	AchievementSlot->SetAlignment(FVector2D(0.0, 1.0));
+	AchievementSlot->SetPosition(RootAchievementOffset);
+	AchievementSlot->SetAutoSize(true);
+}
+
+void URootHudWidget::ShowAchievements(const TArray<const FRootAchievement*>& Achievements)
+{
+	if (AchievementWidget)
+	{
+		AchievementWidget->Enqueue(Achievements);
+	}
+}
+
+bool URootHudWidget::CanShowNotice() const
 {
 	const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer());
-	if (!BannerWidget || !BannerWidget->IsWaiting() || !PlayerController || PlayerController->IsModalOpen()
-		|| PlayerController->IsWatchingScene() || PlayerController->GetSleepComponent()->IsSleeping()
+	return PlayerController && !PlayerController->IsModalOpen() && !PlayerController->IsWatchingScene()
+		&& !PlayerController->GetSleepComponent()->IsSleeping();
+}
+
+void URootHudWidget::UpdateBanner()
+{
+	if (!BannerWidget || !BannerWidget->IsWaiting() || !CanShowNotice()
 		|| (PlaceWidget && PlaceWidget->GetVisibility() != ESlateVisibility::Collapsed))
 	{
 		return;

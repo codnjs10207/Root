@@ -17,8 +17,26 @@ public:
 	virtual void SetToDefaults() override;
 	virtual void ApplyNonResolutionSettings() override;
 
-	// 소리와 조작처럼 이 게임이 더한 값만 기본값으로 되돌림
-	void ResetGameSettings();
+	// 설정 창의 탭마다 따로 기본값으로 되돌림. 해상도와 창 모드는 그대로 둠
+	void ResetSound();
+	void ResetPicture();
+	void ResetControls();
+	void ResetDisplay();
+
+	// 0(낮음)에서 3(최고). 항목마다 단계가 다르면 INDEX_NONE
+	int32 GetQualityPreset() const;
+	void SetQualityPreset(int32 Level);
+
+	// 화면보다 작게 그린 뒤 키우는 비율(%). 0이면 모니터에 맞춰 엔진이 정함
+	float GetRenderScale() const { return ScalabilityQuality.ResolutionQuality; }
+	void SetRenderScale(float Percentage) { ScalabilityQuality.ResolutionQuality = Percentage; }
+
+	// 고를 수 있는 해상도. 작은 것부터. 테두리 없는 창은 늘 모니터의 해상도
+	static TArray<FIntPoint> GetResolutions(EWindowMode::Type WindowMode);
+
+	// 화면만 바꾸고 저장하지 않음. KeepVideoMode를 불러야 다음에 켤 때도 남음
+	void ApplyVideoMode(const FIntPoint& Resolution, EWindowMode::Type WindowMode);
+	void KeepVideoMode();
 
 	float GetEffectVolume() const { return MasterVolume * EffectVolume; }
 	float GetAmbientVolume() const { return MasterVolume * AmbientVolume; }
@@ -63,7 +81,11 @@ public:
 	UPROPERTY(Config)
 	bool bShowMinimap = true;
 
-	// 저장하고, 에디터가 아니면 창 모드와 화면 품질까지 적용
+	// 바꾼 키만 담음. 동작의 이름과 키의 이름이며 FRootKeys로 읽고 씀
+	UPROPERTY(Config)
+	TMap<FName, FName> ChangedKeys;
+
+	// 저장하고, 에디터가 아니면 화면 품질까지 적용. 해상도와 창 모드는 ApplyVideoMode로 바꿈
 	void Commit();
 
 private:

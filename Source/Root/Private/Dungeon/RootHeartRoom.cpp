@@ -1,5 +1,6 @@
 #include "Dungeon/RootHeartRoom.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Combat/RootBoilerBoss.h"
 #include "Components/BoxComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -443,6 +444,7 @@ void ARootHeartRoom::HandleLavaOverlap(UPrimitiveComponent* OverlappedComponent,
 	Character->TeleportTo(GetActorTransform().TransformPosition(Local), Character->GetActorRotation());
 	if (Character->IsPlayerControlled())
 	{
+		URootAchievements::Report(*this, RootDeed::LavaDip);
 		UGameplayStatics::ApplyDamage(Character, LavaDamage, nullptr, this, nullptr);
 	}
 }

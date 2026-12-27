@@ -81,6 +81,9 @@ public:
 	static float GetCompanionDamageScale(int32 FollowingCount);
 
 	const FText& GetPetName() const { return PetName; }
+
+	// 속성이 없으면 nullptr
+	URootPetElementData* GetElement() const { return Element; }
 	bool IsFollowing() const { return bFollowing; }
 
 	virtual void Tick(float DeltaSeconds) override;

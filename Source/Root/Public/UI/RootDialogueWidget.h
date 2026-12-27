@@ -45,7 +45,7 @@ public:
 	bool HandleInteractKey();
 	void HandleConfirmKey();
 
-	// 스페이스바. 꾹 누르고 있으면(bRepeat) 버튼을 골라야 하는 말이 나올 때까지 계속 넘김
+	// 점프 키와 스페이스바. 꾹 누르고 있으면(bRepeat) 버튼을 골라야 하는 말이 나올 때까지 계속 넘김
 	void HandleSkipKey(bool bRepeat);
 
 	// 정해진 장면의 마지막 말까지 넘겨서 끝남

@@ -3,6 +3,7 @@
 #include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateNoResource.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
@@ -10,6 +11,7 @@
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
 #include "Components/ProgressBar.h"
+#include "Components/ScrollBox.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
@@ -56,6 +58,17 @@ namespace
 		return MakeBoxBrush(Texture, FVector2D(96.0, 96.0), 20.0f);
 	}
 
+	// 아래쪽은 창의 테두리에 가려지는 자리라서 모서리가 없음
+	FSlateBrush MakeTabBrush(UTexture2D* Texture)
+	{
+		const FVector2D TextureSize(128.0, 96.0);
+		constexpr float EdgeSize = 24.0f;
+		constexpr float BottomSize = 8.0f;
+		FSlateBrush Brush = MakeBoxBrush(Texture, TextureSize, EdgeSize);
+		Brush.Margin = FMargin(EdgeSize / TextureSize.X, EdgeSize / TextureSize.Y, EdgeSize / TextureSize.X, BottomSize / TextureSize.Y);
+		return Brush;
+	}
+
 	TSharedPtr<const FCompositeFont> MakeFont(const UFontFace* Face)
 	{
 		const TSharedRef<FStandaloneCompositeFont> Font = MakeShared<FStandaloneCompositeFont>();
@@ -90,24 +103,32 @@ namespace
 
 URootUIStyle::URootUIStyle()
 {
-	static ConstructorHelpers::FObjectFinder<UFontFace> FontFinder(TEXT("/Game/Root/Art/Fonts/DoHyeon"));
+	static ConstructorHelpers::FObjectFinder<UFontFace> FontFinder(TEXT("/Game/Root/Art/Fonts/RootBody"));
+	static ConstructorHelpers::FObjectFinder<UFontFace> TitleFontFinder(TEXT("/Game/Root/Art/Fonts/RootTitle"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> WindowFinder(TEXT("/Game/Root/Art/UI/T_UI_Window"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PlateFinder(TEXT("/Game/Root/Art/UI/T_UI_Plate"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SmallPlateFinder(TEXT("/Game/Root/Art/UI/T_UI_PlateSmall"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SlotFinder(TEXT("/Game/Root/Art/UI/T_UI_Slot"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonFinder(TEXT("/Game/Root/Art/UI/T_UI_Button"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonHoverFinder(TEXT("/Game/Root/Art/UI/T_UI_ButtonHover"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> TabFinder(TEXT("/Game/Root/Art/UI/T_UI_Tab"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> TabHoverFinder(TEXT("/Game/Root/Art/UI/T_UI_TabHover"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> TabOnFinder(TEXT("/Game/Root/Art/UI/T_UI_TabOn"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> BarBackFinder(TEXT("/Game/Root/Art/UI/T_UI_BarBack"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> BarFillFinder(TEXT("/Game/Root/Art/UI/T_UI_BarFill"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SliderThumbFinder(TEXT("/Game/Root/Art/UI/T_UI_SliderThumb"));
 
 	FontFace = FontFinder.Object;
+	TitleFontFace = TitleFontFinder.Object;
 	WindowTexture = WindowFinder.Object;
 	PlateTexture = PlateFinder.Object;
 	SmallPlateTexture = SmallPlateFinder.Object;
 	SlotTexture = SlotFinder.Object;
 	ButtonTexture = ButtonFinder.Object;
 	ButtonHoverTexture = ButtonHoverFinder.Object;
+	TabTexture = TabFinder.Object;
+	TabHoverTexture = TabHoverFinder.Object;
+	TabOnTexture = TabOnFinder.Object;
 	BarBackTexture = BarBackFinder.Object;
 	BarFillTexture = BarFillFinder.Object;
 	SliderThumbTexture = SliderThumbFinder.Object;
@@ -171,7 +192,17 @@ UTextBlock* URootUIStyle::CreateText(UWidgetTree& WidgetTree, const FText& Text,
 void URootUIStyle::ApplyTitle(UTextBlock& Text)
 {
 	Text.SetColorAndOpacity(FSlateColor(GetTitleColor()));
-	ApplyText(Text);
+
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->TitleFontFace)
+	{
+		ApplyText(Text);
+		return;
+	}
+
+	// 본문 글꼴과 같은 이유로 해제하지 않음
+	static const TSharedPtr<const FCompositeFont>& Font = *new TSharedPtr<const FCompositeFont>(MakeFont(Style->TitleFontFace));
+	Text.SetFont(FSlateFontInfo(Font, FMath::RoundToInt32(Text.GetFont().Size), TEXT("Default")));
 }
 
 void URootUIStyle::ApplyWindow(const UWidget& Content)
@@ -329,6 +360,58 @@ void URootUIStyle::ApplyKeyPlate(UBorder& Border)
 	{
 		Border.SetBrush(MakeBoxBrush(Style->ButtonTexture, FVector2D(128.0, 56.0), 18.0f));
 		Border.SetPadding(FMargin(12.0f, 6.0f));
+	}
+}
+
+void URootUIStyle::ApplyScrollBar(UScrollBox& Scroll, float Gap)
+{
+	const FSlateRoundedBoxBrush TrackBrush(FLinearColor::FromSRGBColor(FColor(10, 15, 23, 170)), 4.0f);
+	const FSlateRoundedBoxBrush ThumbBrush(FLinearColor::FromSRGBColor(FColor(185, 138, 72)), 4.0f);
+	FScrollBarStyle Style = Scroll.GetWidgetBarStyle();
+	Style.SetVerticalBackgroundImage(TrackBrush);
+	Style.SetVerticalTopSlotImage(FSlateNoResource());
+	Style.SetVerticalBottomSlotImage(FSlateNoResource());
+	Style.SetNormalThumbImage(ThumbBrush);
+	Style.SetHoveredThumbImage(ThumbBrush);
+	Style.SetDraggedThumbImage(ThumbBrush);
+	Scroll.SetWidgetBarStyle(Style);
+	Scroll.SetScrollbarThickness(FVector2D(ScrollBarWidth));
+	Scroll.SetScrollbarPadding(FMargin(Gap, 0.0f, 0.0f, 0.0f));
+
+	// 위아래 끝의 그림자가 검은 줄로 보임
+	FScrollBoxStyle BoxStyle = Scroll.GetWidgetStyle();
+	BoxStyle.SetTopShadowBrush(FSlateNoResource());
+	BoxStyle.SetBottomShadowBrush(FSlateNoResource());
+	Scroll.SetWidgetStyle(BoxStyle);
+}
+
+void URootUIStyle::ClearButtonPadding(UButton& Button)
+{
+	FButtonStyle Style = Button.GetStyle();
+	Style.SetNormalPadding(FMargin(0.0f));
+	Style.SetPressedPadding(FMargin(0.0f));
+	Button.SetStyle(Style);
+}
+
+void URootUIStyle::ApplyTab(UButton& Button, bool bSelected)
+{
+	const URootUIStyle* Style = GetDefault<URootUIStyle>();
+	if (!Style->TabTexture || !Style->TabHoverTexture || !Style->TabOnTexture)
+	{
+		return;
+	}
+
+	const FSlateBrush HoverBrush = MakeTabBrush(bSelected ? Style->TabOnTexture : Style->TabHoverTexture);
+	FButtonStyle ButtonStyle = Button.GetStyle();
+	ButtonStyle.SetNormal(MakeTabBrush(bSelected ? Style->TabOnTexture : Style->TabTexture));
+	ButtonStyle.SetHovered(HoverBrush);
+	ButtonStyle.SetPressed(HoverBrush);
+	Button.SetStyle(ButtonStyle);
+	Button.SetBackgroundColor(FLinearColor::White);
+
+	if (UTextBlock* Label = Cast<UTextBlock>(Button.GetContent()))
+	{
+		Label->SetColorAndOpacity(FSlateColor(bSelected ? GetTitleColor() : GetTextColor()));
 	}
 }
 

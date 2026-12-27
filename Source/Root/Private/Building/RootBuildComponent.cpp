@@ -1,5 +1,6 @@
 #include "Building/RootBuildComponent.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Building/RootBuildableData.h"
 #include "Building/RootBuilding.h"
 #include "Building/RootBuildZone.h"
@@ -12,6 +13,7 @@
 #include "Components/ShapeComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Dungeon/RootPortal.h"
 #include "Engine/HitResult.h"
@@ -558,6 +560,7 @@ void URootBuildComponent::Demolish()
 	}
 
 	Building->Destroy();
+	URootAchievements::Report(*this, RootDeed::Demolish);
 }
 
 void URootBuildComponent::Relocate()
@@ -1164,23 +1167,23 @@ FText URootBuildComponent::GetPromptText() const
 {
 	if (IsHoldingWallItem())
 	{
-		return LOCTEXT("WallPrompt", "벽을 바라보고 [좌클릭] 걸기  [우클릭] 그만두기");
+		return FRootKeys::Describe(LOCTEXT("WallPrompt", "벽을 바라보고 [{Attack}] 걸기  [{Guard}] 그만두기"));
 	}
 
 	switch (Mode)
 	{
 	case EMode::Place:
-		return LOCTEXT("PlacePrompt", "[좌클릭] 짓기  [R] 돌리기  [우클릭] 그만두기");
+		return FRootKeys::Describe(LOCTEXT("PlacePrompt", "[{Attack}] 짓기  [{QuickSwitch}] 돌리기  [{Guard}] 그만두기"));
 	case EMode::Demolish:
-		return Target.IsValid()
-			? LOCTEXT("DemolishPrompt", "[좌클릭] 빨간색 건물 철거  [우클릭] 그만두기")
-			: LOCTEXT("DemolishAimPrompt", "철거할 건물을 바라보세요  [우클릭] 그만두기");
+		return FRootKeys::Describe(Target.IsValid()
+			? LOCTEXT("DemolishPrompt", "[{Attack}] 빨간색 건물 철거  [{Guard}] 그만두기")
+			: LOCTEXT("DemolishAimPrompt", "철거할 건물을 바라보세요  [{Guard}] 그만두기"));
 	case EMode::SelectTarget:
-		return Target.IsValid()
-			? LOCTEXT("SelectPrompt", "[좌클릭] 파란색으로 표시된 것 옮기기  [우클릭] 그만두기")
-			: LOCTEXT("SelectAimPrompt", "옮길 것을 바라보세요  [우클릭] 그만두기");
+		return FRootKeys::Describe(Target.IsValid()
+			? LOCTEXT("SelectPrompt", "[{Attack}] 파란색으로 표시된 것 옮기기  [{Guard}] 그만두기")
+			: LOCTEXT("SelectAimPrompt", "옮길 것을 바라보세요  [{Guard}] 그만두기"));
 	case EMode::Relocate:
-		return LOCTEXT("RelocatePrompt", "[좌클릭] 여기에 놓기  [R] 돌리기  [우클릭] 취소");
+		return FRootKeys::Describe(LOCTEXT("RelocatePrompt", "[{Attack}] 여기에 놓기  [{QuickSwitch}] 돌리기  [{Guard}] 취소"));
 	case EMode::None:
 		break;
 	}

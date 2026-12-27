@@ -1,5 +1,6 @@
 #include "Player/RootPlayerController.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Building/RootBuildComponent.h"
 #include "Building/RootCabinInterior.h"
@@ -7,6 +8,7 @@
 #include "Combat/RootArmoryComponent.h"
 #include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Core/RootUserSettings.h"
 #include "DayCycle/RootSleepComponent.h"
@@ -33,6 +35,7 @@
 #include "Prologue/RootLandingScene.h"
 #include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
+#include "Save/RootSaveSlots.h"
 #include "Save/RootSaveSubsystem.h"
 #include "TimerManager.h"
 #include "Travel/RootSkyDock.h"
@@ -53,6 +56,7 @@
 #include "UI/RootTravelWidget.h"
 #include "UI/RootUIMotion.h"
 #include "UObject/ConstructorHelpers.h"
+#include "Weather/RootWeatherData.h"
 #include "Weather/RootWeatherSky.h"
 
 #define LOCTEXT_NAMESPACE "RootPlayerController"
@@ -95,11 +99,6 @@ void ARootPlayerController::BeginPlay()
 	if (UEnhancedInputLocalPlayerSubsystem* Subsystem =
 		ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer()))
 	{
-		if (DefaultMappingContext)
-		{
-			Subsystem->AddMappingContext(DefaultMappingContext, 0);
-		}
-
 		if (MouseLookMappingContext)
 		{
 			Subsystem->AddMappingContext(MouseLookMappingContext, 0);
@@ -108,6 +107,8 @@ void ARootPlayerController::BeginPlay()
 
 	if (IsLocalController())
 	{
+		ApplyKeys();
+		FRootKeys::OnChanged().AddUObject(this, &ARootPlayerController::ApplyKeys);
 		CreateWidgets();
 		GetWorldTimerManager().SetTimer(SurroundingsTimer, this, &ARootPlayerController::UpdateSurroundings, RootSurroundingsInterval, true);
 	}
@@ -132,22 +133,49 @@ void ARootPlayerController::SetupInputComponent()
 		}
 	}
 
-	// ESC는 다른 키로 바꿀 일이 없으므로 Input Action 에셋 없이 바로 연결
+	BindDirectKeys();
+}
+
+void ARootPlayerController::ApplyKeys()
+{
+	UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(GetLocalPlayer());
+	if (Subsystem && DefaultMappingContext)
+	{
+		if (KeyContext)
+		{
+			Subsystem->RemoveMappingContext(KeyContext);
+		}
+		KeyContext = FRootKeys::CreateContext(*DefaultMappingContext, *this);
+		Subsystem->AddMappingContext(KeyContext, 0);
+	}
+	BindDirectKeys();
+}
+
+void ARootPlayerController::BindDirectKeys()
+{
+	if (!InputComponent)
+	{
+		return;
+	}
+
+	// Input Action 에셋 없이 바로 연결한 키. 키를 바꾸면 모두 새로 연결
+	InputComponent->KeyBindings.Reset();
 	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleEscapeKey);
-	InputComponent->BindKey(EKeys::H, IE_Pressed, this, &ARootPlayerController::ToggleControls);
-	InputComponent->BindKey(EKeys::N, IE_Pressed, this, &ARootPlayerController::ToggleMinimap);
-	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARootPlayerController::ToggleBonds);
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARootPlayerController::HandleConfirmKey);
+	InputComponent->BindKey(FRootKeys::Get(ERootKey::Controls), IE_Pressed, this, &ARootPlayerController::ToggleControls);
+	InputComponent->BindKey(FRootKeys::Get(ERootKey::Minimap), IE_Pressed, this, &ARootPlayerController::ToggleMinimap);
+	InputComponent->BindKey(FRootKeys::Get(ERootKey::Bonds), IE_Pressed, this, &ARootPlayerController::ToggleBonds);
 
 	// 점프와 같은 키이므로 대화 창이 없을 때 점프를 막지 않게 함
-	InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARootPlayerController::HandleSkipKeyPressed).bConsumeInput = false;
-	InputComponent->BindKey(EKeys::SpaceBar, IE_Repeat, this, &ARootPlayerController::HandleSkipKeyRepeated).bConsumeInput = false;
+	const FKey SkipKey = FRootKeys::Get(ERootKey::Jump);
+	InputComponent->BindKey(SkipKey, IE_Pressed, this, &ARootPlayerController::HandleSkipKeyPressed).bConsumeInput = false;
+	InputComponent->BindKey(SkipKey, IE_Repeat, this, &ARootPlayerController::HandleSkipKeyRepeated).bConsumeInput = false;
 
-	const FKey QuickSlotKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
+	const ERootKey QuickSlotKeys[] = { ERootKey::Slot1, ERootKey::Slot2, ERootKey::Slot3, ERootKey::Slot4 };
 	static_assert(UE_ARRAY_COUNT(QuickSlotKeys) == URootArmoryComponent::QuickSlotCount);
 	for (int32 Index = 0; Index < URootArmoryComponent::QuickSlotCount; ++Index)
 	{
-		FInputKeyBinding Binding(FInputChord(QuickSlotKeys[Index]), IE_Pressed);
+		FInputKeyBinding Binding(FInputChord(FRootKeys::Get(QuickSlotKeys[Index])), IE_Pressed);
 		Binding.KeyDelegate.GetDelegateForManualSet().BindWeakLambda(this, [this, Index]() { SelectQuickSlot(Index); });
 		InputComponent->KeyBindings.Add(MoveTemp(Binding));
 	}
@@ -195,8 +223,8 @@ void ARootPlayerController::HandleSkipKeyRepeated()
 
 bool ARootPlayerController::InputKey(const FInputKeyEventArgs& Params)
 {
-	// 창을 스페이스바로 끝낸 뒤에도 누르고 있으면 반복 입력이 새로 누른 것으로 처리되어 점프하므로 버림
-	if (Params.Key == EKeys::SpaceBar && Params.Event == IE_Repeat && !IsModalOpen() && !IsInputKeyDown(EKeys::SpaceBar))
+	// 대화를 점프 키로 끝낸 뒤에도 누르고 있으면 반복 입력이 새로 누른 것으로 처리되어 점프하므로 버림
+	if (Params.Event == IE_Repeat && Params.Key == FRootKeys::Get(ERootKey::Jump) && !IsModalOpen() && !IsInputKeyDown(Params.Key))
 	{
 		return true;
 	}
@@ -435,16 +463,16 @@ void ARootPlayerController::OpenSystemMenu()
 		[WeakThis = TWeakObjectPtr<ARootPlayerController>(this)](URootMenuWidget& Menu)
 		{
 			Menu.AddHeader(LOCTEXT("ControlsHeader", "조작법"));
-			Menu.AddText(LOCTEXT("Controls",
-				"WASD 이동, 마우스 시점\n"
-				"E 상호작용, R 씨앗 바꾸기, 1~4 무기 고르기\n"
-				"왼쪽 클릭 공격, 오른쪽 클릭 방패, 왼쪽 Shift 대시, Q 소모품\n"
-				"I 가방, K 스킬, B 건축, P 펫 부르기, J 일지, M 지도, N 미니맵, H 조작 표시\n"
+			Menu.AddText(FRootKeys::Describe(LOCTEXT("Controls",
+				"{Forward} {Left} {Back} {Right} 이동, 마우스 시점\n"
+				"{Interact} 상호작용, {QuickSwitch} 씨앗 바꾸기, {Slot1} {Slot2} {Slot3} {Slot4} 무기 고르기\n"
+				"{Attack} 공격, {Guard} 방패, {Dash} 대시, {UseItem} 소모품\n"
+				"{Bag} 가방, {Skill} 스킬, {Build} 건축, {CallPet} 펫 부르기, {Journal} 일지, {Map} 지도, {Minimap} 미니맵, {Controls} 조작 표시\n"
 				"창은 ESC나 창을 연 키를 다시 누르면 닫힘\n"
-				"열린 창이 없을 때 ESC를 누르면 이 메뉴가 열림"));
+				"열린 창이 없을 때 ESC를 누르면 이 메뉴가 열림")));
 
 			Menu.AddHeader(LOCTEXT("GameHeader", "게임"));
-			Menu.AddEntry(LOCTEXT("Settings", "설정"), LOCTEXT("SettingsDetail", "소리, 마우스, 화면"), true,
+			Menu.AddEntry(LOCTEXT("Settings", "설정"), LOCTEXT("SettingsDetail", "소리, 화면, 키 바꾸기"), true,
 				[WeakThis]()
 				{
 					WeakThis->OpenSettings();
@@ -483,7 +511,7 @@ void ARootPlayerController::OpenSettings()
 	OpenModal(Settings, InteractAction);
 }
 
-void ARootPlayerController::ShowTitle(bool bHasSave)
+void ARootPlayerController::ShowTitle()
 {
 	if (!IsLocalController())
 	{
@@ -496,36 +524,45 @@ void ARootPlayerController::ShowTitle(bool bHasSave)
 		WatchScene(**Titan);
 	}
 
-	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-	URootTitleWidget* TitleWidget = CreateWidget<URootTitleWidget>(this, URootTitleWidget::StaticClass());
-	TitleWidget->SetSavedDay(bHasSave && RootGameState ? RootGameState->GetCurrentDay() : 0);
-	OpenModal(TitleWidget);
+	OpenModal(CreateWidget<URootTitleWidget>(this, URootTitleWidget::StaticClass()));
 }
 
-void ARootPlayerController::LeaveTitle(bool bNewGame)
+void ARootPlayerController::StartNewGame(const FString& FarmName)
 {
-	URootSaveSubsystem* SaveSubsystem = GetWorld()->GetSubsystem<URootSaveSubsystem>();
-	if (bNewGame && SaveSubsystem->HasProgress())
+	URootSaveSlots::Get(*this).BeginNew(FarmName);
+	if (GetWorld()->GetSubsystem<URootSaveSubsystem>()->WasLoaded())
 	{
-		SaveSubsystem->DeleteProgress();
 		ReopenLevel(SkipTitleOption);
 		return;
 	}
 
+	LeaveTitle();
+	ShowPrologue();
+}
+
+void ARootPlayerController::ContinueGame(const FRootSaveSummary& Save)
+{
+	URootSaveSlots& SaveSlots = URootSaveSlots::Get(*this);
+	const bool bAlreadyLoaded = GetWorld()->GetSubsystem<URootSaveSubsystem>()->WasLoaded()
+		&& SaveSlots.GetNumber() == Save.Number;
+	SaveSlots.Select(Save);
+	if (!bAlreadyLoaded)
+	{
+		ReopenLevel(SkipTitleOption);
+		return;
+	}
+
+	LeaveTitle();
+	ShowGuide();
+}
+
+void ARootPlayerController::LeaveTitle()
+{
 	for (ARootTitan* Titan : TActorRange<ARootTitan>(GetWorld()))
 	{
 		Titan->StopTitleShot();
 	}
 	CloseModal();
-
-	if (bNewGame)
-	{
-		ShowPrologue();
-	}
-	else
-	{
-		ShowGuide();
-	}
 }
 
 void ARootPlayerController::ReopenLevel(const FString& Options)
@@ -538,6 +575,7 @@ void ARootPlayerController::ShowGuide()
 {
 	if (!GuideWidget && IsLocalController())
 	{
+		GetWorld()->GetSubsystem<URootSaveSubsystem>()->StartPlayTime();
 		GuideWidget = CreateWidget<URootGuideWidget>(this, URootGuideWidget::StaticClass());
 		GuideWidget->AddToViewport(RootHudZOrder);
 		if (const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
@@ -687,6 +725,30 @@ void ARootPlayerController::UpdateSurroundings()
 	if (MusicGameState && !MusicName.IsNone() && !MusicGameState->GetQuests()->HasRecord(ERootQuestGoal::HearMusic, MusicName))
 	{
 		URootQuestComponent::Report(this, ERootQuestGoal::HearMusic, nullptr, 1, MusicName);
+	}
+
+	UpdateAchievements();
+}
+
+void ARootPlayerController::UpdateAchievements()
+{
+	// 타이틀 뒤에 불러와 둔 세이브는 아직 고른 것이 아니므로 게임을 시작한 뒤부터 확인
+	if (!GuideWidget || !HudWidget || bWatchingScene)
+	{
+		return;
+	}
+
+	URootAchievements& Achievements = URootAchievements::Get(*this);
+	const URootWeatherData* Weather = GetWorld()->GetGameState<ARootGameState>()->GetCurrentWeather();
+	if (Weather && !Achievements.HasDeedKind(RootDeed::SeeWeather, Weather->GetFName()))
+	{
+		URootAchievements::Report(*this, RootDeed::SeeWeather, 1, Weather->GetFName());
+	}
+
+	const TArray<const FRootAchievement*> Unlocked = Achievements.Update(*this);
+	if (!Unlocked.IsEmpty())
+	{
+		HudWidget->ShowAchievements(Unlocked);
 	}
 }
 
@@ -945,6 +1007,13 @@ void ARootPlayerController::WakeTitan()
 			RootGameMode->RestorePower(PowerLine->GetPowerId());
 		}
 	}
+#endif
+}
+
+void ARootPlayerController::ResetAchievements()
+{
+#if !UE_BUILD_SHIPPING
+	URootAchievements::Get(*this).Reset();
 #endif
 }
 

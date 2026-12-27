@@ -1,5 +1,6 @@
 #include "Dungeon/RootMineral.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Combat/RootCombatComponent.h"
 #include "Combat/RootHealthComponent.h"
@@ -248,6 +249,7 @@ void ARootMineral::HandleDepleted(AController* Miner)
 		}
 		ARootItemPickup::SpawnDrop(this, Stack);
 		URootQuestComponent::Report(this, ERootQuestGoal::Mine, Stack.Item, Stack.Count);
+		URootAchievements::Report(*this, RootDeed::Mine, Stack.Count);
 	}
 
 	if (const ARootGameMode* RootGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())

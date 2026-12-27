@@ -1,5 +1,6 @@
 #include "Building/RootTreasureChest.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Building/RootBuildableData.h"
 #include "Building/RootBuildZone.h"
@@ -157,6 +158,7 @@ void ARootTreasureChest::Unlock(APawn& Opener, URootChestData& NewChestData)
 {
 	ChestData = &NewChestData;
 	GradeIndex = ChestData->PickGrade();
+	URootAchievements::Report(*this, RootDeed::OpenChest);
 	if (ARootPlayerState* RootPlayerState = Opener.GetPlayerState<ARootPlayerState>())
 	{
 		FillLoot(*RootPlayerState);

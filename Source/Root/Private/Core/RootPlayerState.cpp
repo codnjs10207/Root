@@ -1,7 +1,9 @@
 #include "Core/RootPlayerState.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Building/RootBuildableData.h"
+#include "Collection/RootCollectionComponent.h"
 #include "Combat/RootArmoryComponent.h"
 #include "DayCycle/RootBatteryComponent.h"
 #include "Inventory/RootInventoryComponent.h"
@@ -15,6 +17,7 @@ ARootPlayerState::ARootPlayerState()
 	Skills = CreateDefaultSubobject<URootSkillComponent>(TEXT("Skills"));
 	Armory = CreateDefaultSubobject<URootArmoryComponent>(TEXT("Armory"));
 	Leisure = CreateDefaultSubobject<URootLeisureComponent>(TEXT("Leisure"));
+	Collection = CreateDefaultSubobject<URootCollectionComponent>(TEXT("Collection"));
 }
 
 void ARootPlayerState::AddCoins(int32 Amount)
@@ -23,6 +26,7 @@ void ARootPlayerState::AddCoins(int32 Amount)
 	{
 		URootAudioSubsystem::Play(this, ERootSound::Coin);
 		OnCoinsMoved.Broadcast(Amount);
+		URootAchievements::Report(*this, RootDeed::EarnCoins, Amount);
 	}
 	SetCoins(Coins + Amount);
 }
@@ -40,6 +44,10 @@ bool ARootPlayerState::SpendCoins(int32 Amount)
 		OnCoinsMoved.Broadcast(-Amount);
 	}
 	SetCoins(Coins - Amount);
+	if (Amount > 0 && Coins == 0)
+	{
+		URootAchievements::Report(*this, RootDeed::SpentAll);
+	}
 	return true;
 }
 
@@ -73,6 +81,7 @@ void ARootPlayerState::AddFurniture(URootBuildableData* Furniture, int32 Count)
 		return;
 	}
 
+	Collection->Add(Furniture);
 	const int32 NewCount = GetFurnitureCount(Furniture) + Count;
 	if (NewCount > 0)
 	{

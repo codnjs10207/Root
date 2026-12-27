@@ -1,5 +1,6 @@
 #include "Weather/RootMeteorEffect.h"
 
+#include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
 #include "Core/RootGameMode.h"
@@ -26,9 +27,10 @@ namespace
 	// 별똥별이 보이는 거리(cm). 별이 뜬 하늘보다 가깝고 구름 바다보다 높음
 	constexpr float RootStreakDistance = 42000.0f;
 
-	// 별똥별 메시의 길이와, 하늘에 보일 때의 굵기 배율
-	constexpr float RootStreakMeshLength = 100.0f;
-	constexpr float RootStreakWidth = 36.0f;
+	constexpr int32 RootStreakCount = 20;
+
+	// 꼬리의 길이에 대한 굵기
+	constexpr double RootStreakThickness = 0.087;
 
 	constexpr int32 RootFallAttempts = 40;
 
@@ -46,7 +48,6 @@ namespace
 ARootMeteorEffect::ARootMeteorEffect()
 {
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> DustMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> StreakMesh(TEXT("/Game/Root/Art/Weather/SM_Weather_Meteor.SM_Weather_Meteor"));
 
 	// 천천히 내려앉는 별가루
 	Particles->SetStaticMesh(DustMesh.Object);
@@ -60,24 +61,19 @@ ARootMeteorEffect::ARootMeteorEffect()
 	Dust.Glow = 3.0f;
 
 	// 자리와 크기는 UpdateStreaks에서 월드 좌표로 정함
-	Streaks = CreateDefaultSubobject<URootWeatherParticleComponent>(TEXT("Streaks"));
+	Streaks = CreateDefaultSubobject<URootShootingStarComponent>(TEXT("Streaks"));
 	Streaks->SetupAttachment(SceneRoot);
 	Streaks->SetUsingAbsoluteLocation(true);
 	Streaks->SetUsingAbsoluteRotation(true);
 	Streaks->SetUsingAbsoluteScale(true);
-	Streaks->SetStaticMesh(StreakMesh.Object);
-	Streaks->Settings.Count = 9;
-	Streaks->Settings.Color = FLinearColor(0.72f, 0.84f, 1.0f);
-	Streaks->Settings.Glow = 5.0f;
 }
 
 void ARootMeteorEffect::BeginPlay()
 {
 	Super::BeginPlay();
 
-	Streaks->SpawnParticles();
-	StreakTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector), Streaks->GetInstanceCount());
-	StreakStates.SetNum(StreakTransforms.Num());
+	Streaks->SpawnStars(RootStreakCount, StreakColor, StreakGlow);
+	StreakStates.SetNum(RootStreakCount);
 	for (FStreak& Streak : StreakStates)
 	{
 		RestartStreak(Streak);
@@ -117,20 +113,22 @@ void ARootMeteorEffect::Tick(float DeltaTime)
 void ARootMeteorEffect::RestartStreak(FStreak& Streak) const
 {
 	// 카메라를 둘러싼 하늘에서 모두 같은 쪽으로 비스듬히 떨어짐
-	const FRotator Direction(FMath::FRandRange(20.0f, 48.0f), FMath::FRandRange(0.0f, 360.0f), 0.0f);
-	Streak.Start = Direction.Vector() * RootStreakDistance;
-	Streak.Travel = FVector(0.62, 0.35, -0.55).GetSafeNormal() * FMath::FRandRange(15000.0f, 24000.0f);
-	Streak.Length = FMath::FRandRange(4000.0f, 8000.0f);
+	const FRotator Direction(FMath::FRandRange(24.0f, 54.0f), FMath::FRandRange(0.0f, 360.0f), 0.0f);
+	const double Size = FMath::FRandRange(0.0, 1.0);
+	Streak.Path.Start = Direction.Vector() * RootStreakDistance;
+	Streak.Path.Direction = FVector(0.62, 0.35, -0.55).GetSafeNormal();
+	Streak.Path.Travel = FMath::Lerp(14000.0, 24000.0, Size);
+	Streak.Path.Length = FMath::Lerp(7000.0, 17000.0, Size);
+	Streak.Path.Width = Streak.Path.Length * RootStreakThickness;
+	Streak.Path.Brightness = FMath::Lerp(0.5, 1.0, Size);
 	Streak.Age = -FMath::FRandRange(0.0f, MaxStreakWait);
 }
 
 void ARootMeteorEffect::UpdateStreaks(float DeltaTime)
 {
-	if (StreakStates.IsEmpty())
-	{
-		return;
-	}
-
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	const FVector Eye = PlayerController && PlayerController->PlayerCameraManager
+		? PlayerController->PlayerCameraManager->GetCameraLocation() : GetActorLocation();
 	for (int32 Index = 0; Index < StreakStates.Num(); ++Index)
 	{
 		FStreak& Streak = StreakStates[Index];
@@ -140,14 +138,11 @@ void ARootMeteorEffect::UpdateStreaks(float DeltaTime)
 			RestartStreak(Streak);
 		}
 
-		// 가늘게 나타나 밝아졌다가 다시 가늘어지며 사라짐
-		const float Progress = FMath::Clamp(Streak.Age / StreakDuration, 0.0f, 1.0f);
-		const float Strength = FMath::Sin(Progress * UE_PI);
-		StreakTransforms[Index] = FTransform(Streak.Travel.ToOrientationQuat(),
-			GetActorLocation() + Streak.Start + Streak.Travel * Progress,
-			FVector(Streak.Length / RootStreakMeshLength * Strength, RootStreakWidth * Strength, RootStreakWidth * Strength));
+		FRootShootingStar Path = Streak.Path;
+		Path.Start += GetActorLocation();
+		Streaks->PlaceStar(Index, Path, Streak.Age / StreakDuration, Eye);
 	}
-	Streaks->BatchUpdateInstancesTransforms(0, StreakTransforms, true, true, true);
+	Streaks->Commit();
 }
 
 void ARootMeteorEffect::PlaceMeteorites()

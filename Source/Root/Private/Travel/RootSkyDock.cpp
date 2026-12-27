@@ -4,6 +4,7 @@
 #include "Components/BoxComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -327,7 +328,7 @@ void ARootSkyDock::Build(APawn& Interactor)
 	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(Interactor.GetController()))
 	{
 		PlayerController->ShowNotice(GetShipName(),
-			LOCTEXT("Built", "하늘선이 완성되었습니다! 선착장에서 E를 누르면 항해 지도가 열립니다."));
+			FRootKeys::Describe(LOCTEXT("Built", "하늘선이 완성되었습니다! 선착장에서 {Interact} 키를 누르면 항해 지도가 열립니다.")));
 	}
 }
 

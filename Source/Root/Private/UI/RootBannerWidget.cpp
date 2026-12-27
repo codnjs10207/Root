@@ -64,6 +64,8 @@ void URootBannerWidget::NativeOnInitialized()
 	KindText = AddText(*Layers, 19);
 	URootUIStyle::ApplyTitle(*KindText);
 	TitleText = AddText(*Layers, 37);
+	URootUIStyle::ApplyTitle(*TitleText);
+	TitleText->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
 	DetailText = AddText(*Layers, 20);
 	DetailText->SetColorAndOpacity(FSlateColor(FLinearColor::FromSRGBColor(FColor(255, 221, 140))));
 

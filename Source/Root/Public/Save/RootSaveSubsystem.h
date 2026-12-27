@@ -6,7 +6,7 @@
 
 class ARootPlayerState;
 
-// 맵마다 저장 파일 하나를 두고 진행 상황을 저장하고 불러옴
+// URootSaveSlots에서 고른 세이브에 진행 상황을 저장하고 불러옴
 UCLASS()
 class ROOT_API URootSaveSubsystem : public UWorldSubsystem
 {
@@ -18,7 +18,12 @@ public:
 	bool LoadProgress();
 	void SaveProgress();
 	void DeleteProgress();
-	bool HasProgress() const;
+
+	// 이 맵이 저장을 불러온 채로 열렸는지. 새로 시작하려면 맵을 다시 열어야 함
+	bool WasLoaded() const { return bLoaded; }
+
+	// 타이틀을 보는 시간을 빼고 플레이 시간을 재기 시작
+	void StartPlayTime();
 
 	// 무기가 아이템이 되기 전에 저장한 강화 단계. 그런 저장이 아니면 0
 	int32 GetLegacyWeaponTier() const { return LegacyWeaponTier; }
@@ -31,7 +36,7 @@ public:
 
 private:
 	void RestoreMovedActors();
-	FString GetSlotName() const;
+	double GetPlaySeconds() const;
 	ARootPlayerState* GetLocalPlayerState() const;
 
 	UPROPERTY(Transient)
@@ -41,4 +46,9 @@ private:
 	TMap<FName, FTransform> MovedActors;
 
 	int32 LegacyWeaponTier = 0;
+	bool bLoaded = false;
+
+	// 불러온 저장의 플레이 시간과, 이번에 시작한 때의 맵 시각. 시작 전이면 음수
+	double SavedPlaySeconds = 0.0;
+	double PlayStartTime = -1.0;
 };

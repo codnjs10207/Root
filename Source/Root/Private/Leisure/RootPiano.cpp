@@ -1,5 +1,8 @@
 #include "Leisure/RootPiano.h"
 
+#include "Achievement/RootAchievements.h"
+#include "Core/RootGameState.h"
+#include "Engine/World.h"
 #include "Leisure/RootSitComponent.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
@@ -44,6 +47,13 @@ void ARootPiano::Play(ARootCharacter& Visitor, const FRootPianoSong& Song)
 	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(Visitor.GetController()))
 	{
 		PlayerController->CloseModal();
+	}
+
+	URootAchievements::Report(*this, RootDeed::PlayPiano);
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (RootGameState && RootGameState->IsNight())
+	{
+		URootAchievements::Report(*this, RootDeed::NightPiano);
 	}
 
 	Sound = Song.Sound;

@@ -1,5 +1,6 @@
 #include "Festival/RootWishTable.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Core/RootGameState.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -53,6 +54,7 @@ void ARootWishTable::MakeWish(ARootCharacter& Visitor, int32 Index)
 		}
 	}
 
+	URootAchievements::Report(*this, RootDeed::Wish);
 	RewardItems = Wish.Items;
 	Finish(Visitor, Wish.Result);
 }

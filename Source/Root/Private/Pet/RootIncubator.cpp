@@ -1,5 +1,6 @@
 #include "Pet/RootIncubator.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -197,6 +198,7 @@ void ARootIncubator::Hatch(const APawn& User)
 	{
 		return;
 	}
+	URootAchievements::Report(*this, RootDeed::Hatch);
 
 	ARootEffect::Spawn(this, ERootEffect::Evolve, Location);
 	URootAudioSubsystem::PlayAt(this, ERootSound::Pet, Location);

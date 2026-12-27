@@ -1,5 +1,6 @@
 #include "Leisure/RootRadioDesk.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
@@ -77,6 +78,7 @@ void ARootRadioDesk::Tune(ARootCharacter& Visitor, int32 Channel)
 {
 	if (Channel == Target)
 	{
+		URootAchievements::Report(*this, RootDeed::FindSignal);
 		Tried.Reset();
 		const FText Message = Messages.IsEmpty() ? FText::GetEmpty() : Messages[FMath::RandHelper(Messages.Num())];
 		Finish(Visitor, FText::Format(LOCTEXT("Found", "{0}에서 또렷한 신호를 잡았습니다.\n\n\"{1}\"\n\n기록을 남기고 {2} 코인을 받았습니다."),

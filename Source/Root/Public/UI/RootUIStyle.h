@@ -10,6 +10,7 @@ class UCanvasPanel;
 class UFontFace;
 class UImage;
 class UProgressBar;
+class UScrollBox;
 class USlider;
 class UTextBlock;
 class UTexture2D;
@@ -82,6 +83,17 @@ public:
 	static void ApplyButton(UButton& Button, bool bHighlighted = false);
 	static void ApplyProgressBar(UProgressBar& Bar);
 
+	static constexpr float ScrollBarWidth = 8.0f;
+
+	// 금색 스크롤 막대. Gap은 내용과 막대 사이의 빈틈
+	static void ApplyScrollBar(UScrollBox& Scroll, float Gap);
+
+	// 엔진의 버튼이 기본으로 두는 안쪽 여백을 없앰. 좁은 줄에 여러 개를 놓을 때 씀
+	static void ClearButtonPadding(UButton& Button);
+
+	// 창 위로 튀어나온 서류철 탭. ApplyButton을 거친 버튼의 그림만 바꿈
+	static void ApplyTab(UButton& Button, bool bSelected);
+
 	// 손잡이만 그림. 채워지는 막대는 뒤에 진행 막대를 따로 놓아야 함
 	static void ApplySlider(USlider& Slider);
 
@@ -101,6 +113,10 @@ private:
 	UPROPERTY()
 	TObjectPtr<UFontFace> FontFace;
 
+	// 창의 제목과 이름에 쓰는 거친 붓글씨
+	UPROPERTY()
+	TObjectPtr<UFontFace> TitleFontFace;
+
 	UPROPERTY()
 	TObjectPtr<UTexture2D> WindowTexture;
 
@@ -119,6 +135,15 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> ButtonHoverTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> TabTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> TabHoverTexture;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> TabOnTexture;
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> BarBackTexture;

@@ -11,6 +11,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -108,34 +109,53 @@ void URootGuideWidget::NativeOnInitialized()
 	TargetSlot->SetPadding(FMargin(8.0f, 0.0f, 0.0f, 0.0f));
 	TargetSlot->SetVerticalAlignment(VAlign_Center);
 
-	UVerticalBox* ControlColumn = nullptr;
+	UVerticalBox* Column = nullptr;
 	// 오른쪽에는 미니맵과 퀘스트가 있으므로 왼쪽 아래에 놓음
-	ControlPlate = AddPlate(FAnchors(0.0f, 1.0f), FVector2D(0.0, 1.0), RootControlOffset, ControlColumn);
-	UTextBlock* ControlTitle = URootUIStyle::CreateText(*WidgetTree, LOCTEXT("Controls", "조작 (H 키로 켜고 끄기)"), 16);
+	ControlPlate = AddPlate(FAnchors(0.0f, 1.0f), FVector2D(0.0, 1.0), RootControlOffset, Column);
+	ControlColumn = Column;
+	FillControls();
+	FRootKeys::OnChanged().AddUObject(this, &URootGuideWidget::HandleKeysChanged);
+}
+
+void URootGuideWidget::FillControls()
+{
+	ControlColumn->ClearChildren();
+	UTextBlock* ControlTitle = URootUIStyle::CreateText(*WidgetTree,
+		FRootKeys::Describe(LOCTEXT("Controls", "조작 ({Controls} 키로 켜고 끄기)")), 16);
 	URootUIStyle::ApplyTitle(*ControlTitle);
+	// 거친 붓의 H는 한글처럼 보임
+	URootUIStyle::ApplyText(*ControlTitle);
 	ControlColumn->AddChildToVerticalBox(ControlTitle);
 
 	const TPair<FText, FText> Controls[] =
 	{
-		{ LOCTEXT("LeftClick", "좌클릭"), LOCTEXT("Attack", "공격") },
-		{ LOCTEXT("RightClick", "우클릭"), LOCTEXT("Guard", "방패") },
-		{ INVTEXT("Shift"), LOCTEXT("Dash", "대시") },
-		{ INVTEXT("Space"), LOCTEXT("Jump", "점프") },
-		{ INVTEXT("R"), LOCTEXT("Seed", "씨앗 바꾸기") },
-		{ INVTEXT("Q"), LOCTEXT("Consumable", "소모품 쓰기") },
-		{ INVTEXT("1 2 3 4"), LOCTEXT("QuickSlot", "무기 바꾸기") },
-		{ INVTEXT("I"), LOCTEXT("Bag", "가방") },
-		{ INVTEXT("B"), LOCTEXT("Build", "건축과 재배치") },
-		{ INVTEXT("P"), LOCTEXT("Pet", "펫 부르기") },
-		{ INVTEXT("K J M"), LOCTEXT("Windows", "스킬, 일지, 지도") },
-		{ INVTEXT("L"), LOCTEXT("Bonds", "호감도") },
-		{ INVTEXT("N"), LOCTEXT("Minimap", "미니맵 켜고 끄기") },
+		{ INVTEXT("{Attack}"), LOCTEXT("Attack", "공격") },
+		{ INVTEXT("{Guard}"), LOCTEXT("Guard", "방패") },
+		{ INVTEXT("{Dash}"), LOCTEXT("Dash", "대시") },
+		{ INVTEXT("{Jump}"), LOCTEXT("Jump", "점프") },
+		{ INVTEXT("{QuickSwitch}"), LOCTEXT("Seed", "씨앗 바꾸기") },
+		{ INVTEXT("{UseItem}"), LOCTEXT("Consumable", "소모품 쓰기") },
+		{ INVTEXT("{Slot1} {Slot2} {Slot3} {Slot4}"), LOCTEXT("QuickSlot", "무기 바꾸기") },
+		{ INVTEXT("{Bag}"), LOCTEXT("Bag", "가방") },
+		{ INVTEXT("{Build}"), LOCTEXT("Build", "건축과 재배치") },
+		{ INVTEXT("{CallPet}"), LOCTEXT("Pet", "펫 부르기") },
+		{ INVTEXT("{Skill} {Journal} {Map}"), LOCTEXT("Windows", "스킬, 일지, 지도") },
+		{ INVTEXT("{Bonds}"), LOCTEXT("Bonds", "호감도") },
+		{ INVTEXT("{Minimap}"), LOCTEXT("Minimap", "미니맵 켜고 끄기") },
 		{ INVTEXT("ESC"), LOCTEXT("Menu", "메뉴와 설정") }
 	};
 	for (const TPair<FText, FText>& Control : Controls)
 	{
-		AddKeyRow(*WidgetTree, *ControlColumn, Control.Key, Control.Value, 15, RootControlRowGap);
+		AddKeyRow(*WidgetTree, *ControlColumn, FRootKeys::Describe(Control.Key), Control.Value, 15, RootControlRowGap);
 	}
+}
+
+void URootGuideWidget::HandleKeysChanged()
+{
+	FillControls();
+
+	// 다음 틱에 할 일을 새로 써서 키 이름을 바꿈
+	CurrentStep = nullptr;
 }
 
 void URootGuideWidget::NativeConstruct()
@@ -199,7 +219,7 @@ void URootGuideWidget::ShowStep(const URootGuideComponent& Guide, const FRootGui
 	Guide.GetStepNumber(*CurrentStep, Number, Count);
 	StepTitle->SetText(FText::Format(LOCTEXT("StepTitle", "{0} {1}/{2}"),
 		URootGuideComponent::GetChapterName(CurrentStep->Chapter), FText::AsNumber(Number), FText::AsNumber(Count)));
-	StepKey->SetText(CurrentStep->Key);
+	StepKey->SetText(FRootKeys::Describe(CurrentStep->Key));
 	StepText->SetText(CurrentStep->Text);
 	StepPlate->SetVisibility(ESlateVisibility::HitTestInvisible);
 }
@@ -225,8 +245,12 @@ void URootGuideWidget::UpdateTarget(const URootGuideComponent& Guide)
 
 void URootGuideWidget::ToggleControls()
 {
-	const bool bVisible = ControlPlate->GetVisibility() != ESlateVisibility::Collapsed;
-	ControlPlate->SetVisibility(bVisible ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	ControlPlate->SetVisibility(IsShowingControls() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+}
+
+bool URootGuideWidget::IsShowingControls() const
+{
+	return ControlPlate->GetVisibility() != ESlateVisibility::Collapsed;
 }
 
 #undef LOCTEXT_NAMESPACE

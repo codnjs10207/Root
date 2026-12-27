@@ -1,7 +1,20 @@
 #include "Core/RootUserSettings.h"
 
+#include "Core/RootKeys.h"
 #include "CoreGlobals.h"
+#include "HAL/IConsoleManager.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
+
+namespace
+{
+	constexpr int32 RootBestQuality = 3;
+
+	// 품질 단계마다의 렌더링 비율. 0이면 엔진이 정함
+	constexpr float RootPresetScales[] = { 50.0f, 70.0f, 0.0f, 0.0f };
+
+	const FIntPoint RootSmallestWindow(1280, 720);
+}
 
 URootUserSettings& URootUserSettings::Get()
 {
@@ -13,12 +26,23 @@ URootUserSettings& URootUserSettings::Get()
 void URootUserSettings::SetToDefaults()
 {
 	Super::SetToDefaults();
-	ResetGameSettings();
+	ResetSound();
+	ResetPicture();
+	ResetControls();
+	ResetDisplay();
 }
 
 void URootUserSettings::ApplyNonResolutionSettings()
 {
 	Super::ApplyNonResolutionSettings();
+	if (GetRenderScale() <= 0.0f)
+	{
+		// 엔진은 0을 받으면 아무것도 하지 않아 전에 정한 비율이 남으므로 직접 지움
+		if (IConsoleVariable* ScreenPercentage = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")))
+		{
+			ScreenPercentage->Unset(ECVF_SetByScalability);
+		}
+	}
 	ApplyBackgroundVolume();
 }
 
@@ -27,7 +51,7 @@ void URootUserSettings::ApplyBackgroundVolume() const
 	FApp::SetUnfocusedVolumeMultiplier(bMuteInBackground ? 0.0f : 1.0f);
 }
 
-void URootUserSettings::ResetGameSettings()
+void URootUserSettings::ResetSound()
 {
 	MasterVolume = 0.8f;
 	MusicVolume = 0.6f;
@@ -36,10 +60,99 @@ void URootUserSettings::ResetGameSettings()
 	InterfaceVolume = 0.7f;
 	bMuteInBackground = true;
 	bDialogueVoice = true;
+}
+
+void URootUserSettings::ResetPicture()
+{
+	SetQualityPreset(RootBestQuality);
+	SetFrameRateLimit(0.0f);
+	SetVSyncEnabled(false);
+	bCameraShake = true;
+}
+
+void URootUserSettings::ResetControls()
+{
 	MouseSensitivity = 1.0f;
 	bInvertLook = false;
-	bCameraShake = true;
+	ChangedKeys.Empty();
+	FRootKeys::OnChanged().Broadcast();
+}
+
+void URootUserSettings::ResetDisplay()
+{
 	bShowMinimap = true;
+}
+
+int32 URootUserSettings::GetQualityPreset() const
+{
+	const int32 Levels[] =
+	{
+		GetViewDistanceQuality(), GetShadowQuality(), GetGlobalIlluminationQuality(), GetReflectionQuality(), GetAntiAliasingQuality(),
+		GetPostProcessingQuality(), GetTextureQuality(), GetVisualEffectQuality(), GetFoliageQuality(), GetShadingQuality()
+	};
+	for (const int32 Level : Levels)
+	{
+		if (Level != Levels[0])
+		{
+			return INDEX_NONE;
+		}
+	}
+	return FMath::Clamp(Levels[0], 0, RootBestQuality);
+}
+
+void URootUserSettings::SetQualityPreset(int32 Level)
+{
+	const int32 Preset = FMath::Clamp(Level, 0, RootBestQuality);
+	SetOverallScalabilityLevel(Preset);
+	SetRenderScale(RootPresetScales[Preset]);
+}
+
+TArray<FIntPoint> URootUserSettings::GetResolutions(EWindowMode::Type WindowMode)
+{
+	const FIntPoint Desktop = GetGameUserSettings()->GetDesktopResolution();
+	if (WindowMode == EWindowMode::WindowedFullscreen)
+	{
+		return { Desktop };
+	}
+
+	TArray<FIntPoint> Supported;
+	UKismetSystemLibrary::GetSupportedFullscreenResolutions(Supported);
+	TArray<FIntPoint> Resolutions;
+	for (const FIntPoint& Resolution : Supported)
+	{
+		// 모니터와 같은 크기의 창은 제목 줄이 화면 밖으로 나감
+		if (WindowMode == EWindowMode::Fullscreen || (Resolution.X < Desktop.X && Resolution.Y < Desktop.Y))
+		{
+			Resolutions.AddUnique(Resolution);
+		}
+	}
+	if (Resolutions.IsEmpty())
+	{
+		Resolutions.Add(WindowMode == EWindowMode::Fullscreen ? Desktop : RootSmallestWindow);
+	}
+	Resolutions.Sort([](const FIntPoint& Left, const FIntPoint& Right)
+	{
+		return Left.X != Right.X ? Left.X < Right.X : Left.Y < Right.Y;
+	});
+	return Resolutions;
+}
+
+void URootUserSettings::ApplyVideoMode(const FIntPoint& Resolution, EWindowMode::Type WindowMode)
+{
+	SetScreenResolution(Resolution);
+	SetFullscreenMode(WindowMode);
+
+	// 에디터 안의 Play에서는 값만 바꿈
+	if (!GIsEditor)
+	{
+		ApplyResolutionSettings(false);
+	}
+}
+
+void URootUserSettings::KeepVideoMode()
+{
+	ConfirmVideoMode();
+	SaveSettings();
 }
 
 void URootUserSettings::Commit()
@@ -47,11 +160,12 @@ void URootUserSettings::Commit()
 	// 에디터 안의 Play에서 적용하면 에디터 자체의 화면 품질이 바뀜
 	if (GIsEditor)
 	{
-		SaveSettings();
 		ApplyBackgroundVolume();
 	}
 	else
 	{
-		ApplySettings(false);
+		// 해상도까지 다시 적용하면 끌어서 늘려 둔 창의 크기가 되돌아감
+		ApplyNonResolutionSettings();
 	}
+	SaveSettings();
 }

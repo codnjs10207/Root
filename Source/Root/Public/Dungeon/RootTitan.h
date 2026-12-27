@@ -4,8 +4,13 @@
 #include "GameFramework/Actor.h"
 #include "RootTitan.generated.h"
 
+class ARootAirship;
+class ARootTitleSecrets;
+class UAnimSequenceBase;
 class UCameraComponent;
 class UMaterialInterface;
+class USceneComponent;
+class USkeletalMeshComponent;
 class USpotLightComponent;
 class UStaticMeshComponent;
 enum class ERootFace : uint8;
@@ -29,6 +34,10 @@ public:
 	// 타이틀 화면에서 거신을 천천히 비춤
 	void StartTitleShot();
 	void StopTitleShot();
+
+	// 타이틀 화면을 누름. Direction은 카메라에서 누른 곳을 향한 방향
+	// 비행선, 오두막, 거신, 하늘, 구름에 따라 다른 이스터에그가 나옴
+	void TouchTitle(const FVector& Direction);
 
 	// 이야기하는 동안 얼굴을 비추고, 표정이 바뀔 때마다 눈을 한 번 깜빡임
 	void StartTalk();
@@ -99,8 +108,27 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Titan")
 	FVector TitleShotTarget = FVector(-1270.0, 2720.0, -2700.0);
 
+	// 인사하는 주인공의 크기. 카메라가 멀어 크게 함
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	float GreeterScale = 3.8f;
+
+	// 달려 나오는 자리와 인사하는 자리. 농장 가운데에서 카메라 쪽 X, 화면의 오른쪽 Y, 위 Z
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector GreeterStart = FVector(500.0, -55.0, -560.0);
+
+	UPROPERTY(EditAnywhere, Category = "Titan")
+	FVector GreeterEnd = FVector(2500.0, -205.0, 60.0);
+
 private:
 	void MoveTitleCamera();
+	bool IsTouchingTitan(const FVector& Direction) const;
+
+	// 주인공이 농장 너머에서 달려와 손을 흔들고 돌아감
+	void GreetFromFarm();
+	bool DressGreeter();
+	void UpdateGreeter(float DeltaSeconds);
+	void SetGreeterActive(bool bActive);
+	void RemoveGreeter();
 
 	// Openness가 0이면 꺼진 눈, 1이면 그 표정대로 뜬 눈. 그 사이에서는 위아래로 눌린 모양으로 켜짐
 	void SetEyes(float Openness, ERootFace Face);
@@ -114,6 +142,39 @@ private:
 	bool bTitleShot = false;
 	bool bTalking = false;
 	float ShotElapsed = 0.0f;
+
+	// 타이틀 화면이 떠 있는 동안만 있는 비행선
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<ARootAirship>> TitleShips;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ARootTitleSecrets> TitleSecrets;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> GreeterRoot;
+
+	// 동작을 재생하는 숨긴 몸과, 그 자세를 따라 하는 보이는 몸
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> GreeterPose;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USkeletalMeshComponent> GreeterBody;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceBase> GreeterRunAnimation;
+
+	UPROPERTY()
+	TObjectPtr<UAnimSequenceBase> GreeterWaveAnimation;
+
+	// 멀리 있는 것처럼 안개가 낀 재질
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> GreeterMaterial;
+
+	// 나온 뒤의 시간. 음수면 없음
+	float GreetElapsed = -1.0f;
+
+	// 미리 그려 두는 남은 프레임 수
+	int32 GreeterWarmFrames = 0;
 
 	// 표정이 바뀌거나 눈을 깜빡이기 시작한 뒤의 시간(초)
 	float BlinkElapsed = 0.0f;

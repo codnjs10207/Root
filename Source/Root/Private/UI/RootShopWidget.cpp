@@ -13,6 +13,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Engine/Texture2D.h"
 #include "Inventory/RootItemData.h"
@@ -276,7 +277,7 @@ void URootShopWidget::ShowTab(ETab NewTab)
 		}
 		break;
 	case ETab::Furniture:
-		Say(ERootMerchantGesture::Show, LOCTEXT("FurnitureLine", "집이 허전하다고? 이것들을 들여놓아 보게.\n산 물건은 B 메뉴의 내 가구에서 꺼내면 되네."));
+		Say(ERootMerchantGesture::Show, FRootKeys::Describe(LOCTEXT("FurnitureLine", "집이 허전하다고? 이것들을 들여놓아 보게.\n산 물건은 건축 메뉴({Build})의 내 가구에서 꺼내면 되네.")));
 		break;
 	default:
 		Say(ERootMerchantGesture::Think, LOCTEXT("SellLine", "오, 팔 물건이 있나?\n두 번 눌러서 골라 보게. 값은 후하게 쳐 주지!"));
@@ -328,6 +329,8 @@ UPanelWidget* URootShopWidget::CreateRow(const FText& Name, const FText& Note, U
 	PlaceInRow(*Row, URootUIStyle::CreateImage(*WidgetTree, CoinTexture, RootShopCoinSize), 8.0f);
 	UTextBlock* PriceText = URootUIStyle::CreateText(*WidgetTree, FText::AsNumber(Price), 20);
 	URootUIStyle::ApplyTitle(*PriceText);
+	// 거친 붓으로는 작은 숫자가 읽히지 않음
+	URootUIStyle::ApplyText(*PriceText);
 	PlaceInRow(*Row, PriceText, 6.0f);
 	return Row;
 }

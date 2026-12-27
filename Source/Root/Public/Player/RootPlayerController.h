@@ -18,6 +18,7 @@ class URootPrologueWidget;
 class URootSleepComponent;
 class UUserWidget;
 struct FInputActionInstance;
+struct FRootSaveSummary;
 
 UCLASS()
 class ROOT_API ARootPlayerController : public APlayerController
@@ -49,6 +50,9 @@ public:
 
 	URootSleepComponent* GetSleepComponent() const { return SleepComponent; }
 
+	// 게임을 시작하기 전에는 nullptr
+	const URootGuideWidget* GetGuideWidget() const { return GuideWidget; }
+
 	void OpenBag();
 	void OpenMap();
 
@@ -68,11 +72,11 @@ public:
 	void OpenSystemMenu();
 	void OpenSettings();
 
-	// bHasSave면 이어 하기를 함께 보여 줌
-	void ShowTitle(bool bHasSave);
+	void ShowTitle();
 
-	// 타이틀에서 고른 대로 시작. 저장이 있는데 새로 시작하면 저장을 지우고 맵을 다시 엶
-	void LeaveTitle(bool bNewGame);
+	// 타이틀에서 고른 대로 시작. 타이틀 뒤에 불러 둔 세이브가 아니면 맵을 다시 엶
+	void StartNewGame(const FString& FarmName);
+	void ContinueGame(const FRootSaveSummary& Save);
 	void ShowGuide();
 	void ShowPrologue();
 
@@ -109,7 +113,7 @@ public:
 	UFUNCTION(Exec)
 	void NextWeather();
 
-	// 콘솔 명령. 이 맵의 저장을 지우고 처음부터 다시 시작
+	// 콘솔 명령. 지금 쓰는 세이브를 지우고 처음 화면으로 돌아감
 	UFUNCTION(Exec)
 	void ResetSave();
 
@@ -120,6 +124,10 @@ public:
 	// 콘솔 명령. 동력선을 모두 복구해 거신을 깨우는 테스트용
 	UFUNCTION(Exec)
 	void WakeTitan();
+
+	// 콘솔 명령. 모든 세이브가 함께 쓰는 도전과제를 처음으로 되돌리는 테스트용
+	UFUNCTION(Exec)
+	void ResetAchievements();
 
 	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
@@ -202,6 +210,10 @@ protected:
 
 private:
 	void CreateWidgets();
+
+	// 설정에서 정한 키로 입력을 다시 연결
+	void ApplyKeys();
+	void BindDirectKeys();
 	void FinishPassage();
 	void FinishVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice);
 
@@ -209,6 +221,7 @@ private:
 	bool LeaveClosedPlaza();
 	void OpenEndingWidget();
 
+	void LeaveTitle();
 	void ReopenLevel(const FString& Options = FString());
 
 	// HUD를 숨기고 카메라가 달린 액터의 눈으로 봄
@@ -219,6 +232,9 @@ private:
 
 	// 지금 있는 곳에 맞춰 배경음과 안개를 바꿈
 	void UpdateSurroundings();
+
+	// 새로 이룬 도전과제를 화면에 알림
+	void UpdateAchievements();
 	void ToggleControls();
 	void ToggleMinimap();
 	void ToggleBonds();
@@ -233,9 +249,13 @@ private:
 	// 대화 창에서 다음 말로 넘기거나 선물을 건넴
 	void HandleConfirmKey();
 
-	// 대화 창에서 스페이스바로 말을 넘김
+	// 대화 창에서 점프 키로 말을 넘김
 	void HandleSkipKeyPressed();
 	void HandleSkipKeyRepeated();
+
+	// DefaultMappingContext를 복사해 설정에서 정한 키로 바꾼 것
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> KeyContext;
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootHudWidget> HudWidget;

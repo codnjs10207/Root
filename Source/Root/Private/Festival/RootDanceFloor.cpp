@@ -1,5 +1,6 @@
 #include "Festival/RootDanceFloor.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Camera/PlayerCameraManager.h"
@@ -247,6 +248,7 @@ void ARootDanceFloor::EndDance()
 	{
 		RootGameState->GetAffinity()->Befriend(*Resident->GetData(), BondPoints);
 	}
+	URootAchievements::Report(*this, RootDeed::Dance);
 	Finish(*Visitor, FText::Format(LOCTEXT("Danced", "{0}|hpp(과,와) 춤을 추고 한결 가까워졌습니다"), Resident->GetData()->DisplayName));
 
 	if (!Resident->GetData()->AfterDanceLines.IsEmpty() && !PlayerController->IsModalOpen())

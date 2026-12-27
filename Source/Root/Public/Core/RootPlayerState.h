@@ -8,6 +8,7 @@
 class URootArmoryComponent;
 class URootBatteryComponent;
 class URootBuildableData;
+class URootCollectionComponent;
 class URootInventoryComponent;
 class URootLeisureComponent;
 class URootSkillComponent;
@@ -34,6 +35,8 @@ public:
 	URootArmoryComponent* GetArmory() const { return Armory; }
 
 	URootLeisureComponent* GetLeisure() const { return Leisure; }
+
+	URootCollectionComponent* GetCollection() const { return Collection; }
 
 	// 강화하지 않은 농사 도구는 0
 	int32 GetToolTier() const { return ToolTier; }
@@ -87,6 +90,9 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Leisure")
 	TObjectPtr<URootLeisureComponent> Leisure;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Collection")
+	TObjectPtr<URootCollectionComponent> Collection;
 
 private:
 	void SetCoins(int32 NewCoins);

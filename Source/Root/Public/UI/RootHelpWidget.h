@@ -19,9 +19,14 @@ protected:
 private:
 	void ShowTopic(int32 TopicIndex);
 
+	// 글 속의 키 이름을 새로 씀
+	void HandleKeysChanged();
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<URootButton>> TopicButtons;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> Page;
+
+	int32 ShownTopic = 0;
 };

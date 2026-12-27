@@ -56,6 +56,11 @@ URootVoyageWidget::URootVoyageWidget(const FObjectInitializer& ObjectInitializer
 	}
 }
 
+void URootVoyageWidget::SetDock(ARootSkyDock* NewDock)
+{
+	Dock = NewDock;
+}
+
 void URootVoyageWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();

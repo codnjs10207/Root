@@ -1,5 +1,6 @@
 #include "Festival/RootRaceTrack.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -238,6 +239,14 @@ void ARootRaceTrack::FinishRace()
 			FText::AsNumber(Place + 1), Racers[Ranking[Place]].Name));
 	}
 	const int32 Place = Ranking.Find(Chosen);
+	if (Place == 0)
+	{
+		URootAchievements::Report(*this, RootDeed::RaceWin);
+	}
+	else if (Place == Ranking.Num() - 1)
+	{
+		URootAchievements::Report(*this, RootDeed::LastPlace);
+	}
 	const int32 Coins = !IsDoneToday(*Player) && RankCoins.IsValidIndex(Place) ? RankCoins[Place] : 0;
 	if (Coins > 0)
 	{

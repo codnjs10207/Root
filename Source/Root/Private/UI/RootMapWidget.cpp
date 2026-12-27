@@ -145,6 +145,8 @@ void URootMapWidget::CreateSide(UVerticalBox& Column)
 			->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 		UTextBlock* CountText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 16);
 		URootUIStyle::ApplyTitle(*CountText);
+		// 거친 붓으로는 작은 숫자가 읽히지 않음
+		URootUIStyle::ApplyText(*CountText);
 		Row->AddChildToHorizontalBox(CountText);
 		TypeCounts.Add(CountText);
 

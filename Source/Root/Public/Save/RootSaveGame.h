@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Collection/RootCollectionComponent.h"
 #include "Combat/RootArmoryComponent.h"
 #include "Farming/RootFarmTile.h"
 #include "GameFramework/SaveGame.h"
@@ -79,6 +80,17 @@ class ROOT_API URootSaveGame : public USaveGame
 	GENERATED_BODY()
 
 public:
+	// 비어 있으면 처음 이름
+	UPROPERTY()
+	FString FarmName;
+
+	// 세계 표준시. 세이브가 하나뿐이던 때의 저장은 0
+	UPROPERTY()
+	FDateTime SavedAt = FDateTime(0);
+
+	UPROPERTY()
+	double PlaySeconds = 0.0;
+
 	UPROPERTY()
 	int32 CurrentDay = 1;
 
@@ -160,6 +172,9 @@ public:
 
 	UPROPERTY()
 	FRootLeisureState Leisure;
+
+	UPROPERTY()
+	FRootCollectionState Collection;
 
 	UPROPERTY()
 	TArray<FName> RestoredPowerIds;

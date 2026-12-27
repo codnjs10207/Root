@@ -1,15 +1,28 @@
 #include "Dungeon/RootTitan.h"
 
+#include "Animation/AnimSequenceBase.h"
+#include "Building/RootCabin.h"
 #include "Camera/CameraComponent.h"
+#include "Components/PointLightComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
 #include "Dungeon/RootPowerLine.h"
+#include "Dungeon/RootTitleSecrets.h"
+#include "Engine/Engine.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
+#include "GameFramework/Character.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Player/RootPlayerBody.h"
+#include "Resident/RootResidentAnimInstance.h"
 #include "Resident/RootResidentData.h"
+#include "Shop/RootAirship.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -70,6 +83,59 @@ namespace
 	constexpr float RootTitleSway = 350.0f;
 	constexpr float RootTitleSwayTime = 40.0f;
 
+	// 타이틀 화면의 빈 하늘에 떠 있는 비행선
+	struct FRootTitleShip
+	{
+		// 카메라에서 앞, 오른쪽, 위로 떨어진 거리
+		FVector Offset;
+		double Yaw;
+
+		// 천천히 오가는 거리와 한 번 오가는 시간
+		double DriftDistance;
+		double DriftTime;
+	};
+
+	const FRootTitleShip RootTitleShips[] = {
+		{FVector(12730.0, -757.0, -937.0), 118.0, 80.0, 46.0},
+		{FVector(55000.0, -740.0, 5800.0), 100.0, 300.0, 150.0},
+		{FVector(41000.0, -11500.0, 230.0), 108.0, 400.0, 120.0},
+	};
+
+	// 큰 비행선이 그늘져 새까맣지 않게 카메라 쪽에서 비추는 빛. 비행선에서 카메라 쪽으로 떨어진 거리와 높이
+	constexpr double RootShipLightReach = 1300.0;
+	constexpr double RootShipLightHeight = 500.0;
+	constexpr float RootShipLightIntensity = 200000.0f;
+	constexpr float RootShipLightRadius = 2600.0f;
+	const FLinearColor RootShipLightColor(1.0f, 0.93f, 0.85f);
+
+	// 비행선과 오두막의 가운데 높이(cm)와, 화면에서 이 각도(도) 안을 누르면 맞힌 것으로 봄
+	constexpr double RootShipCenterHeight = 250.0;
+	constexpr double RootShipTouchAngle = 2.1;
+	constexpr double RootCabinCenterHeight = 300.0;
+	constexpr double RootCabinTouchAngle = 1.2;
+
+	// 누른 곳이 거신인지 가리는 원기둥의 반지름
+	constexpr double RootTitanTouchRadius = 3300.0;
+
+	// 타이틀에서 인사하는 주인공이 달려오는(돌아가는) 시간, 손을 흔드는 시간, 처음에 두 번 뛰는 시간
+	constexpr float RootGreetRunTime = 2.3f;
+	constexpr float RootGreetWaveTime = 2.6f;
+	constexpr float RootGreetHopTime = 0.64f;
+	constexpr double RootGreetHopHeight = 75.0;
+	constexpr float RootGreetTurnSpeed = 14.0f;
+
+	// 1보다 클수록 멈추기 전과 뛰기 시작할 때 서서히 빨라지고 느려짐
+	constexpr float RootGreetEase = 1.4f;
+
+	// 타이틀이 뜰 때 보이지 않을 만큼 작게 미리 그려 두는 프레임 수와 크기
+	constexpr int32 RootGreetWarmFrames = 60;
+	constexpr double RootGreetWarmScale = 0.001;
+	constexpr double RootGreetWarmReach = 3000.0;
+
+	// 멀리 있을 때와 가까이 왔을 때의 안개
+	constexpr float RootGreetFarHaze = 0.24f;
+	constexpr float RootGreetNearHaze = 0.06f;
+
 	float GetEyeOpenness(float Time)
 	{
 		for (int32 Index = 1; Index < UE_ARRAY_COUNT(RootEyeKeys); ++Index)
@@ -122,6 +188,15 @@ ARootTitan::ARootTitan()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> EyeSmileMesh(TEXT("/Game/Root/Art/Environment/SM_TitanEyeSmile.SM_TitanEyeSmile"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BodyMaterial(TEXT("/Game/Root/Art/Environment/M_TitanBody.M_TitanBody"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowMaterial(TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> RunFinder(
+		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Jog/MF_Unarmed_Jog_Fwd.MF_Unarmed_Jog_Fwd"));
+	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> WaveFinder(
+		TEXT("/Game/Root/Art/Characters/RootPlayer/A_RootPlayer_Wave.A_RootPlayer_Wave"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GreeterMaterialFinder(
+		TEXT("/Game/Root/Art/Characters/RootPlayer/M_RootPlayer_Misty.M_RootPlayer_Misty"));
+	GreeterRunAnimation = RunFinder.Object;
+	GreeterWaveAnimation = WaveFinder.Object;
+	GreeterMaterial = GreeterMaterialFinder.Object;
 
 	const auto AddPart = [this](const FName Name, UStaticMesh* Mesh, UMaterialInterface* Material)
 	{
@@ -227,6 +302,30 @@ void ARootTitan::StartTitleShot()
 	bTitleShot = true;
 	ShotElapsed = 0.0f;
 	EndingCamera->SetFieldOfView(RootTitleFieldOfView);
+	for (int32 Index = TitleShips.Num(); Index < UE_ARRAY_COUNT(RootTitleShips); ++Index)
+	{
+		ARootAirship* Ship = GetWorld()->SpawnActor<ARootAirship>();
+		TitleShips.Add(Ship);
+		if (Ship && Index == 0)
+		{
+			UPointLightComponent* Light = NewObject<UPointLightComponent>(Ship);
+			Light->SetupAttachment(Ship->GetRootComponent());
+			Light->SetRelativeLocation(FRotator(0.0, 180.0 - RootTitleShips[Index].Yaw, 0.0).Vector() * RootShipLightReach
+				+ FVector(0.0, 0.0, RootShipLightHeight));
+			Light->SetLightColor(RootShipLightColor);
+			Light->SetIntensity(RootShipLightIntensity);
+			Light->SetAttenuationRadius(RootShipLightRadius);
+			Light->SetCastShadows(false);
+			Light->RegisterComponent();
+		}
+	}
+
+	if (!TitleSecrets)
+	{
+		TitleSecrets = GetWorld()->SpawnActor<ARootTitleSecrets>();
+	}
+
+	GreeterWarmFrames = RootGreetWarmFrames;
 	MoveTitleCamera();
 	SetActorTickEnabled(true);
 }
@@ -237,6 +336,20 @@ void ARootTitan::StopTitleShot()
 	{
 		bTitleShot = false;
 		SetActorTickEnabled(false);
+		for (ARootAirship* Ship : TitleShips)
+		{
+			if (Ship)
+			{
+				Ship->Destroy();
+			}
+		}
+		TitleShips.Empty();
+		if (TitleSecrets)
+		{
+			TitleSecrets->Destroy();
+			TitleSecrets = nullptr;
+		}
+		RemoveGreeter();
 	}
 }
 
@@ -286,6 +399,243 @@ void ARootTitan::MoveTitleCamera()
 	const FVector Side = FVector::CrossProduct(FVector::UpVector, TitleShotTarget - TitleShotLocation).GetSafeNormal();
 	const FVector Location = TitleShotLocation + Side * RootTitleSway * FMath::Sin(ShotElapsed * UE_TWO_PI / RootTitleSwayTime);
 	EndingCamera->SetRelativeLocationAndRotation(Location, (TitleShotTarget - Location).Rotation());
+
+	// 카메라가 흔들려도 버튼과 거신 사이에 머무르도록 카메라를 따라감
+	const FTransform Camera = EndingCamera->GetComponentTransform();
+	if (TitleSecrets)
+	{
+		TitleSecrets->SetActorLocationAndRotation(Camera.GetLocation(), Camera.GetRotation());
+	}
+	for (int32 Index = 0; Index < TitleShips.Num(); ++Index)
+	{
+		if (ARootAirship* Ship = TitleShips[Index])
+		{
+			const FRootTitleShip& Info = RootTitleShips[Index];
+			const double Drift = Info.DriftDistance * FMath::Sin(ShotElapsed * UE_TWO_PI / Info.DriftTime);
+			Ship->SetActorLocationAndRotation(
+				Camera.TransformPositionNoScale(Info.Offset + FVector(0.0, Drift, 0.0)),
+				FRotator(0.0, Camera.Rotator().Yaw + Info.Yaw, 0.0));
+		}
+	}
+}
+
+bool ARootTitan::IsTouchingTitan(const FVector& Direction) const
+{
+	// 타이틀 카메라는 거신의 바깥에 있으므로 원기둥의 앞면에 닿는 높이만 보면 됨
+	const FTransform& Titan = GetActorTransform();
+	const FVector Start = Titan.InverseTransformPositionNoScale(EndingCamera->GetComponentLocation());
+	const FVector Ray = Titan.InverseTransformVectorNoScale(Direction);
+	const double Speed = Ray.SizeSquared2D();
+	if (Speed <= UE_DOUBLE_SMALL_NUMBER)
+	{
+		return false;
+	}
+
+	const double Closest = -(Start.X * Ray.X + Start.Y * Ray.Y) / Speed;
+	const double Reach = FMath::Square(RootTitanTouchRadius) - (Start + Ray * Closest).SizeSquared2D();
+	return Closest > 0.0 && Reach > 0.0 && Start.Z + Ray.Z * (Closest - FMath::Sqrt(Reach / Speed)) < 0.0;
+}
+
+void ARootTitan::TouchTitle(const FVector& Direction)
+{
+	if (!bTitleShot || !TitleSecrets)
+	{
+		return;
+	}
+
+	const FVector Camera = EndingCamera->GetComponentLocation();
+	const auto IsNear = [&Camera, &Direction](const FVector& Target, double Angle)
+	{
+		return FVector::DotProduct((Target - Camera).GetSafeNormal(), Direction) > FMath::Cos(FMath::DegreesToRadians(Angle));
+	};
+
+	if (ARootAirship* Ship = TitleShips.IsEmpty() ? nullptr : TitleShips[0].Get())
+	{
+		const FVector Center = Ship->GetActorLocation() + FVector(0.0, 0.0, RootShipCenterHeight);
+		if (IsNear(Center, RootShipTouchAngle))
+		{
+			Ship->Cheer();
+			TitleSecrets->ReleaseLanterns(Center);
+			return;
+		}
+	}
+
+	const TActorIterator<ARootCabin> Cabin(GetWorld());
+	if (Cabin && IsNear(Cabin->GetActorLocation() + FVector(0.0, 0.0, RootCabinCenterHeight), RootCabinTouchAngle))
+	{
+		TitleSecrets->LightCabin();
+	}
+	else if (IsTouchingTitan(Direction))
+	{
+		GreetFromFarm();
+	}
+	else if (Direction.Z > 0.0)
+	{
+		TitleSecrets->DropStars();
+	}
+	else
+	{
+		TitleSecrets->TouchCloud(Direction);
+	}
+}
+
+bool ARootTitan::DressGreeter()
+{
+	if (GreeterRoot)
+	{
+		return true;
+	}
+
+	// 지금 주인공의 몸을 그대로 빌림
+	const APlayerController* PlayerController = GetWorld()->GetFirstPlayerController();
+	const ACharacter* Player = PlayerController ? Cast<ACharacter>(PlayerController->GetPawn()) : nullptr;
+	USkeletalMeshComponent* Source = Player ? RootPlayerBody::FindVisible(*Player) : nullptr;
+	if (!Source || !Source->GetSkeletalMeshAsset() || !GreeterRunAnimation || !GreeterWaveAnimation)
+	{
+		return false;
+	}
+
+	GreeterRoot = NewObject<USceneComponent>(this);
+	GreeterRoot->SetupAttachment(Head);
+	GreeterRoot->RegisterComponent();
+	GreeterRoot->SetRelativeScale3D(FVector(RootGreetWarmScale));
+
+	const auto AddBody = [this](const USkeletalMeshComponent& Model, USceneComponent& Parent, const FTransform& Transform)
+	{
+		USkeletalMeshComponent* Body = NewObject<USkeletalMeshComponent>(this);
+		Body->SetupAttachment(&Parent);
+		Body->SetRelativeTransform(Transform);
+		Body->SetCollisionProfileName(TEXT("NoCollision"));
+		Body->SetCastShadow(false);
+		Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+		Body->SetSkeletalMeshAsset(Model.GetSkeletalMeshAsset());
+		return Body;
+	};
+
+	const USkeletalMeshComponent& Mannequin = *Player->GetMesh();
+	GreeterPose = AddBody(Mannequin, *GreeterRoot,
+		FTransform(Mannequin.GetRelativeRotation(), FVector::ZeroVector, Mannequin.GetRelativeScale3D()));
+	GreeterPose->SetAnimInstanceClass(URootResidentAnimInstance::StaticClass());
+	GreeterPose->RegisterComponent();
+
+	// 보이는 몸의 애니메이션은 붙어 있는 부모의 자세를 따라 함
+	GreeterBody = GreeterPose;
+	if (Source != &Mannequin)
+	{
+		GreeterPose->SetVisibility(false);
+		GreeterBody = AddBody(*Source, *GreeterPose, Source->GetRelativeTransform());
+		GreeterBody->SetAnimInstanceClass(Source->GetAnimClass());
+		GreeterBody->RegisterComponent();
+	}
+	for (int32 Index = 0; Index < GreeterBody->GetNumMaterials(); ++Index)
+	{
+		GreeterBody->SetMaterial(Index, GreeterMaterial);
+	}
+	return true;
+}
+
+void ARootTitan::GreetFromFarm()
+{
+	if (bTitleShot && GreetElapsed < 0.0f && DressGreeter())
+	{
+		GreeterWarmFrames = 0;
+		GreeterBody->SetForcedLOD(0);
+		GreetElapsed = 0.0f;
+		GreeterRoot->SetRelativeScale3D(FVector(GreeterScale));
+		SetGreeterActive(true);
+		UpdateGreeter(0.0f);
+	}
+}
+
+void ARootTitan::SetGreeterActive(bool bActive)
+{
+	GreeterBody->SetVisibility(bActive);
+	GreeterBody->SetComponentTickEnabled(bActive);
+	GreeterPose->SetComponentTickEnabled(bActive);
+}
+
+void ARootTitan::RemoveGreeter()
+{
+	GreetElapsed = -1.0f;
+	if (GreeterRoot)
+	{
+		if (GreeterBody != GreeterPose)
+		{
+			GreeterBody->DestroyComponent();
+		}
+		GreeterPose->DestroyComponent();
+		GreeterRoot->DestroyComponent();
+		GreeterRoot = nullptr;
+		GreeterPose = nullptr;
+		GreeterBody = nullptr;
+	}
+}
+
+void ARootTitan::UpdateGreeter(float DeltaSeconds)
+{
+	if (GreetElapsed < 0.0f || !GreeterRoot)
+	{
+		return;
+	}
+
+	const float LeaveTime = RootGreetRunTime + RootGreetWaveTime;
+	GreetElapsed += DeltaSeconds;
+	if (GreetElapsed >= LeaveTime + RootGreetRunTime)
+	{
+		GreetElapsed = -1.0f;
+		SetGreeterActive(false);
+		return;
+	}
+
+	// 메모리 정리가 움직이는 도중에 끼어들지 않게 끝난 뒤로 미룸
+	GEngine->DelayGarbageCollection();
+
+	// 카메라에서 본 방향으로 자리를 정함
+	const FVector Toward = TitleShotLocation.GetSafeNormal2D();
+	const FVector Right = FVector::CrossProduct(FVector::UpVector, -Toward);
+	const auto Place = [&Toward, &Right](const FVector& Offset)
+	{
+		return Toward * Offset.X + Right * Offset.Y + FVector::UpVector * Offset.Z;
+	};
+	const FVector Start = Place(GreeterStart);
+	const FVector End = Place(GreeterEnd);
+
+	const bool bArriving = GreetElapsed < RootGreetRunTime;
+	const bool bLeaving = GreetElapsed >= LeaveTime;
+
+	// 0은 달려 나오는 자리, 1은 인사하는 자리
+	float Progress = 1.0f;
+	FVector Facing = Toward;
+	if (bArriving)
+	{
+		Progress = 1.0f - FMath::Pow(1.0f - GreetElapsed / RootGreetRunTime, RootGreetEase);
+		Facing = End - Start;
+	}
+	else if (bLeaving)
+	{
+		Progress = 1.0f - FMath::Pow((GreetElapsed - LeaveTime) / RootGreetRunTime, RootGreetEase);
+		Facing = Start - End;
+	}
+
+	FVector Location = FMath::Lerp(Start, End, Progress);
+	const float WaveElapsed = GreetElapsed - RootGreetRunTime;
+	if (WaveElapsed >= 0.0f && WaveElapsed < RootGreetHopTime)
+	{
+		Location.Z += RootGreetHopHeight * FMath::Abs(FMath::Sin(WaveElapsed / RootGreetHopTime * UE_TWO_PI));
+	}
+
+	const FRotator Rotation(0.0, Facing.Rotation().Yaw, 0.0);
+	GreeterRoot->SetRelativeLocation(Location);
+	GreeterRoot->SetRelativeRotation(GreetElapsed > 0.0f
+		? FMath::RInterpTo(GreeterRoot->GetRelativeRotation(), Rotation, DeltaSeconds, RootGreetTurnSpeed) : Rotation);
+
+	GreeterBody->SetScalarParameterValueOnMaterials(TEXT("Haze"), FMath::Lerp(RootGreetFarHaze, RootGreetNearHaze, Progress));
+	GreeterBody->SetScalarParameterValueOnMaterials(TEXT("GroundZ"), GreeterRoot->GetComponentLocation().Z);
+
+	if (URootResidentAnimInstance* Animation = Cast<URootResidentAnimInstance>(GreeterPose->GetAnimInstance()))
+	{
+		Animation->Play(bArriving || bLeaving ? GreeterRunAnimation : GreeterWaveAnimation, true);
+	}
 }
 
 void ARootTitan::Tick(float DeltaSeconds)
@@ -303,6 +653,20 @@ void ARootTitan::Tick(float DeltaSeconds)
 	if (bTitleShot)
 	{
 		MoveTitleCamera();
+
+		// 처음 눌렀을 때 멈칫하지 않도록 인사하는 몸을 미리 만들어 그려 둔 뒤 숨김
+		// 작게 그리면 가장 단순한 LOD만 쓰이므로 프레임마다 1~4로 바꿔 모두 그림. 0이면 원래대로 저절로 고름
+		if (GreeterWarmFrames > 0 && DressGreeter())
+		{
+			// 거신에 가려지면 그려지지 않으므로 카메라 바로 앞에 둠
+			GreeterRoot->SetWorldLocation(EndingCamera->GetComponentLocation() + EndingCamera->GetForwardVector() * RootGreetWarmReach);
+			GreeterBody->SetForcedLOD(--GreeterWarmFrames > 0 ? GreeterWarmFrames % 4 + 1 : 0);
+			if (GreeterWarmFrames == 0)
+			{
+				SetGreeterActive(false);
+			}
+		}
+		UpdateGreeter(DeltaSeconds);
 		return;
 	}
 

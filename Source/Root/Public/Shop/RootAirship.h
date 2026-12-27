@@ -20,6 +20,9 @@ public:
 	// 상인이 떠나면 모습을 감추고 움직임도 멈춤
 	void SetPresent(bool bPresent);
 
+	// 잠깐 떠오르며 프로펠러를 빠르게 돌림. 이미 떠오르는 중이면 그대로 둠
+	void Cheer() { CheerElapsed = FMath::Max(CheerElapsed, 0.0f); }
+
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Airship")
 	TObjectPtr<USceneComponent> SceneRoot;
@@ -45,5 +48,8 @@ protected:
 
 private:
 	float SwayTime = 0.0f;
+
+	// Cheer를 부른 뒤의 시간(초). 음수면 평소대로 떠 있음
+	float CheerElapsed = -1.0f;
 	float PropellerAngle = 0.0f;
 };

@@ -1,5 +1,6 @@
 #include "Leisure/RootTreatCounter.h"
 
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Leisure/RootSitComponent.h"
 #include "Player/RootCharacter.h"
@@ -32,7 +33,7 @@ void ARootTreatCounter::BuildMenu(URootMenuWidget& Menu, ARootCharacter& Visitor
 	Menu.AddText(ResultText);
 	if (bHolding)
 	{
-		Menu.AddText(LOCTEXT("Holding", "손에 든 것을 먼저 드세요. 의자에 앉아 E 키를 누르면 됩니다."));
+		Menu.AddText(FRootKeys::Describe(LOCTEXT("Holding", "손에 든 것을 먼저 드세요. 의자에 앉아 {Interact} 키를 누르면 됩니다.")));
 	}
 	else if (bDrunkToday && Treats.ContainsByPredicate([](const FRootTreat& Treat) { return Treat.Tea != ERootTea::None; }))
 	{

@@ -4,6 +4,7 @@
 #include "Building/RootBuilding.h"
 #include "Building/RootCabinInterior.h"
 #include "Building/RootRelocation.h"
+#include "Collection/RootCollectionComponent.h"
 #include "Combat/RootArmoryComponent.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
@@ -27,6 +28,7 @@
 #include "Quest/RootQuestComponent.h"
 #include "Resident/RootAffinityComponent.h"
 #include "Save/RootSaveGame.h"
+#include "Save/RootSaveSlots.h"
 #include "Weather/RootWeatherData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogRootSave, Log, All);
@@ -51,7 +53,7 @@ namespace
 
 bool URootSaveSubsystem::LoadProgress()
 {
-	const FString SlotName = GetSlotName();
+	const FString SlotName = URootSaveSlots::Get(*this).GetSlotName();
 	if (!UGameplayStatics::DoesSaveGameExist(SlotName, RootSaveUserIndex))
 	{
 		return false;
@@ -64,6 +66,9 @@ bool URootSaveSubsystem::LoadProgress()
 		UE_LOG(LogRootSave, Error, TEXT("Failed to load save slot %s. Starting a new game."), *SlotName);
 		return false;
 	}
+
+	bLoaded = true;
+	SavedPlaySeconds = SaveGame->PlaySeconds;
 
 	// 온실이 주변 타일을 찾기 전에 농장부터 옮긴 자리로 보냄
 	MovedActors = SaveGame->MovedActors;
@@ -115,6 +120,7 @@ bool URootSaveSubsystem::LoadProgress()
 
 	if (ARootPlayerState* RootPlayerState = GetLocalPlayerState())
 	{
+		RootPlayerState->GetCollection()->RestoreState(SaveGame->Collection);
 		RootPlayerState->GetInventory()->RestoreSlots(SaveGame->InventorySlots);
 		RootPlayerState->RestoreCoins(SaveGame->Coins);
 		RootPlayerState->RestoreFurniture(SaveGame->OwnedFurniture);
@@ -196,6 +202,11 @@ bool URootSaveSubsystem::LoadProgress()
 		ARootItemPickup::SpawnDropAt(GetWorld(), Drop.Stack, Drop.Location);
 	}
 
+	if (const ARootPlayerState* RootPlayerState = GetLocalPlayerState())
+	{
+		RootPlayerState->GetCollection()->AddEverythingOwned();
+	}
+
 	UE_LOG(LogRootSave, Log, TEXT("Loaded %s (day %d)."), *SlotName, SaveGame->CurrentDay);
 	return true;
 }
@@ -209,7 +220,11 @@ void URootSaveSubsystem::SaveProgress()
 		return;
 	}
 
+	const URootSaveSlots& Slots = URootSaveSlots::Get(*this);
 	URootSaveGame* SaveGame = NewObject<URootSaveGame>();
+	SaveGame->FarmName = Slots.GetFarmName();
+	SaveGame->SavedAt = FDateTime::UtcNow();
+	SaveGame->PlaySeconds = GetPlaySeconds();
 	SaveGame->CurrentDay = RootGameState->GetCurrentDay();
 	SaveGame->MinuteOfDay = RootGameState->GetMinuteOfDay();
 	SaveGame->WorldSeed = RootGameState->GetWorldSeed();
@@ -243,6 +258,7 @@ void URootSaveSubsystem::SaveProgress()
 	SaveGame->SettledRegion = RootGameState->GetSettledRegion();
 	SaveGame->Skills = RootPlayerState->GetSkills()->GetState();
 	SaveGame->Leisure = RootPlayerState->GetLeisure()->GetState();
+	SaveGame->Collection = RootPlayerState->GetCollection()->GetState();
 	SaveGame->RemainingCounts = RemainingCounts;
 	SaveGame->MovedActors = MovedActors;
 
@@ -305,7 +321,7 @@ void URootSaveSubsystem::SaveProgress()
 		}
 	}
 
-	const FString SlotName = GetSlotName();
+	const FString SlotName = Slots.GetSlotName();
 	if (UGameplayStatics::SaveGameToSlot(SaveGame, SlotName, RootSaveUserIndex))
 	{
 		UE_LOG(LogRootSave, Log, TEXT("Saved %s (day %d)."), *SlotName, SaveGame->CurrentDay);
@@ -318,12 +334,18 @@ void URootSaveSubsystem::SaveProgress()
 
 void URootSaveSubsystem::DeleteProgress()
 {
-	UGameplayStatics::DeleteGameInSlot(GetSlotName(), RootSaveUserIndex);
+	URootSaveSlots& Slots = URootSaveSlots::Get(*this);
+	Slots.Delete(Slots.GetNumber());
 }
 
-bool URootSaveSubsystem::HasProgress() const
+void URootSaveSubsystem::StartPlayTime()
 {
-	return UGameplayStatics::DoesSaveGameExist(GetSlotName(), RootSaveUserIndex);
+	PlayStartTime = GetWorld()->GetTimeSeconds();
+}
+
+double URootSaveSubsystem::GetPlaySeconds() const
+{
+	return SavedPlaySeconds + (PlayStartTime >= 0.0 ? GetWorld()->GetTimeSeconds() - PlayStartTime : 0.0);
 }
 
 void URootSaveSubsystem::RecordRemaining(const AActor* Source, int32 RemainingCount)
@@ -355,11 +377,6 @@ void URootSaveSubsystem::RestoreMovedActors()
 	{
 		RootRelocation::MoveTo(*Target, MovedActors[GetMoveKey(*Target)]);
 	}
-}
-
-FString URootSaveSubsystem::GetSlotName() const
-{
-	return FString::Printf(TEXT("Root_%s"), *UGameplayStatics::GetCurrentLevelName(this, true));
 }
 
 ARootPlayerState* URootSaveSubsystem::GetLocalPlayerState() const

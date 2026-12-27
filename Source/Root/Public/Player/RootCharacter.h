@@ -45,6 +45,7 @@ public:
 
 	virtual void PossessedBy(AController* NewController) override;
 	virtual void TeleportSucceeded(bool bIsATest) override;
+	virtual void OnJumped_Implementation() override;
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void DisableInput(APlayerController* PlayerController) override;
 

@@ -11,6 +11,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Core/RootKeys.h"
 #include "InputCoreTypes.h"
 #include "UI/RootUIStyle.h"
 
@@ -117,7 +118,7 @@ void URootWindUpWidget::StartTurn()
 	ZoneCenter = FMath::FRandRange(0.35f, 0.8f);
 	CastChecked<UCanvasPanelSlot>(Zone->Slot)->SetPosition(FVector2D(RootWindBarSize.X * ZoneCenter, 0.0));
 	CountText->SetText(FText::Format(LOCTEXT("Count", "태엽 감기 {0} / {1}"), FText::AsNumber(Turn + 1), FText::AsNumber(RootWindTurns)));
-	HintText->SetText(LOCTEXT("Hint", "바늘이 초록 칸에 왔을 때  E"));
+	HintText->SetText(FRootKeys::Describe(LOCTEXT("Hint", "바늘이 초록 칸에 왔을 때  {Interact}")));
 }
 
 float URootWindUpWidget::GetNeedlePosition() const
@@ -189,7 +190,7 @@ FReply URootWindUpWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, c
 FReply URootWindUpWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::E || Key == EKeys::SpaceBar || Key == EKeys::Enter)
+	if (Key == FRootKeys::Get(ERootKey::Interact) || Key == EKeys::SpaceBar || Key == EKeys::Enter)
 	{
 		if (!InKeyEvent.IsRepeat())
 		{

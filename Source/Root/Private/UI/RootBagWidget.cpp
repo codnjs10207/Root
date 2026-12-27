@@ -1,5 +1,6 @@
 #include "UI/RootBagWidget.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Building/RootTreasureChest.h"
@@ -239,7 +240,9 @@ void URootBagWidget::ThrowAway(int32 SlotIndex)
 	const ARootPlayerState* Holder = GetHolder();
 	if (Holder && Holder->GetInventory()->GetSlots().IsValidIndex(SlotIndex))
 	{
-		Holder->GetInventory()->TakeFromSlot(SlotIndex, Holder->GetInventory()->GetSlots()[SlotIndex].Count);
+		const int32 Count = Holder->GetInventory()->GetSlots()[SlotIndex].Count;
+		Holder->GetInventory()->TakeFromSlot(SlotIndex, Count);
+		URootAchievements::Report(*this, RootDeed::ThrowAway, Count);
 		URootAudioSubsystem::Play(this, ERootSound::Button);
 	}
 }

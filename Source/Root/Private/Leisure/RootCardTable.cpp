@@ -1,5 +1,6 @@
 #include "Leisure/RootCardTable.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "UI/RootMenuWidget.h"
@@ -59,6 +60,10 @@ void ARootCardTable::Draw(ARootCharacter& Visitor, int32 Index)
 		}
 	}
 	const int32 Coins = Shuffled[Index];
+	if (Coins == 0)
+	{
+		URootAchievements::Report(*this, RootDeed::DrawJoker);
+	}
 	Finish(Visitor, FText::Format(LOCTEXT("Result", "뽑은 카드는 {0}!\n나머지 카드는 {1}이었습니다.\n카드는 내일 다시 섞습니다."), Describe(Coins),
 		FText::Join(LOCTEXT("And", ", "), Others)), Coins);
 }

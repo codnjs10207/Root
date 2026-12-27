@@ -159,7 +159,7 @@ void ARootRelicStand::AddExhibit(ARootPlayerController& Visitor, URootItemData& 
 	if (Relic.ExhibitReplica)
 	{
 		RootPlayerState->AddFurniture(Relic.ExhibitReplica, 1);
-		Reward = FText::Format(LOCTEXT("Replica", "{0}\n집에 놓을 수 있는 모형도 받았습니다. B 메뉴의 내 가구에 있습니다."), Reward);
+		Reward = FText::Format(LOCTEXT("Replica", "{0}\n집에 놓을 수 있는 모형도 받았습니다. 건축 메뉴의 내 가구에 있습니다."), Reward);
 	}
 
 	const FText Milestone = GrantMilestone(Visitor, RootGameState->GetExhibits().Num());

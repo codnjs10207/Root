@@ -1,5 +1,6 @@
 #include "Festival/RootHarvestContest.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Building/RootBuildableData.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
@@ -113,6 +114,10 @@ void ARootHarvestContest::Judge(ARootCharacter& Visitor)
 
 	const int32 Place = Results.IndexOfByPredicate([](const FResult& Result) { return Result.bOwn; });
 	const int32 Coins = RankCoins.IsValidIndex(Place) ? RankCoins[Place] : 0;
+	if (Place == 0)
+	{
+		URootAchievements::Report(*this, RootDeed::ContestWin);
+	}
 	TArray<FText> Rows;
 	for (int32 Index = 0; Index < Results.Num(); ++Index)
 	{

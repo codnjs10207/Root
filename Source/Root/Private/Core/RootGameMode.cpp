@@ -1,5 +1,6 @@
 #include "Core/RootGameMode.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Combat/RootArmoryComponent.h"
 #include "Combat/RootHealthComponent.h"
 #include "Combat/RootWeaponData.h"
@@ -24,6 +25,7 @@
 #include "Quest/RootErrandComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Resident/RootAffinityComponent.h"
+#include "Save/RootSaveSlots.h"
 #include "Save/RootSaveSubsystem.h"
 #include "Weather/RootWeatherData.h"
 
@@ -68,6 +70,14 @@ void ARootGameMode::StartPlay()
 {
 	Super::StartPlay();
 
+	// 타이틀에서 세이브를 고르고 맵을 다시 연 때에는 고른 것을 그대로 씀
+	const bool bSkipTitle = UGameplayStatics::HasOption(OptionsString, ARootPlayerController::SkipTitleOption);
+	URootSaveSlots& SaveSlots = URootSaveSlots::Get(*this);
+	if (!bSkipTitle || !SaveSlots.IsSelected())
+	{
+		SaveSlots.EnsureSelection();
+	}
+
 	const bool bLoaded = GetWorld()->GetSubsystem<URootSaveSubsystem>()->LoadProgress();
 	if (ARootGameState* RootGameState = GetGameState<ARootGameState>())
 	{
@@ -84,8 +94,7 @@ void ARootGameMode::StartPlay()
 	}
 	GrantStartingWeapon();
 
-	// 타이틀에서 새로 시작을 골라 맵을 다시 연 때에는 바로 이야기로 넘어감
-	const bool bStartNow = !bShowTitle || UGameplayStatics::HasOption(OptionsString, ARootPlayerController::SkipTitleOption);
+	const bool bStartNow = !bShowTitle || bSkipTitle;
 	for (FConstPlayerControllerIterator It = GetWorld()->GetPlayerControllerIterator(); It; ++It)
 	{
 		ARootPlayerController* PlayerController = Cast<ARootPlayerController>(It->Get());
@@ -96,7 +105,7 @@ void ARootGameMode::StartPlay()
 
 		if (!bStartNow)
 		{
-			PlayerController->ShowTitle(bLoaded);
+			PlayerController->ShowTitle();
 		}
 		else if (!bLoaded)
 		{
@@ -271,6 +280,12 @@ void ARootGameMode::HandlePlayerDefeated(AController* Player)
 	if (!RootCharacter || !RootPlayerState)
 	{
 		return;
+	}
+
+	URootAchievements::Report(*this, RootDeed::Defeated);
+	if (RootPlayerState->GetCoins() == 0)
+	{
+		URootAchievements::Report(*this, RootDeed::DefeatedBroke);
 	}
 
 	const int32 LostCoins = FMath::FloorToInt32(RootPlayerState->GetCoins() * DefeatCoinLossRatio);

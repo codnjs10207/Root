@@ -1,5 +1,6 @@
 #include "Combat/RootBoilerBoss.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Combat/RootBee.h"
 #include "Combat/RootFireball.h"
 #include "Combat/RootHealthComponent.h"
@@ -198,6 +199,10 @@ void ARootBoilerBoss::UpdateFight()
 		if (!bFighting)
 		{
 			NextFireballTime = Now + FireballInterval * 0.5f;
+
+			const URootAchievements& Achievements = URootAchievements::Get(*this);
+			HitsBeforeFight = Achievements.GetDeedCount(RootDeed::TakeHit);
+			DashesBeforeFight = Achievements.GetDeedCount(RootDeed::Dash);
 		}
 		bFighting = true;
 		LastSeenTime = Now;
@@ -333,6 +338,19 @@ void ARootBoilerBoss::HandleDepleted(AController* Killer)
 		ARootEffect::Spawn(this, ERootEffect::Break, GetActorTransform().TransformPosition(Offset));
 	}
 	URootCameraShake::Shake(this, 0.8f);
+
+	if (bFighting)
+	{
+		const URootAchievements& Achievements = URootAchievements::Get(*this);
+		if (Achievements.GetDeedCount(RootDeed::TakeHit) == HitsBeforeFight)
+		{
+			URootAchievements::Report(*this, RootDeed::FlawlessBoss);
+		}
+		if (Achievements.GetDeedCount(RootDeed::Dash) == DashesBeforeFight)
+		{
+			URootAchievements::Report(*this, RootDeed::DashlessBoss);
+		}
+	}
 
 	Super::HandleDepleted(Killer);
 }

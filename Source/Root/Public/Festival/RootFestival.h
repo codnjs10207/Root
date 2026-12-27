@@ -20,7 +20,7 @@ enum class ERootFestival : uint8
 namespace RootFestival
 {
 	// 축제와 축제 사이의 날 수
-	constexpr int32 Interval = 14;
+	constexpr int32 Interval = 28;
 
 	// 며칠 전부터 배너와 포스터로 알리는지
 	constexpr int32 NoticeDays = 7;

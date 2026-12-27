@@ -1,5 +1,6 @@
 #include "DayCycle/RootSleepComponent.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/UserWidget.h"
 #include "Combat/RootHealthComponent.h"
@@ -21,6 +22,10 @@ namespace
 {
 	// 다른 UI를 모두 덮는 순서
 	constexpr int32 RootSleepWidgetZOrder = 100;
+
+	// 도전과제에서 낮잠으로 보는 시각(분). 10시부터 16시까지
+	constexpr float RootNapStartMinute = 600.0f;
+	constexpr float RootNapEndMinute = 960.0f;
 }
 
 URootSleepComponent::URootSleepComponent()
@@ -39,6 +44,12 @@ void URootSleepComponent::StartSleep()
 	}
 
 	PlayerController->CloseModal();
+
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	if (RootGameState && FMath::IsWithin(RootGameState->GetMinuteOfDay(), RootNapStartMinute, RootNapEndMinute))
+	{
+		URootAchievements::Report(*this, RootDeed::DayNap);
+	}
 
 	bSleeping = true;
 	bMorningCame = false;

@@ -24,6 +24,10 @@ namespace
 		{TEXT("RightPropeller"), false, FVector(-14.0f, 160.0f, 482.0f), 90.0f, 1.0f},
 		{TEXT("LeftPropeller"), false, FVector(-14.0f, -160.0f, 482.0f), -90.0f, 1.0f},
 	};
+
+	constexpr float RootCheerTime = 4.0f;
+	constexpr float RootCheerHeight = 90.0f;
+	constexpr float RootCheerSpin = 5.0f;
 }
 
 ARootAirship::ARootAirship()
@@ -73,11 +77,26 @@ void ARootAirship::Tick(float DeltaTime)
 
 	SwayTime = FMath::Fmod(SwayTime + DeltaTime, BobPeriod);
 	const float Phase = SwayTime / BobPeriod * UE_TWO_PI;
-	Hull->SetRelativeLocationAndRotation(
-		FVector(0.0f, 0.0f, FMath::Sin(Phase) * BobHeight),
-		FRotator(FMath::Cos(Phase) * 0.8f, 0.0f, FMath::Sin(Phase) * 1.4f));
 
-	PropellerAngle = FMath::Fmod(PropellerAngle + PropellerSpeed * DeltaTime, 360.0f);
+	float Cheer = 0.0f;
+	float Tilt = 0.0f;
+	if (CheerElapsed >= 0.0f)
+	{
+		CheerElapsed += DeltaTime;
+
+		// 제곱해서 떠오르기 시작할 때와 내려앉을 때 덜컥거리지 않게 함
+		Cheer = FMath::Square(FMath::Sin(FMath::Min(CheerElapsed / RootCheerTime, 1.0f) * UE_PI));
+		Tilt = 3.0f * FMath::Sin(CheerElapsed * 9.0f) * FMath::Exp(-CheerElapsed * 2.0f);
+		if (CheerElapsed >= RootCheerTime)
+		{
+			CheerElapsed = -1.0f;
+		}
+	}
+	Hull->SetRelativeLocationAndRotation(
+		FVector(0.0f, 0.0f, FMath::Sin(Phase) * BobHeight + Cheer * RootCheerHeight),
+		FRotator(FMath::Cos(Phase) * 0.8f + Tilt, 0.0f, FMath::Sin(Phase) * 1.4f));
+
+	PropellerAngle = FMath::Fmod(PropellerAngle + PropellerSpeed * (1.0f + Cheer * RootCheerSpin) * DeltaTime, 360.0f);
 	for (int32 Index = 0; Index < Propellers.Num(); ++Index)
 	{
 		Propellers[Index]->SetRelativeRotation(FRotator(0.0f, RootPropellers[Index].Yaw, PropellerAngle));

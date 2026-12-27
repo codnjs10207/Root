@@ -13,6 +13,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Dungeon/RootTitan.h"
 #include "Engine/Texture2D.h"
@@ -53,7 +54,7 @@ namespace
 	constexpr float RootCommaPause = 0.1f;
 	constexpr float RootSentencePause = 0.2f;
 
-	// 스페이스바를 누르고 있을 때 말을 넘기는 간격
+	// 점프 키를 누르고 있을 때 말을 넘기는 간격
 	constexpr double RootSkipInterval = 0.15;
 
 	// 넘길 때 말소리가 툭 끊기는 잡음이 나지 않을 만큼만 줄이는 시간
@@ -263,7 +264,7 @@ UWidget* URootDialogueWidget::CreateSpeech()
 	ChoiceRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Column->AddChildToVerticalBox(ChoiceRow)->SetHorizontalAlignment(HAlign_Right);
 
-	NextText = URootUIStyle::CreateText(*WidgetTree, LOCTEXT("Next", "Space  다음"), 17);
+	NextText = URootUIStyle::CreateText(*WidgetTree, FRootKeys::Describe(LOCTEXT("Next", "{Jump}  다음")), 17);
 	URootUIStyle::ApplyTitle(*NextText);
 	Column->AddChildToVerticalBox(NextText)->SetHorizontalAlignment(HAlign_Right);
 
@@ -729,7 +730,7 @@ FReply URootDialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 		HandleConfirmKey();
 		return FReply::Handled();
 	}
-	if (InKeyEvent.GetKey() == EKeys::SpaceBar)
+	if (InKeyEvent.GetKey() == EKeys::SpaceBar || InKeyEvent.GetKey() == FRootKeys::Get(ERootKey::Jump))
 	{
 		// 초점이 있는 버튼이 스페이스바로 눌리지 않게 늘 여기서 끝냄
 		HandleSkipKey(InKeyEvent.IsRepeat());

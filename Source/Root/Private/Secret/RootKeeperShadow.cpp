@@ -140,7 +140,7 @@ void ARootKeeperShadow::Leave(APawn* Visitor)
 	{
 		RootPlayerState->AddFurniture(Reward, 1);
 		ARootPlayerController::ShowMessageTo(Visitor,
-			FText::Format(LOCTEXT("Reward", "{0}을 받았습니다. B 메뉴의 내 가구에 있습니다"), Reward->DisplayName));
+			FText::Format(LOCTEXT("Reward", "{0}을 받았습니다. 건축 메뉴의 내 가구에 있습니다"), Reward->DisplayName));
 	}
 
 	SetActorHiddenInGame(true);

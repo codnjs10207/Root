@@ -1,5 +1,6 @@
 #include "Farming/RootFarmTile.h"
 
+#include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -400,6 +401,17 @@ void ARootFarmTile::Harvest(APawn* Interactor)
 	URootAudioSubsystem::PlayAt(this, ERootSound::Harvest, GetActorLocation(), 0.8f, 0.04f);
 	ARootEffect::Spawn(this, ERootEffect::Harvest, GetActorLocation() + RootTileTop);
 	URootQuestComponent::FindSecret(this, Crop->Secret);
+	if (bRusted)
+	{
+		URootAchievements::Report(*this, RootDeed::RustyHarvest);
+	}
+	if (MutantItem)
+	{
+		URootAchievements::Report(*this, RootDeed::MutantHarvest);
+	}
+	const URootWeatherData* Weather = GetWorld()->GetGameState<ARootGameState>()->GetCurrentWeather();
+	URootAchievements::Report(*this, RootDeed::Harvest, HarvestStack.Count, Weather ? Weather->GetFName() : FName(TEXT("Clear")));
+
 	const int32 Experience = Crop->HarvestExperience;
 	TakeHarvest();
 	Skills->AddExperience(Experience);
