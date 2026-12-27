@@ -163,6 +163,7 @@ void URootSettingsWidget::CreateSoundTab(UVerticalBox& Column)
 	AddVolume(Column, LOCTEXT("Interface", "버튼과 창 소리"), Settings.InterfaceVolume);
 
 	AddHeader(Column, LOCTEXT("ListenHeader", "듣기"));
+	AddSwitch(Column, LOCTEXT("DialogueVoice", "대사 소리"), Settings.bDialogueVoice);
 	AddSwitch(Column, LOCTEXT("MuteInBackground", "다른 창을 볼 때 소리 끄기"), Settings.bMuteInBackground);
 	AddNote(Column, LOCTEXT("SoundNote", "소리는 움직이는 동안 바로 바뀌고, 창을 닫으면 저장됩니다"));
 }
@@ -215,6 +216,7 @@ void URootSettingsWidget::CreateControlTab(UVerticalBox& Column)
 	AddKeyRow(Column, LOCTEXT("MouseButtons", "왼쪽, 오른쪽 클릭"), LOCTEXT("AttackKey", "공격, 방패"));
 	AddKeyRow(Column, INVTEXT("1 ~ 4"), LOCTEXT("WeaponKey", "무기 퀵슬롯 고르기"));
 	AddKeyRow(Column, INVTEXT("E"), LOCTEXT("InteractKey", "상호작용"));
+	AddKeyRow(Column, INVTEXT("Space"), LOCTEXT("TalkKey", "대사 넘기기 (꾹 누르면 계속)"));
 	AddKeyRow(Column, INVTEXT("R, Q"), LOCTEXT("ItemKey", "씨앗 바꾸기, 소모품 쓰기"));
 	AddKeyRow(Column, INVTEXT("I, K, B"), LOCTEXT("WindowKey", "가방, 스킬, 건축"));
 	AddKeyRow(Column, INVTEXT("J, P"), LOCTEXT("JournalKey", "퀘스트 일지, 펫 부르기"));

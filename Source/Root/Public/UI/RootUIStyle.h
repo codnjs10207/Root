@@ -13,6 +13,7 @@ class UProgressBar;
 class USlider;
 class UTextBlock;
 class UTexture2D;
+class UUserWidget;
 class UWidget;
 class UWidgetTree;
 struct FSlateBrush;
@@ -45,6 +46,9 @@ public:
 	// Content를 감싼 Border를 톱니 틀 창으로 바꿈
 	static void ApplyWindow(const UWidget& Content);
 
+	// Widget에 놓인 톱니 틀 창. 안에 든 다른 위젯의 창은 넣지 않음
+	static TArray<UBorder*> FindWindows(const UUserWidget& Widget);
+
 	// Content를 감싼 Border를 아이템 칸으로 바꿈
 	static void ApplySlot(const UWidget& Content);
 
@@ -74,7 +78,7 @@ public:
 	static void ApplyPlate(UBorder& Border);
 	static void ApplyKeyPlate(UBorder& Border);
 
-	// bHighlighted면 마우스를 올린 것처럼 밝은 그림을 씀. 눌렀을 때의 소리도 함께 연결
+	// bHighlighted면 마우스를 올린 것처럼 밝은 그림을 씀. 소리와 움직임도 함께 연결
 	static void ApplyButton(UButton& Button, bool bHighlighted = false);
 	static void ApplyProgressBar(UProgressBar& Bar);
 

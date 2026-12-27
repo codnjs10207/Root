@@ -13,6 +13,7 @@ class URootLeisureComponent;
 class URootSkillComponent;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootCoinsChangedSignature, int32, NewCoins);
+DECLARE_MULTICAST_DELEGATE_OneParam(FRootCoinsMovedSignature, int32);
 
 UCLASS()
 class ROOT_API ARootPlayerState : public APlayerState
@@ -67,6 +68,9 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Coins")
 	FRootCoinsChangedSignature OnCoinsChanged;
+
+	// 벌거나 쓴 만큼. OnCoinsChanged보다 먼저 불리고, 저장을 불러올 때는 불리지 않음
+	FRootCoinsMovedSignature OnCoinsMoved;
 
 protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Inventory")

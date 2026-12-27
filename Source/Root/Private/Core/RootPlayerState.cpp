@@ -22,6 +22,7 @@ void ARootPlayerState::AddCoins(int32 Amount)
 	if (Amount > 0)
 	{
 		URootAudioSubsystem::Play(this, ERootSound::Coin);
+		OnCoinsMoved.Broadcast(Amount);
 	}
 	SetCoins(Coins + Amount);
 }
@@ -36,6 +37,7 @@ bool ARootPlayerState::SpendCoins(int32 Amount)
 	if (Amount > 0)
 	{
 		URootAudioSubsystem::Play(this, ERootSound::Coin);
+		OnCoinsMoved.Broadcast(-Amount);
 	}
 	SetCoins(Coins - Amount);
 	return true;

@@ -6,8 +6,10 @@
 
 class ARootGameState;
 class ARootPlayerState;
+enum class ERootBanner : uint8;
 class UImage;
 class UProgressBar;
+class URootBannerWidget;
 class URootPlaceWidget;
 class URootWeatherData;
 class UTextBlock;
@@ -28,6 +30,9 @@ public:
 
 	// 새로 들어선 장소의 이름을 화면 위쪽에 서서히 보여 줌
 	void ShowPlace(const FText& PlaceName);
+
+	// 화면이 비면 나타나는 큰 알림
+	void ShowBanner(ERootBanner Kind, const FText& Title, const FText& Detail);
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -91,6 +96,17 @@ private:
 	void UpdateBoss();
 
 	void CreatePlacePanel();
+	void CreateBannerPanel();
+	void UpdateBanner();
+
+	// 코인 판의 왼쪽에 벌거나 쓴 만큼을 잠깐 띄우는 글
+	void CreateCoinDelta();
+	void UpdateCoins(float DeltaTime);
+	void SetShownCoins(int32 NewShownCoins);
+	void HandleCoinsMoved(int32 Amount);
+
+	// 확인하지 않은 새 퀘스트가 있으면 느낌표가 가끔 뜀
+	void UpdateQuestMark(float DeltaTime);
 
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
@@ -128,6 +144,27 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<URootPlaceWidget> PlaceWidget;
 
+	UPROPERTY(Transient)
+	TObjectPtr<URootBannerWidget> BannerWidget;
+
+	// CoinText를 감싼 판. 코인 그림까지 함께 움직임
+	UPROPERTY(Transient)
+	TObjectPtr<UWidget> CoinPlate;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> CoinDeltaText;
+
+	int32 ShownCoins = 0;
+	int32 TargetCoins = 0;
+	int32 CoinRollStart = 0;
+	float CoinRollTimeLeft = 0.0f;
+	int32 CoinDelta = 0;
+
+	// 음수면 띄우지 않는 중
+	float CoinDeltaTime = -1.0f;
+
+	float QuestHopTime = 0.0f;
+	float MessageAge = 0.0f;
 	float MessageTimeLeft = 0.0f;
 	int32 ShownDay = 0;
 	int32 ShownMinute = INDEX_NONE;

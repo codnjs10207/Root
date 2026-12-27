@@ -13,6 +13,9 @@ namespace
 {
 	constexpr float RootMusicFadeTime = 2.0f;
 
+	// 글을 읽는 데 거슬리지 않게 낮춘 말소리의 크기
+	constexpr float RootVoiceVolume = 0.6f;
+
 	// 연주를 듣는 동안의 배경 음악 크기
 	constexpr float RootMusicDuckLevel = 0.04f;
 	constexpr float RootPerformanceFadeTime = 0.6f;
@@ -22,7 +25,9 @@ namespace
 		TEXT("Footstep"), TEXT("Swing"), TEXT("Hit"), TEXT("Dash"), TEXT("Plant"), TEXT("Water"), TEXT("Harvest"), TEXT("Coin"),
 		TEXT("Button"), TEXT("Window"), TEXT("Door"), TEXT("Craft"), TEXT("Pet"), TEXT("Thunder"), TEXT("TitanStep"),
 		TEXT("BirdSong"), TEXT("BirdFly"), TEXT("Sip"), TEXT("Bite"), TEXT("Paper"), TEXT("Radio"),
-		TEXT("TitanVoice"), TEXT("MemoryChime"), TEXT("Pickup"), TEXT("Land"), TEXT("Portal")
+		TEXT("TitanVoice"), TEXT("MemoryChime"), TEXT("Pickup"), TEXT("Land"), TEXT("Portal"),
+		TEXT("WindowClose"), TEXT("Hover"), TEXT("CoinRoll"), TEXT("QuestDone"), TEXT("LevelUp"), TEXT("Notice"),
+		TEXT("SlotSelect"), TEXT("Heart"), TEXT("FootstepWood")
 	};
 	static_assert(UE_ARRAY_COUNT(RootSoundNames) == static_cast<int32>(ERootSound::Count));
 
@@ -44,6 +49,10 @@ namespace
 		{
 		case ERootSound::Button:
 		case ERootSound::Window:
+		case ERootSound::WindowClose:
+		case ERootSound::Hover:
+		case ERootSound::Notice:
+		case ERootSound::SlotSelect:
 			return Settings.GetInterfaceVolume();
 		case ERootSound::Thunder:
 		case ERootSound::TitanStep:
@@ -87,14 +96,22 @@ const URootAudioSubsystem* URootAudioSubsystem::Find(const UObject* Source)
 	return World ? World->GetSubsystem<URootAudioSubsystem>() : nullptr;
 }
 
-void URootAudioSubsystem::Play(const UObject* Source, ERootSound Sound, float Volume, float PitchSpread)
+void URootAudioSubsystem::Play(const UObject* Source, ERootSound Sound, float Volume, float PitchSpread, float Pitch)
 {
 	const URootAudioSubsystem* Audio = Find(Source);
 	USoundWave* Wave = Audio ? Audio->Sounds[static_cast<int32>(Sound)].Get() : nullptr;
 	if (Wave)
 	{
-		UGameplayStatics::PlaySound2D(Source, Wave, Volume * GetVolume(Sound), PickPitch(PitchSpread));
+		UGameplayStatics::PlaySound2D(Source, Wave, Volume * GetVolume(Sound), Pitch * PickPitch(PitchSpread));
 	}
+}
+
+UAudioComponent* URootAudioSubsystem::PlayVoice(const UObject* Source, USoundBase* Voice, float Pitch)
+{
+	const URootUserSettings& Settings = URootUserSettings::Get();
+	return Voice && Settings.bDialogueVoice
+		? UGameplayStatics::SpawnSound2D(Source, Voice, RootVoiceVolume * Settings.GetInterfaceVolume(), Pitch)
+		: nullptr;
 }
 
 void URootAudioSubsystem::PlayAt(const UObject* Source, ERootSound Sound, const FVector& Location, float Volume, float PitchSpread)

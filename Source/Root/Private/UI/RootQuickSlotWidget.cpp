@@ -7,6 +7,7 @@
 #include "Core/RootPlayerState.h"
 #include "Inventory/RootItemData.h"
 #include "UI/RootItemGridWidget.h"
+#include "UI/RootUIMotion.h"
 
 namespace
 {
@@ -87,4 +88,10 @@ void URootQuickSlotWidget::Refresh()
 		Tiles[Index]->SetStack(Stack);
 		Tiles[Index]->SetHighlighted(Index == Armory->GetActiveSlot());
 	}
+
+	if (ShownSlot != INDEX_NONE && ShownSlot != Armory->GetActiveSlot() && Tiles.IsValidIndex(Armory->GetActiveSlot()))
+	{
+		URootUIMotion::Play(*Tiles[Armory->GetActiveSlot()], ERootMotion::Pop);
+	}
+	ShownSlot = Armory->GetActiveSlot();
 }

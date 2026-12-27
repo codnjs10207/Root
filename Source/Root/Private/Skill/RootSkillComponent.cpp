@@ -3,6 +3,7 @@
 #include "Core/RootPlayerState.h"
 #include "Leisure/RootLeisureComponent.h"
 #include "Player/RootPlayerController.h"
+#include "UI/RootBannerWidget.h"
 #include "UI/RootMenuWidget.h"
 
 #define LOCTEXT_NAMESPACE "RootSkillComponent"
@@ -58,8 +59,9 @@ void URootSkillComponent::AddExperience(int32 Amount)
 
 	if (bLeveledUp)
 	{
-		ARootPlayerController::ShowMessageTo(CastChecked<APlayerState>(GetOwner())->GetPawn(),
-			FText::Format(LOCTEXT("LevelUp", "레벨 {0}! 스킬 포인트를 얻었습니다"), FText::AsNumber(State.Level)));
+		ARootPlayerController::ShowBannerTo(CastChecked<APlayerState>(GetOwner())->GetPawn(), ERootBanner::LevelUp,
+			FText::Format(LOCTEXT("LevelUp", "레벨 {0}"), FText::AsNumber(State.Level)),
+			LOCTEXT("LevelUpDetail", "스킬 포인트를 얻었습니다. K 키로 스킬을 올리세요"));
 	}
 }
 

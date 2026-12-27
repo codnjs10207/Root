@@ -4,6 +4,7 @@
 #include "GameFramework/PlayerController.h"
 #include "RootPlayerController.generated.h"
 
+enum class ERootBanner : uint8;
 enum class ERootSkyPlace : uint8;
 class UInputAction;
 class UInputMappingContext;
@@ -97,6 +98,9 @@ public:
 	// TargetPawn을 조종하는 플레이어의 화면에 알림을 표시
 	static void ShowMessageTo(const APawn* TargetPawn, const FText& Message);
 
+	// 퀘스트 완료처럼 크게 알릴 일. 창이 열려 있거나 자는 중이면 끝난 뒤에 나타남
+	static void ShowBannerTo(const APawn* TargetPawn, ERootBanner Kind, const FText& Title, const FText& Detail);
+
 	// 콘솔 명령. 연출 없이 하루를 넘기는 테스트용
 	UFUNCTION(Exec)
 	void NextDay();
@@ -116,6 +120,8 @@ public:
 	// 콘솔 명령. 동력선을 모두 복구해 거신을 깨우는 테스트용
 	UFUNCTION(Exec)
 	void WakeTitan();
+
+	virtual bool InputKey(const FInputKeyEventArgs& Params) override;
 
 protected:
 	virtual void BeginPlay() override;
@@ -226,6 +232,10 @@ private:
 
 	// 대화 창에서 다음 말로 넘기거나 선물을 건넴
 	void HandleConfirmKey();
+
+	// 대화 창에서 스페이스바로 말을 넘김
+	void HandleSkipKeyPressed();
+	void HandleSkipKeyRepeated();
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootHudWidget> HudWidget;

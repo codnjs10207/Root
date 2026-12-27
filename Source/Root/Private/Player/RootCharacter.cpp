@@ -584,7 +584,9 @@ void ARootCharacter::HandleMovementUpdated(float DeltaSeconds, FVector OldLocati
 	if (WalkedDistance >= FootstepDistance)
 	{
 		WalkedDistance = 0.0f;
-		URootAudioSubsystem::Play(this, ERootSound::Footstep, 0.35f, 0.12f);
+		const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetController());
+		const bool bWoodFloor = PlayerController && PlayerController->IsIndoors();
+		URootAudioSubsystem::Play(this, bWoodFloor ? ERootSound::FootstepWood : ERootSound::Footstep, 0.35f, 0.12f);
 		ShowStepDust();
 	}
 }

@@ -9,6 +9,7 @@
 #include "Inventory/RootItemPickup.h"
 #include "Player/RootPlayerController.h"
 #include "Skill/RootSkillComponent.h"
+#include "UI/RootBannerWidget.h"
 
 #define LOCTEXT_NAMESPACE "RootQuest"
 
@@ -192,7 +193,21 @@ void URootQuestComponent::UpdateQuests()
 
 void URootQuestComponent::GiveReward(const URootQuestData& Quest) const
 {
-	const FText Message = FText::Format(LOCTEXT("Completed", "퀘스트 완료: {0}"), Quest.Title);
+	TArray<FText> Rewards;
+	if (Quest.RewardCoins > 0)
+	{
+		Rewards.Add(FText::Format(LOCTEXT("RewardCoins", "+{0} 코인"), FText::AsNumber(Quest.RewardCoins)));
+	}
+	if (Quest.RewardExperience > 0)
+	{
+		Rewards.Add(FText::Format(LOCTEXT("RewardExperience", "+{0} 경험치"), FText::AsNumber(Quest.RewardExperience)));
+	}
+	if (!Quest.RewardItems.IsEmpty())
+	{
+		Rewards.Add(URootInventoryComponent::DescribeItems(Quest.RewardItems));
+	}
+	const FText RewardText = FText::Join(INVTEXT("    "), Rewards);
+
 	for (const APlayerState* PlayerState : GetGameState()->PlayerArray)
 	{
 		const APawn* PlayerPawn = PlayerState ? PlayerState->GetPawn() : nullptr;
@@ -202,6 +217,8 @@ void URootQuestComponent::GiveReward(const URootQuestData& Quest) const
 			continue;
 		}
 
+		// 보상으로 레벨이 오르면 퀘스트 다음에 보이도록 먼저 줄을 세움
+		ARootPlayerController::ShowBannerTo(PlayerPawn, ERootBanner::Quest, Quest.Title, RewardText);
 		RootPlayerState->AddCoins(Quest.RewardCoins);
 		RootPlayerState->GetSkills()->AddExperience(Quest.RewardExperience);
 		for (FRootItemStack Stack : Quest.RewardItems)
@@ -213,7 +230,6 @@ void URootQuestComponent::GiveReward(const URootQuestData& Quest) const
 				ARootItemPickup::SpawnDrop(PlayerPawn, Stack);
 			}
 		}
-		ARootPlayerController::ShowMessageTo(PlayerPawn, Message);
 	}
 }
 

@@ -46,6 +46,10 @@ public:
 	UPROPERTY(Config)
 	bool bMuteInBackground = true;
 
+	// 대사가 찍힐 때 주민의 말소리를 냄
+	UPROPERTY(Config)
+	bool bDialogueVoice = true;
+
 	// 1이 기본 속도
 	UPROPERTY(Config)
 	float MouseSensitivity = 1.0f;

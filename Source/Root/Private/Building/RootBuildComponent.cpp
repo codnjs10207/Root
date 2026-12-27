@@ -659,17 +659,41 @@ AActor* URootBuildComponent::FindTarget() const
 
 	// 카메라와 플레이어 사이에 있는 것은 고르지 않음
 	const double PawnDistance = FMath::Max(0.0, (GetPawn()->GetActorLocation() - ViewLocation) | ViewDirection);
-	const FCollisionObjectQueryParams ObjectTypes = GetBuildObjectTypes();
+	const FVector Start = ViewLocation + ViewDirection * PawnDistance;
+	const FVector End = ViewLocation + ViewDirection * FMath::Max<double>(BuildDistance, PawnDistance);
+
 	// 단순 충돌이 없는 태양광 패널과 가운데가 빈 출입구도 보이는 면으로 잡음
-	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildTarget), true, GetOwner());
+	FHitResult Blocking;
+	if (AActor* Candidate = TraceTarget(Start, End, true, &Blocking))
+	{
+		return Candidate;
+	}
 
+	// 난초처럼 가는 것은 조준이 줄기와 꽃 사이로 빠지므로, 보이는 면이 없으면 단순 충돌로 한 번 더 찾음
+	const FVector VisibleEnd = Blocking.bBlockingHit ? Blocking.ImpactPoint : End;
+	if (AActor* Candidate = TraceTarget(Start, VisibleEnd, false, nullptr))
+	{
+		return Candidate;
+	}
+
+	// 철거는 정확히 바라본 건물만 고름
+	return Mode == EMode::SelectTarget && Blocking.bBlockingHit ? FindTargetNear(Blocking.ImpactPoint) : nullptr;
+}
+
+AActor* URootBuildComponent::TraceTarget(const FVector& Start, const FVector& End, bool bVisibleFaces, FHitResult* OutBlocking) const
+{
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildTarget), bVisibleFaces, GetOwner());
 	TArray<FHitResult> Hits;
-	GetWorld()->LineTraceMultiByObjectType(Hits, ViewLocation + ViewDirection * PawnDistance,
-		ViewLocation + ViewDirection * FMath::Max<double>(BuildDistance, PawnDistance), ObjectTypes, QueryParams);
+	GetWorld()->LineTraceMultiByObjectType(Hits, Start, End, GetBuildObjectTypes(), QueryParams);
 
-	const FHitResult* Blocking = nullptr;
 	for (const FHitResult& Hit : Hits)
 	{
+		// 온실 안에 서 있을 때처럼 이미 충돌 안에서 시작한 것은 바라본 것이 아님
+		if (!bVisibleFaces && Hit.bStartPenetrating)
+		{
+			continue;
+		}
+
 		// 보관함의 수거 범위 같은 보이지 않는 영역은 지나침. 펫은 캡슐로만 잡힘
 		AActor* Candidate = RootRelocation::GetWhole(Hit.GetActor());
 		const bool bInvisibleArea = Hit.GetComponent() && Hit.GetComponent()->IsA<UShapeComponent>()
@@ -679,21 +703,22 @@ AActor* URootBuildComponent::FindTarget() const
 			return Candidate;
 		}
 
-		if (BlocksPawn(Hit.GetComponent()))
+		if (OutBlocking && BlocksPawn(Hit.GetComponent()))
 		{
-			Blocking = &Hit;
+			*OutBlocking = Hit;
+			OutBlocking->bBlockingHit = true;
 			break;
 		}
 	}
 
-	// 철거는 정확히 바라본 건물만 고름
-	if (Mode != EMode::SelectTarget || !Blocking)
-	{
-		return nullptr;
-	}
+	return nullptr;
+}
 
+AActor* URootBuildComponent::FindTargetNear(const FVector& Location) const
+{
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildTarget), true, GetOwner());
 	TArray<FOverlapResult> Overlaps;
-	GetWorld()->OverlapMultiByObjectType(Overlaps, Blocking->ImpactPoint, FQuat::Identity, ObjectTypes,
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Location, FQuat::Identity, GetBuildObjectTypes(),
 		FCollisionShape::MakeSphere(RootSelectAssistRadius), QueryParams);
 
 	AActor* Nearest = nullptr;
@@ -706,7 +731,7 @@ AActor* URootBuildComponent::FindTarget() const
 			continue;
 		}
 
-		const double Distance = FVector::DistSquared(Candidate->GetActorLocation(), Blocking->ImpactPoint);
+		const double Distance = FVector::DistSquared(Candidate->GetActorLocation(), Location);
 		if (Distance < NearestDistance)
 		{
 			NearestDistance = Distance;

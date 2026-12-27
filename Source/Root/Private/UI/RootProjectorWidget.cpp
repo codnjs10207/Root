@@ -32,7 +32,7 @@ namespace
 	const FVector2D RootProjectorFaceSize(336.0, 378.0);
 	constexpr float RootProjectorListWidth = 360.0f;
 	const FLinearColor RootScreenColor = FLinearColor::FromSRGBColor(FColor(56, 42, 26, 235));
-	const FLinearColor RootScreenLine = FLinearColor::FromSRGBColor(FColor(214, 170, 96));
+	const FLinearColor RootProjectorLine = FLinearColor::FromSRGBColor(FColor(214, 170, 96));
 	const FLinearColor RootProjectorFaintColor = FLinearColor::FromSRGBColor(FColor(190, 172, 140));
 
 	// 오래된 필름처럼 얼굴에 누런 빛을 입힘
@@ -114,7 +114,7 @@ UWidget* URootProjectorWidget::CreateScreen()
 	Buttons->AddChildToHorizontalBox(URootButton::Create(*WidgetTree, LOCTEXT("Next", "다음"), 18, [this]() { Move(1); }));
 	ButtonRow = Buttons;
 	Column->AddChildToVerticalBox(Buttons)->SetHorizontalAlignment(HAlign_Center);
-	return URootUIStyle::CreatePanel(*WidgetTree, *Column, RootScreenColor, RootScreenLine, 14.0f, FMargin(32.0f, 20.0f));
+	return URootUIStyle::CreatePanel(*WidgetTree, *Column, RootScreenColor, RootProjectorLine, 14.0f, FMargin(32.0f, 20.0f));
 }
 
 void URootProjectorWidget::NativeConstruct()

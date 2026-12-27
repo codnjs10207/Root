@@ -1,6 +1,7 @@
 #include "UI/RootUIStyle.h"
 
 #include "Audio/RootAudioSubsystem.h"
+#include "Blueprint/UserWidget.h"
 #include "Blueprint/WidgetTree.h"
 #include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
@@ -20,6 +21,7 @@
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateBrush.h"
 #include "Styling/SlateTypes.h"
+#include "UI/RootUIMotion.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -196,6 +198,24 @@ void URootUIStyle::ApplyWindow(const UWidget& Content)
 	Border->SetPadding(FMargin(RootWindowPadding));
 }
 
+TArray<UBorder*> URootUIStyle::FindWindows(const UUserWidget& Widget)
+{
+	TArray<UBorder*> Windows;
+	const UTexture2D* WindowTexture = GetDefault<URootUIStyle>()->WindowTexture;
+	if (Widget.WidgetTree && WindowTexture)
+	{
+		Widget.WidgetTree->ForEachWidget([&Windows, WindowTexture](UWidget* Child)
+		{
+			UBorder* Border = Cast<UBorder>(Child);
+			if (Border && Border->Background.GetResourceObject() == WindowTexture)
+			{
+				Windows.Add(Border);
+			}
+		});
+	}
+	return Windows;
+}
+
 void URootUIStyle::ApplySlot(const UWidget& Content)
 {
 	UBorder* Border = FindBorder(Content);
@@ -319,6 +339,7 @@ void URootUIStyle::ApplyButton(UButton& Button, bool bHighlighted)
 	{
 		Button.OnClicked.AddUniqueDynamic(Audio, &URootAudioSubsystem::PlayButtonSound);
 	}
+	URootUIMotion::AddButton(Button);
 
 	const URootUIStyle* Style = GetDefault<URootUIStyle>();
 	if (!Style->ButtonTexture || !Style->ButtonHoverTexture)

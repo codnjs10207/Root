@@ -11,6 +11,7 @@ class UAnimSequenceBase;
 class URootBuildableData;
 class URootWeatherData;
 class USkeletalMesh;
+class USoundBase;
 class UTexture2D;
 
 // 얼굴 그림 한 장(가로 4칸, 세로 2칸)에 놓인 순서
@@ -249,6 +250,18 @@ public:
 	// WalkAnimation이 제 속도로 재생될 때 발이 나아가는 빠르기. 발이 미끄러지지 않게 재생 속도를 맞추는 데 사용
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Look", meta = (ClampMin = "10", Units = "cm/s"))
 	float WalkAnimationSpeed = 90.0f;
+
+	// 대사가 찍힐 때 나는 말소리. 입 모양이 아, 오, 이인 순서. 비워 두면 소리 없이 찍힘
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Voice")
+	TArray<TObjectPtr<USoundBase>> VoiceSounds;
+
+	// 1초에 말하는 글자 수
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Voice", meta = (ClampMin = "5", ClampMax = "60"))
+	float TalkSpeed = 22.0f;
+
+	// 말의 높낮이. 0이면 한 음으로 말하고 1이면 노래하듯 오르내림
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Voice", meta = (ClampMin = "0", ClampMax = "1"))
+	float VoiceMelody = 0.6f;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Gift")
 	TArray<TObjectPtr<URootItemData>> LovedItems;

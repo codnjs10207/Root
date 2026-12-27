@@ -72,11 +72,21 @@ namespace
 		FSlateWindowElementList& Elements;
 		int32 Layer;
 
+		// 창이 사라질 때 직접 그린 그림도 함께 옅어지게 함
+		float Opacity;
+
+		FLinearColor Fade(const FLinearColor& Color) const
+		{
+			return Color.CopyWithNewOpacity(Color.A * Opacity);
+		}
+
 		void Box(const FVector2D& TopLeft, const FVector2D& Size, const FSlateBrush& Brush,
 			const FLinearColor& Tint = FLinearColor::White) const
 		{
+			FSlateBrush FadedBrush = Brush;
+			FadedBrush.OutlineSettings.Color = Fade(Brush.OutlineSettings.Color.GetSpecifiedColor());
 			FSlateDrawElement::MakeBox(Elements, Layer, Geometry.ToPaintGeometry(Size, FSlateLayoutTransform(TopLeft)),
-				&Brush, ESlateDrawEffect::None, Brush.GetTint(FWidgetStyle()) * Tint);
+				&FadedBrush, ESlateDrawEffect::None, Fade(Brush.GetTint(FWidgetStyle()) * Tint));
 		}
 
 		void Picture(const FVector2D& Middle, double Size, UTexture2D* Texture, double Angle = 0.0) const
@@ -87,7 +97,8 @@ namespace
 				Brush.SetResourceObject(Texture);
 				FSlateDrawElement::MakeRotatedBox(Elements, Layer,
 					Geometry.ToPaintGeometry(FVector2D(Size), FSlateLayoutTransform(Middle - FVector2D(Size * 0.5))),
-					&Brush, ESlateDrawEffect::None, static_cast<float>(FMath::DegreesToRadians(Angle)));
+					&Brush, ESlateDrawEffect::None, static_cast<float>(FMath::DegreesToRadians(Angle)),
+					TOptional<FVector2f>(), FSlateDrawElement::RelativeToElement, Fade(FLinearColor::White));
 			}
 		}
 
@@ -95,14 +106,14 @@ namespace
 		{
 			const TArray<FVector2f> Points = { FVector2f(Start), FVector2f(End) };
 			FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Points,
-				ESlateDrawEffect::None, Color, true, Thickness);
+				ESlateDrawEffect::None, Fade(Color), true, Thickness);
 		}
 
 		void Text(const FVector2D& TopLeft, const FText& Content, const FSlateFontInfo& Font, const FLinearColor& Color) const
 		{
 			FSlateDrawElement::MakeText(Elements, Layer,
 				Geometry.ToPaintGeometry(MeasureText(Content, Font), FSlateLayoutTransform(TopLeft)),
-				Content, Font, ESlateDrawEffect::None, Color);
+				Content, Font, ESlateDrawEffect::None, Fade(Color));
 		}
 	};
 
@@ -572,7 +583,7 @@ int32 URootMapView::NativePaint(const FPaintArgs& Args, const FGeometry& Allotte
 	FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
 	const FVector2D ViewSize(AllottedGeometry.GetLocalSize());
-	FRootViewPainter Painter{ AllottedGeometry, OutDrawElements, LayerId + 1 };
+	FRootViewPainter Painter{ AllottedGeometry, OutDrawElements, LayerId + 1, InWidgetStyle.GetColorAndOpacityTint().A };
 	static const FSlateRoundedBoxBrush ChartBrush(RootChartFill, 0.0f, RootChartGold, 2.0f);
 	Painter.Box(FVector2D::ZeroVector, ViewSize, ChartBrush);
 	if (!Area || ViewSize.X < 1.0 || ViewSize.Y < 1.0)

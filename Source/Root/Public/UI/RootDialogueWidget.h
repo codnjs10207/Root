@@ -8,6 +8,7 @@
 class ARootPlayerState;
 class ARootResident;
 class ARootTitan;
+class UAudioComponent;
 class UBorder;
 class UHorizontalBox;
 class UImage;
@@ -16,6 +17,7 @@ class URootButton;
 class URootItemGridWidget;
 class URootItemTileWidget;
 class UTextBlock;
+class UTexture2D;
 
 // 주민과 마주 선 동안의 창. 아래에 말풍선과 얼굴이 있고, 선물할 때는 가방과 선물 칸으로 바뀜
 UCLASS()
@@ -24,6 +26,8 @@ class ROOT_API URootDialogueWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	URootDialogueWidget(const FObjectInitializer& ObjectInitializer);
+
 	// 화면에 추가하기 전에 호출
 	void SetResident(ARootResident* NewResident);
 
@@ -41,10 +45,17 @@ public:
 	bool HandleInteractKey();
 	void HandleConfirmKey();
 
+	// 스페이스바. 꾹 누르고 있으면(bRepeat) 버튼을 골라야 하는 말이 나올 때까지 계속 넘김
+	void HandleSkipKey(bool bRepeat);
+
+	// 정해진 장면의 마지막 말까지 넘겨서 끝남
+	bool IsSceneOver() const { return OnSceneFinished && !Lines.IsValidIndex(LineIndex); }
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 	virtual FReply NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent) override;
 	virtual FReply NativeOnPreviewKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) override;
 
@@ -67,8 +78,25 @@ private:
 	void StartLines(const TArray<FRootTalkLine>& NewLines);
 	void ShowLine(const FRootTalkLine& Line);
 	void NextLine();
+
+	// 찍는 중이면 끝까지 보여 주고, 다 찍혔으면 다음 말로 넘김. 고를 것이 있으면 버튼을 눌러야 넘어감
+	void Advance();
 	void Choose(int32 Choice);
 	bool IsChoosing() const;
+
+	// 글자를 하나씩 찍음. bVoice면 말소리를 함께 냄
+	void StartTyping(const FText& Text, bool bVoice);
+	void FinishTyping();
+	void Speak(TCHAR Letter);
+
+	// 울리던 말소리를 바로 멈춤
+	void StopVoice();
+	bool IsTyping() const { return TypedCount < TypingLine.Len(); }
+	void UpdateTyping(float DeltaTime);
+
+	// 얼굴 위로 하트가 떠오름
+	void ShowHearts(int32 Count);
+	void UpdateHearts(float DeltaTime);
 	void Close();
 
 	void ShowGift();
@@ -128,6 +156,35 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<URootResidentData> TitanData;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> HeartTexture;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UImage>> HeartImages;
+
+	// 음수면 떠오르지 않는 중
+	float HeartTime = -1.0f;
+	int32 HeartCount = 0;
+
+	FText FullLine;
+
+	// 찍는 도중에 낱말이 다음 줄로 넘어가지 않도록 줄을 미리 나눈 글
+	FString TypingLine;
+	int32 TypedCount = 0;
+
+	// 다음 글자를 찍을 때까지 남은 시간
+	float TypingDelay = 0.0f;
+
+	// 지금 낱말에서 찍은 한글의 수
+	int32 SyllableCount = 0;
+	bool bTypingVoice = false;
+
+	// 아직 울리고 있을 수 있는 말소리
+	TArray<TWeakObjectPtr<UAudioComponent>> Voices;
+
+	// 스페이스바로 마지막에 넘긴 시각
+	double LastSkipTime = 0.0;
 
 	TWeakObjectPtr<ARootResident> Resident;
 	TWeakObjectPtr<ARootTitan> Titan;

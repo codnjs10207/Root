@@ -1,5 +1,6 @@
 #include "UI/RootHudWidget.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/WidgetTree.h"
 #include "Building/RootBuildComponent.h"
 #include "Combat/RootBoilerBoss.h"
@@ -14,6 +15,7 @@
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootBatteryComponent.h"
+#include "DayCycle/RootSleepComponent.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -24,9 +26,12 @@
 #include "Memory/RootMemoryComponent.h"
 #include "Pet/RootPet.h"
 #include "Player/RootCharacter.h"
+#include "Player/RootPlayerController.h"
 #include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
+#include "UI/RootBannerWidget.h"
 #include "UI/RootPlaceWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -47,6 +52,32 @@ namespace
 	// 장소 이름의 높이. 보스의 내구도와 알림보다 아래이고, 첫걸음 안내가 있으면 그 아래로 내림
 	constexpr double RootPlaceTop = 196.0;
 	constexpr double RootGuidePlaceTop = 352.0;
+
+	// 배너의 높이. 장소 이름과 같은 까닭으로 첫걸음 안내가 있으면 내림
+	constexpr double RootBannerTop = 248.0;
+	constexpr double RootGuideBannerTop = 340.0;
+
+	constexpr float RootMessageSlideTime = 0.2f;
+	constexpr double RootMessageSlideDistance = 24.0;
+	constexpr float RootPromptRise = 12.0f;
+
+	constexpr float RootCoinRollTime = 0.65f;
+	constexpr float RootCoinDeltaTime = 1.5f;
+	constexpr float RootCoinDeltaFadeTime = 0.4f;
+	constexpr double RootCoinDeltaGap = 14.0;
+
+	// 이보다 적게 벌면 짤랑이는 소리를 더하지 않음
+	constexpr int32 RootCoinRollSoundAmount = 10;
+
+	// 느낌표가 두 번 뛰고 쉬는 주기
+	constexpr float RootQuestHopInterval = 2.4f;
+	constexpr float RootQuestHopTime = 0.32f;
+	constexpr float RootQuestHopHeight = 13.0f;
+
+	float RootHudEaseOut(float Progress)
+	{
+		return 1.0f - FMath::Cube(1.0f - FMath::Clamp(Progress, 0.0f, 1.0f));
+	}
 }
 
 URootHudWidget::URootHudWidget(const FObjectInitializer& ObjectInitializer)
@@ -68,6 +99,8 @@ void URootHudWidget::NativeOnInitialized()
 	CreateQuestMark();
 	CreateBossPanel();
 	CreatePlacePanel();
+	CreateBannerPanel();
+	CreateCoinDelta();
 }
 
 void URootHudWidget::NativeConstruct()
@@ -95,6 +128,8 @@ void URootHudWidget::NativeConstruct()
 	{
 		RootPlayerState->GetInventory()->OnInventoryChanged.AddUniqueDynamic(this, &URootHudWidget::HandleInventoryChanged);
 		RootPlayerState->OnCoinsChanged.AddUniqueDynamic(this, &URootHudWidget::HandleCoinsChanged);
+		RootPlayerState->OnCoinsMoved.RemoveAll(this);
+		RootPlayerState->OnCoinsMoved.AddUObject(this, &URootHudWidget::HandleCoinsMoved);
 		HandleCoinsChanged(RootPlayerState->GetCoins());
 	}
 	HandleInventoryChanged();
@@ -114,6 +149,7 @@ void URootHudWidget::NativeDestruct()
 	{
 		RootPlayerState->GetInventory()->OnInventoryChanged.RemoveDynamic(this, &URootHudWidget::HandleInventoryChanged);
 		RootPlayerState->OnCoinsChanged.RemoveDynamic(this, &URootHudWidget::HandleCoinsChanged);
+		RootPlayerState->OnCoinsMoved.RemoveAll(this);
 	}
 
 	Super::NativeDestruct();
@@ -129,14 +165,23 @@ void URootHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 	UpdateMessage(InDeltaTime);
 	UpdateBoss();
 	UpdatePets();
+	UpdateBanner();
+	UpdateCoins(InDeltaTime);
+	UpdateQuestMark(InDeltaTime);
 }
 
 void URootHudWidget::ShowMessage(const FText& Message)
 {
+	// 떠 있는 알림이 바뀔 때는 제자리에서 글만 바꿈. 수확처럼 잇달아 뜨는 알림이 시끄럽지 않게 함
+	if (MessageTimeLeft <= 0.0f)
+	{
+		MessageAge = 0.0f;
+		URootAudioSubsystem::Play(this, ERootSound::Notice, 0.6f);
+	}
 	MessageText->SetText(Message);
 
 	UWidget& MessagePlate = URootUIStyle::GetPlate(*MessageText);
-	MessagePlate.SetRenderOpacity(1.0f);
+	URootUIMotion::Play(MessagePlate, ERootMotion::Pop, MessageTimeLeft > 0.0f ? 0.04f : 0.08f);
 	MessagePlate.SetVisibility(ESlateVisibility::HitTestInvisible);
 	MessageTimeLeft = MessageDuration;
 }
@@ -369,6 +414,10 @@ void URootHudWidget::UpdatePrompt()
 
 	// 건축 중에는 상호작용보다 건축 조작을 먼저 안내
 	PromptText->SetText(BuildText.IsEmpty() ? FText::Format(LOCTEXT("Prompt", "[E] {0}"), ActionText) : BuildText);
+	if (PromptPlate.GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		URootUIMotion::Play(PromptPlate, ERootMotion::Rise, RootPromptRise);
+	}
 	PromptPlate.SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
@@ -387,7 +436,10 @@ void URootHudWidget::UpdateMessage(float DeltaTime)
 		return;
 	}
 
-	MessagePlate.SetRenderOpacity(FMath::Min(MessageTimeLeft / RootMessageFadeTime, 1.0f));
+	MessageAge += DeltaTime;
+	const float Arrival = RootHudEaseOut(MessageAge / RootMessageSlideTime);
+	MessagePlate.SetRenderTranslation(FVector2D(0.0, (Arrival - 1.0f) * RootMessageSlideDistance));
+	MessagePlate.SetRenderOpacity(FMath::Min(MessageTimeLeft / RootMessageFadeTime, Arrival));
 }
 
 void URootHudWidget::UpdateQuest()
@@ -477,7 +529,159 @@ void URootHudWidget::HandleInventoryChanged()
 
 void URootHudWidget::HandleCoinsChanged(int32 NewCoins)
 {
-	CoinText->SetText(FText::Format(LOCTEXT("Coins", "{0} 코인"), FText::AsNumber(NewCoins)));
+	TargetCoins = NewCoins;
+	if (CoinRollTimeLeft <= 0.0f)
+	{
+		SetShownCoins(NewCoins);
+	}
+}
+
+void URootHudWidget::SetShownCoins(int32 NewShownCoins)
+{
+	ShownCoins = NewShownCoins;
+	CoinText->SetText(FText::Format(LOCTEXT("Coins", "{0} 코인"), FText::AsNumber(ShownCoins)));
+}
+
+void URootHudWidget::HandleCoinsMoved(int32 Amount)
+{
+	// 잇달아 벌면 합쳐서 보여 줌. 벌다가 쓰면 새로 셈
+	if (CoinDeltaTime < 0.0f || (CoinDelta > 0) != (Amount > 0))
+	{
+		CoinDelta = 0;
+	}
+	CoinDelta += Amount;
+	CoinDeltaTime = 0.0f;
+	CoinRollStart = ShownCoins;
+	CoinRollTimeLeft = RootCoinRollTime;
+
+	if (Amount >= RootCoinRollSoundAmount)
+	{
+		URootAudioSubsystem::Play(this, ERootSound::CoinRoll, 0.7f);
+	}
+	if (CoinPlate)
+	{
+		URootUIMotion::Play(*CoinPlate, ERootMotion::Pop, Amount > 0 ? 0.09f : 0.05f);
+	}
+	if (CoinDeltaText)
+	{
+		CoinDeltaText->SetText(FText::Format(Amount > 0 ? INVTEXT("+{0}") : INVTEXT("-{0}"), FText::AsNumber(FMath::Abs(CoinDelta))));
+		CoinDeltaText->SetColorAndOpacity(FSlateColor(FLinearColor::FromSRGBColor(
+			Amount > 0 ? FColor(255, 214, 110) : FColor(240, 140, 110))));
+		CoinDeltaText->SetRenderOpacity(0.0f);
+		CoinDeltaText->SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+}
+
+void URootHudWidget::UpdateCoins(float DeltaTime)
+{
+	if (CoinRollTimeLeft > 0.0f)
+	{
+		CoinRollTimeLeft = FMath::Max(CoinRollTimeLeft - DeltaTime, 0.0f);
+		const float Progress = RootHudEaseOut(1.0f - CoinRollTimeLeft / RootCoinRollTime);
+		SetShownCoins(CoinRollStart + FMath::RoundToInt32((TargetCoins - CoinRollStart) * Progress));
+	}
+
+	if (CoinDeltaTime < 0.0f || !CoinDeltaText)
+	{
+		return;
+	}
+	CoinDeltaTime += DeltaTime;
+	if (CoinDeltaTime >= RootCoinDeltaTime)
+	{
+		CoinDeltaTime = -1.0f;
+		CoinDeltaText->SetVisibility(ESlateVisibility::Collapsed);
+		return;
+	}
+
+	// 숫자가 커지면 판이 넓어지므로 자리를 계속 맞춤
+	const UCanvasPanelSlot* PlateSlot = CastChecked<UCanvasPanelSlot>(CoinPlate->Slot);
+	const FVector2D PlateSize = CoinPlate->GetCachedGeometry().GetLocalSize();
+	const FVector2D PlateCorner = PlateSlot->GetPosition() - PlateSlot->GetAlignment() * PlateSize;
+	CastChecked<UCanvasPanelSlot>(CoinDeltaText->Slot)
+		->SetPosition(PlateCorner + FVector2D(-RootCoinDeltaGap, PlateSize.Y * 0.5));
+
+	const float Arrival = RootHudEaseOut(CoinDeltaTime / 0.25f);
+	const float Leaving = FMath::Clamp((CoinDeltaTime - RootCoinDeltaTime + RootCoinDeltaFadeTime) / RootCoinDeltaFadeTime, 0.0f, 1.0f);
+	CoinDeltaText->SetRenderOpacity(Arrival * (1.0f - Leaving));
+	CoinDeltaText->SetRenderScale(FVector2D(0.6f + 0.4f * Arrival));
+	CoinDeltaText->SetRenderTranslation(FVector2D(0.0, 15.0f * (1.0f - Arrival) - 12.0f * Leaving));
+}
+
+void URootHudWidget::CreateCoinDelta()
+{
+	CoinPlate = CoinText;
+	while (CoinPlate && !Cast<UCanvasPanelSlot>(CoinPlate->Slot))
+	{
+		CoinPlate = CoinPlate->GetParent();
+	}
+	UCanvasPanel* Canvas = CoinPlate ? Cast<UCanvasPanel>(CoinPlate->GetParent()) : nullptr;
+	if (!Canvas)
+	{
+		return;
+	}
+
+	CoinDeltaText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 26);
+	CoinDeltaText->SetShadowOffset(FVector2D(2.0));
+	CoinDeltaText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
+	CoinDeltaText->SetVisibility(ESlateVisibility::Collapsed);
+	UCanvasPanelSlot* DeltaSlot = Canvas->AddChildToCanvas(CoinDeltaText);
+	DeltaSlot->SetAnchors(CastChecked<UCanvasPanelSlot>(CoinPlate->Slot)->GetAnchors());
+	DeltaSlot->SetAlignment(FVector2D(1.0, 0.5));
+	DeltaSlot->SetAutoSize(true);
+}
+
+void URootHudWidget::UpdateQuestMark(float DeltaTime)
+{
+	const ARootGameState* RootGameState = GetRootGameState();
+	if (!QuestMark || !RootGameState)
+	{
+		return;
+	}
+
+	QuestHopTime = RootGameState->GetQuests()->HasNewQuest() ? FMath::Fmod(QuestHopTime + DeltaTime, RootQuestHopInterval) : 0.0f;
+	const float Hops = QuestHopTime / RootQuestHopTime;
+	const float Height = Hops < 2.0f ? FMath::Abs(FMath::Sin(Hops * UE_PI)) * (1.0f - Hops * 0.5f) : 0.0f;
+	QuestMark->SetRenderTranslation(FVector2D(0.0, -RootQuestHopHeight * Height));
+}
+
+void URootHudWidget::CreateBannerPanel()
+{
+	UCanvasPanel* Canvas = Cast<UCanvasPanel>(WidgetTree->RootWidget);
+	if (!Canvas)
+	{
+		return;
+	}
+
+	BannerWidget = CreateWidget<URootBannerWidget>(this, URootBannerWidget::StaticClass());
+	UCanvasPanelSlot* BannerSlot = Canvas->AddChildToCanvas(BannerWidget);
+	BannerSlot->SetAnchors(FAnchors(0.5f, 0.0f));
+	BannerSlot->SetAlignment(FVector2D(0.5, 0.0));
+	BannerSlot->SetPosition(FVector2D(0.0, RootBannerTop));
+	BannerSlot->SetAutoSize(true);
+}
+
+void URootHudWidget::ShowBanner(ERootBanner Kind, const FText& Title, const FText& Detail)
+{
+	if (BannerWidget)
+	{
+		BannerWidget->Enqueue(Kind, Title, Detail);
+	}
+}
+
+void URootHudWidget::UpdateBanner()
+{
+	const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer());
+	if (!BannerWidget || !BannerWidget->IsWaiting() || !PlayerController || PlayerController->IsModalOpen()
+		|| PlayerController->IsWatchingScene() || PlayerController->GetSleepComponent()->IsSleeping()
+		|| (PlaceWidget && PlaceWidget->GetVisibility() != ESlateVisibility::Collapsed))
+	{
+		return;
+	}
+
+	const ARootGameState* RootGameState = GetRootGameState();
+	const bool bGuiding = RootGameState && !RootGameState->GetGuide()->IsFinished();
+	CastChecked<UCanvasPanelSlot>(BannerWidget->Slot)->SetPosition(FVector2D(0.0, bGuiding ? RootGuideBannerTop : RootBannerTop));
+	BannerWidget->ShowNext();
 }
 
 #undef LOCTEXT_NAMESPACE

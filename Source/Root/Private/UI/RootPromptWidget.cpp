@@ -16,6 +16,7 @@
 #include "Engine/Texture2D.h"
 #include "Inventory/RootItemData.h"
 #include "UI/RootButton.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootPromptWidget"
@@ -121,6 +122,7 @@ void URootPromptWidget::Open(const FText& Title, const FText& ConfirmLabel)
 	CancelButton->SetVisibility(ESlateVisibility::Visible);
 	AmountPanel->SetVisibility(bAskingAmount ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	SetVisibility(ESlateVisibility::Visible);
+	URootUIMotion::OpenWindows(*this);
 }
 
 void URootPromptWidget::Ask(const FText& Title, const FText& Detail, const FText& ConfirmLabel, TFunction<void()> OnConfirmed,

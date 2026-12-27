@@ -15,6 +15,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Player/RootPlayerController.h"
 #include "Quest/RootGuideComponent.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
@@ -25,15 +26,20 @@ namespace
 {
 	constexpr float RootGuideArrowSize = 26.0f;
 
+	// 조작 목록은 왼쪽 위의 펫 이름과 왼쪽 아래의 씨앗 사이에 들어가도록 줄 간격을 좁힘
+	constexpr float RootStepRowGap = 5.0f;
+	constexpr float RootControlRowGap = 3.0f;
+	const FVector2D RootControlOffset(20.0, -92.0);
+
 	// 이보다 먼 곳은 걸어서 갈 수 없는 다른 장소(집 안, 던전)이므로 화살표를 숨김
 	constexpr double RootGuideMaxDistance = 30000.0;
 
 	// 키 이름을 버튼 모양의 작은 판에 담고, 그 옆에 설명을 놓음
 	UTextBlock* AddKeyRow(UWidgetTree& WidgetTree, UVerticalBox& Column, const FText& Key, const FText& Text, int32 FontSize,
-		UTextBlock** OutKeyText = nullptr)
+		float RowGap, UTextBlock** OutKeyText = nullptr)
 	{
 		UHorizontalBox* Row = WidgetTree.ConstructWidget<UHorizontalBox>();
-		Column.AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, 5.0f));
+		Column.AddChildToVerticalBox(Row)->SetPadding(FMargin(0.0f, RowGap));
 
 		UTextBlock* KeyText = URootUIStyle::CreateText(WidgetTree, Key, FontSize);
 		UBorder* KeyPlate = WidgetTree.ConstructWidget<UBorder>();
@@ -89,7 +95,7 @@ void URootGuideWidget::NativeOnInitialized()
 	URootUIStyle::ApplyTitle(*StepTitle);
 	StepColumn->AddChildToVerticalBox(StepTitle);
 	UTextBlock* KeyText = nullptr;
-	StepText = AddKeyRow(*WidgetTree, *StepColumn, FText::GetEmpty(), FText::GetEmpty(), 18, &KeyText);
+	StepText = AddKeyRow(*WidgetTree, *StepColumn, FText::GetEmpty(), FText::GetEmpty(), 18, RootStepRowGap, &KeyText);
 	StepKey = KeyText;
 
 	TargetRow = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -103,7 +109,8 @@ void URootGuideWidget::NativeOnInitialized()
 	TargetSlot->SetVerticalAlignment(VAlign_Center);
 
 	UVerticalBox* ControlColumn = nullptr;
-	ControlPlate = AddPlate(FAnchors(1.0f, 0.5f), FVector2D(1.0, 0.5), FVector2D(-32.0, 60.0), ControlColumn);
+	// 오른쪽에는 미니맵과 퀘스트가 있으므로 왼쪽 아래에 놓음
+	ControlPlate = AddPlate(FAnchors(0.0f, 1.0f), FVector2D(0.0, 1.0), RootControlOffset, ControlColumn);
 	UTextBlock* ControlTitle = URootUIStyle::CreateText(*WidgetTree, LOCTEXT("Controls", "조작 (H 키로 켜고 끄기)"), 16);
 	URootUIStyle::ApplyTitle(*ControlTitle);
 	ControlColumn->AddChildToVerticalBox(ControlTitle);
@@ -127,7 +134,7 @@ void URootGuideWidget::NativeOnInitialized()
 	};
 	for (const TPair<FText, FText>& Control : Controls)
 	{
-		AddKeyRow(*WidgetTree, *ControlColumn, Control.Key, Control.Value, 15);
+		AddKeyRow(*WidgetTree, *ControlColumn, Control.Key, Control.Value, 15, RootControlRowGap);
 	}
 }
 
@@ -145,6 +152,10 @@ void URootGuideWidget::NativeConstruct()
 void URootGuideWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	// 왼쪽 아래는 대화 창의 자리이므로 창이 열린 동안은 목록을 비추지 않음
+	const ARootPlayerController* PlayerController = GetOwningPlayer<ARootPlayerController>();
+	ControlPlate->SetRenderOpacity(PlayerController && PlayerController->IsModalOpen() ? 0.0f : 1.0f);
 
 	const URootGuideComponent* Guide = GetGuide();
 	if (!Guide)

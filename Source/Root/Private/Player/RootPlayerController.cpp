@@ -51,6 +51,7 @@
 #include "UI/RootSettingsWidget.h"
 #include "UI/RootTitleWidget.h"
 #include "UI/RootTravelWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherSky.h"
 
@@ -60,6 +61,7 @@ namespace
 {
 	// 모두 수면 화면(100)보다 아래
 	constexpr int32 RootHudZOrder = 0;
+	constexpr int32 RootLeavingZOrder = 19;
 	constexpr int32 RootModalZOrder = 20;
 
 	constexpr float RootQuickSlotBottom = 40.0f;
@@ -137,6 +139,10 @@ void ARootPlayerController::SetupInputComponent()
 	InputComponent->BindKey(EKeys::L, IE_Pressed, this, &ARootPlayerController::ToggleBonds);
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARootPlayerController::HandleConfirmKey);
 
+	// 점프와 같은 키이므로 대화 창이 없을 때 점프를 막지 않게 함
+	InputComponent->BindKey(EKeys::SpaceBar, IE_Pressed, this, &ARootPlayerController::HandleSkipKeyPressed).bConsumeInput = false;
+	InputComponent->BindKey(EKeys::SpaceBar, IE_Repeat, this, &ARootPlayerController::HandleSkipKeyRepeated).bConsumeInput = false;
+
 	const FKey QuickSlotKeys[] = { EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four };
 	static_assert(UE_ARRAY_COUNT(QuickSlotKeys) == URootArmoryComponent::QuickSlotCount);
 	for (int32 Index = 0; Index < URootArmoryComponent::QuickSlotCount; ++Index)
@@ -169,6 +175,32 @@ void ARootPlayerController::HandleConfirmKey()
 	{
 		Dialogue->HandleConfirmKey();
 	}
+}
+
+void ARootPlayerController::HandleSkipKeyPressed()
+{
+	if (URootDialogueWidget* Dialogue = Cast<URootDialogueWidget>(ModalWidget))
+	{
+		Dialogue->HandleSkipKey(false);
+	}
+}
+
+void ARootPlayerController::HandleSkipKeyRepeated()
+{
+	if (URootDialogueWidget* Dialogue = Cast<URootDialogueWidget>(ModalWidget))
+	{
+		Dialogue->HandleSkipKey(true);
+	}
+}
+
+bool ARootPlayerController::InputKey(const FInputKeyEventArgs& Params)
+{
+	// 창을 스페이스바로 끝낸 뒤에도 누르고 있으면 반복 입력이 새로 누른 것으로 처리되어 점프하므로 버림
+	if (Params.Key == EKeys::SpaceBar && Params.Event == IE_Repeat && !IsModalOpen() && !IsInputKeyDown(EKeys::SpaceBar))
+	{
+		return true;
+	}
+	return Super::InputKey(Params);
 }
 
 void ARootPlayerController::ToggleBonds()
@@ -242,7 +274,12 @@ void ARootPlayerController::SelectQuickSlot(int32 SlotIndex)
 	ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
 	if (RootPlayerState && ControlledPawn && ControlledPawn->InputEnabled())
 	{
-		RootPlayerState->GetArmory()->SelectSlot(SlotIndex);
+		URootArmoryComponent* Armory = RootPlayerState->GetArmory();
+		if (Armory->GetActiveSlot() != SlotIndex)
+		{
+			URootAudioSubsystem::Play(this, ERootSound::SlotSelect, 0.8f, 0.04f);
+		}
+		Armory->SelectSlot(SlotIndex);
 	}
 }
 
@@ -766,6 +803,15 @@ void ARootPlayerController::OpenModal(UUserWidget* Widget, const UInputAction* T
 	ModalToggleAction = ToggleAction;
 	ModalOpenedFrame = GFrameCounter;
 	ModalWidget->AddToViewport(RootModalZOrder);
+	if (ModalWidget->IsA<URootDialogueWidget>())
+	{
+		// 얼굴과 창이 따로 움직이지 않도록 통째로 올라옴
+		URootUIMotion::Play(*ModalWidget, ERootMotion::Rise);
+	}
+	else
+	{
+		URootUIMotion::OpenWindows(*ModalWidget);
+	}
 	URootAudioSubsystem::Play(this, ERootSound::Window, 0.7f);
 
 	SetShowMouseCursor(true);
@@ -792,6 +838,23 @@ void ARootPlayerController::CloseModal()
 		return;
 	}
 
+	if (!ModalWidget->IsA<URootDialogueWidget>())
+	{
+		URootUIMotion::CloseWindows(*ModalWidget, RootLeavingZOrder);
+	}
+	// 마지막 말을 넘겨서 끝난 장면은 소리 없이 닫음
+	const URootDialogueWidget* Dialogue = Cast<URootDialogueWidget>(ModalWidget);
+	if (ModalToggleAction && !(Dialogue && Dialogue->IsSceneOver()))
+	{
+		// 다른 창으로 바로 넘어갈 때는 여는 소리만 들리게 함
+		GetWorldTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [this]()
+		{
+			if (!IsModalOpen())
+			{
+				URootAudioSubsystem::Play(this, ERootSound::WindowClose, 0.7f);
+			}
+		}));
+	}
 	ModalWidget->RemoveFromParent();
 	ModalWidget = nullptr;
 	ModalToggleAction = nullptr;
@@ -824,6 +887,16 @@ void ARootPlayerController::ShowMessageTo(const APawn* TargetPawn, const FText& 
 	if (PlayerController && PlayerController->HudWidget)
 	{
 		PlayerController->HudWidget->ShowMessage(Message);
+	}
+}
+
+void ARootPlayerController::ShowBannerTo(const APawn* TargetPawn, ERootBanner Kind, const FText& Title, const FText& Detail)
+{
+	const ARootPlayerController* PlayerController =
+		TargetPawn ? Cast<ARootPlayerController>(TargetPawn->GetController()) : nullptr;
+	if (PlayerController && PlayerController->HudWidget)
+	{
+		PlayerController->HudWidget->ShowBanner(Kind, Title, Detail);
 	}
 }
 

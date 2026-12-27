@@ -39,6 +39,15 @@ enum class ERootSound : uint8
 	Pickup,
 	Land,
 	Portal,
+	WindowClose,
+	Hover,
+	CoinRoll,
+	QuestDone,
+	LevelUp,
+	Notice,
+	SlotSelect,
+	Heart,
+	FootstepWood,
 	Count
 };
 
@@ -66,8 +75,11 @@ class ROOT_API URootAudioSubsystem : public UWorldSubsystem
 public:
 	URootAudioSubsystem();
 
-	// 화면 전체에서 들리는 소리
-	static void Play(const UObject* Source, ERootSound Sound, float Volume = 1.0f, float PitchSpread = 0.0f);
+	// 화면 전체에서 들리는 소리. PitchSpread는 재생할 때마다 달라지는 음높이의 폭
+	static void Play(const UObject* Source, ERootSound Sound, float Volume = 1.0f, float PitchSpread = 0.0f, float Pitch = 1.0f);
+
+	// 대화 창에서 글자가 찍힐 때 나는 주민의 말소리. 설정에서 껐으면 nullptr
+	static UAudioComponent* PlayVoice(const UObject* Source, USoundBase* Voice, float Pitch);
 
 	// Location에서 멀어지면 작아지는 소리
 	static void PlayAt(const UObject* Source, ERootSound Sound, const FVector& Location, float Volume = 1.0f, float PitchSpread = 0.0f);

@@ -121,6 +121,12 @@ private:
 	void IgnoreHeldActors(FCollisionQueryParams& QueryParams) const;
 
 	AActor* FindTarget() const;
+
+	// 선 위에서 가장 먼저 고를 수 있는 것. OutBlocking을 주면 시야를 막는 것에서 멈추고 그 자리를 알려 줌
+	AActor* TraceTarget(const FVector& Start, const FVector& End, bool bVisibleFaces, FHitResult* OutBlocking) const;
+
+	// 바라본 자리의 가까이에 있는 작거나 납작한 것
+	AActor* FindTargetNear(const FVector& Location) const;
 	bool CanTarget(const AActor* Candidate) const;
 	void SetTarget(AActor* NewTarget);
 

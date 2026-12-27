@@ -1,6 +1,8 @@
 #include "UI/RootDialogueWidget.h"
 
+#include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/WidgetTree.h"
+#include "Components/AudioComponent.h"
 #include "Components/Border.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
@@ -15,6 +17,8 @@
 #include "Dungeon/RootTitan.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
+#include "Fonts/FontMeasure.h"
+#include "Framework/Application/SlateApplication.h"
 #include "InputCoreTypes.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
@@ -26,7 +30,9 @@
 #include "Resident/RootResident.h"
 #include "UI/RootButton.h"
 #include "UI/RootItemGridWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
+#include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "RootDialogueWidget"
 
@@ -40,6 +46,98 @@ namespace
 	constexpr float RootSpeechTextLeft = 300.0f;
 	constexpr int32 RootGiftBagColumns = 10;
 
+	// 주민이 아닌 설명글을 1초에 찍는 글자 수
+	constexpr float RootNarrationSpeed = 32.0f;
+
+	// 쉼표와 문장 끝에서 쉬는 시간
+	constexpr float RootCommaPause = 0.1f;
+	constexpr float RootSentencePause = 0.2f;
+
+	// 스페이스바를 누르고 있을 때 말을 넘기는 간격
+	constexpr double RootSkipInterval = 0.15;
+
+	// 넘길 때 말소리가 툭 끊기는 잡음이 나지 않을 만큼만 줄이는 시간
+	constexpr float RootVoiceFadeTime = 0.03f;
+
+	// 말의 높낮이(반음). 같은 글자는 늘 같은 높이로 말함
+	constexpr float RootVoiceSteps[] = { -5.0f, -3.0f, 0.0f, 2.0f, 4.0f };
+
+	// 물음표로 끝나는 말은 마지막 몇 글자를 올려서 말함
+	constexpr int32 RootQuestionLetters = 3;
+	constexpr float RootQuestionRise = 3.0f;
+
+	constexpr TCHAR RootHangulFirst = 0xAC00;
+	constexpr TCHAR RootHangulLast = 0xD7A3;
+
+	bool IsHangul(TCHAR Letter)
+	{
+		return Letter >= RootHangulFirst && Letter <= RootHangulLast;
+	}
+
+	// 글자의 모음에 맞는 입 모양. 0은 아, 1은 오, 2는 이
+	int32 GetMouthShape(TCHAR Letter)
+	{
+		constexpr int32 FinalCount = 28;
+		constexpr int32 VowelCount = 21;
+		constexpr int32 Shapes[VowelCount] = { 0, 2, 0, 2, 0, 2, 0, 2, 1, 0, 2, 2, 1, 1, 0, 2, 2, 1, 1, 2, 2 };
+		return Shapes[(Letter - RootHangulFirst) / FinalCount % VowelCount];
+	}
+
+	// 문장 부호 뒤에서 쉬는 시간. "..."처럼 이어지면 마지막에만 쉼
+	float GetPause(const FString& Text, int32 Index)
+	{
+		if (Text[Index] == TEXT(','))
+		{
+			return RootCommaPause;
+		}
+		const bool bSentenceEnd = Text[Index] == TEXT('.') || Text[Index] == TEXT('!') || Text[Index] == TEXT('?');
+		return bSentenceEnd && Text.IsValidIndex(Index + 1) && FChar::IsWhitespace(Text[Index + 1]) ? RootSentencePause : 0.0f;
+	}
+
+	// 화면 배율에 따라 글자 폭이 조금 달라지므로 남겨 두는 폭
+	constexpr float RootTypingWrapMargin = 12.0f;
+
+	constexpr int32 RootHeartImageCount = 7;
+	constexpr float RootHeartLife = 1.25f;
+	constexpr float RootHeartInterval = 0.09f;
+	constexpr double RootHeartRise = 180.0;
+	constexpr float RootHeartSize = 48.0f;
+
+	// 하트가 떠오르기 시작하는 자리. 화면의 아래쪽 가운데가 기준
+	const FVector2D RootHeartStart(-465.0, -330.0);
+	constexpr double RootHeartOffsets[RootHeartImageCount] = { -117.0, 30.0, 105.0, -54.0, 72.0, -12.0, 138.0 };
+
+	// 낱말 단위로 줄을 나눔
+	FString WrapSpeech(const FString& Source, const FSlateFontInfo& Font, float MaxWidth)
+	{
+		const TSharedRef<FSlateFontMeasure> Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		TArray<FString> Paragraphs;
+		Source.Replace(TEXT("\r"), TEXT("")).ParseIntoArray(Paragraphs, TEXT("\n"), false);
+
+		TArray<FString> Result;
+		for (const FString& Paragraph : Paragraphs)
+		{
+			TArray<FString> Words;
+			Paragraph.ParseIntoArray(Words, TEXT(" "), false);
+			FString Current;
+			for (const FString& Word : Words)
+			{
+				const FString Candidate = Current.IsEmpty() ? Word : Current + TEXT(" ") + Word;
+				if (!Current.IsEmpty() && Measure->Measure(Candidate, Font).X > MaxWidth)
+				{
+					Result.Add(Current);
+					Current = Word;
+				}
+				else
+				{
+					Current = Candidate;
+				}
+			}
+			Result.Add(Current);
+		}
+		return FString::Join(Result, TEXT("\n"));
+	}
+
 	void PlaceAtBottom(UCanvasPanel& Canvas, UWidget& Widget, const FVector2D& Position, const FVector2D& Size)
 	{
 		UCanvasPanelSlot* CanvasSlot = Canvas.AddChildToCanvas(&Widget);
@@ -48,6 +146,13 @@ namespace
 		CanvasSlot->SetPosition(Position);
 		CanvasSlot->SetSize(Size);
 	}
+}
+
+URootDialogueWidget::URootDialogueWidget(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	static ConstructorHelpers::FObjectFinder<UTexture2D> HeartFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Heart"));
+	HeartTexture = HeartFinder.Object;
 }
 
 void URootDialogueWidget::SetResident(ARootResident* NewResident)
@@ -106,6 +211,18 @@ void URootDialogueWidget::NativeOnInitialized()
 	GiftSlot->SetAlignment(FVector2D(0.5, 1.0));
 	GiftSlot->SetPosition(FVector2D(0.0, -RootSpeechBottom));
 	GiftSlot->SetAutoSize(true);
+
+	for (int32 Index = 0; Index < RootHeartImageCount; ++Index)
+	{
+		UImage* Heart = URootUIStyle::CreateImage(*WidgetTree, HeartTexture, RootHeartSize);
+		Heart->SetVisibility(ESlateVisibility::Collapsed);
+		UCanvasPanelSlot* HeartSlot = Canvas->AddChildToCanvas(Heart);
+		HeartSlot->SetAnchors(FAnchors(0.5f, 1.0f));
+		HeartSlot->SetAlignment(FVector2D(0.5, 0.5));
+		HeartSlot->SetPosition(RootHeartStart + FVector2D(RootHeartOffsets[Index], (Index % 3) * -18.0));
+		HeartSlot->SetAutoSize(true);
+		HeartImages.Add(Heart);
+	}
 }
 
 UWidget* URootDialogueWidget::CreateSpeech()
@@ -146,7 +263,7 @@ UWidget* URootDialogueWidget::CreateSpeech()
 	ChoiceRow = WidgetTree->ConstructWidget<UHorizontalBox>();
 	Column->AddChildToVerticalBox(ChoiceRow)->SetHorizontalAlignment(HAlign_Right);
 
-	NextText = URootUIStyle::CreateText(*WidgetTree, LOCTEXT("Next", "E  다음"), 17);
+	NextText = URootUIStyle::CreateText(*WidgetTree, LOCTEXT("Next", "Space  다음"), 17);
 	URootUIStyle::ApplyTitle(*NextText);
 	Column->AddChildToVerticalBox(NextText)->SetHorizontalAlignment(HAlign_Right);
 
@@ -226,6 +343,7 @@ void URootDialogueWidget::NativeConstruct()
 
 void URootDialogueWidget::NativeDestruct()
 {
+	StopVoice();
 	if (Resident.IsValid())
 	{
 		Resident->EndTalk();
@@ -240,6 +358,153 @@ void URootDialogueWidget::NativeDestruct()
 	}
 
 	Super::NativeDestruct();
+}
+
+void URootDialogueWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	UpdateTyping(InDeltaTime);
+	UpdateHearts(InDeltaTime);
+}
+
+void URootDialogueWidget::StartTyping(const FText& Text, bool bVoice)
+{
+	StopVoice();
+	const FMargin WindowPadding = SpeechWindow->GetPadding();
+	const float LineWidth = RootSpeechSize.X - WindowPadding.Left - WindowPadding.Right - RootTypingWrapMargin;
+	FullLine = Text;
+	TypingLine = WrapSpeech(Text.ToString(), LineText->GetFont(), LineWidth);
+	TypedCount = 0;
+	TypingDelay = 0.0f;
+	SyllableCount = 0;
+	bTypingVoice = bVoice;
+	LineText->SetText(FText::GetEmpty());
+	NextText->SetRenderOpacity(IsTyping() ? 0.0f : 1.0f);
+}
+
+void URootDialogueWidget::FinishTyping()
+{
+	TypedCount = TypingLine.Len();
+	LineText->SetText(FullLine);
+	NextText->SetRenderOpacity(1.0f);
+}
+
+void URootDialogueWidget::UpdateTyping(float DeltaTime)
+{
+	if (!IsTyping())
+	{
+		return;
+	}
+
+	const URootResidentData* Data = GetData();
+	const float LetterTime = 1.0f / (bTypingVoice && Data ? FMath::Max(Data->TalkSpeed, 1.0f) : RootNarrationSpeed);
+	int32 NewCount = TypedCount;
+	TCHAR SpokenLetter = 0;
+	TypingDelay -= DeltaTime;
+	while (TypingDelay <= 0.0f && NewCount < TypingLine.Len())
+	{
+		// 낱말의 첫 글자부터 한 글자 걸러 소리를 내면 낱말이 또박또박 끊어져 들림
+		const TCHAR Letter = TypingLine[NewCount];
+		if (!IsHangul(Letter))
+		{
+			SyllableCount = 0;
+		}
+		else if (SyllableCount++ % 2 == 0)
+		{
+			SpokenLetter = Letter;
+		}
+		TypingDelay += LetterTime + GetPause(TypingLine, NewCount);
+		++NewCount;
+	}
+
+	if (NewCount != TypedCount)
+	{
+		TypedCount = NewCount;
+		LineText->SetText(FText::FromString(TypingLine.Left(TypedCount)));
+	}
+	if (SpokenLetter && bTypingVoice)
+	{
+		Speak(SpokenLetter);
+	}
+	if (!IsTyping())
+	{
+		FinishTyping();
+	}
+}
+
+void URootDialogueWidget::Speak(TCHAR Letter)
+{
+	const URootResidentData* Data = GetData();
+	if (!Data || Data->VoiceSounds.IsEmpty())
+	{
+		return;
+	}
+
+	float Semitones = RootVoiceSteps[(Letter - RootHangulFirst) * 7 % UE_ARRAY_COUNT(RootVoiceSteps)] * Data->VoiceMelody;
+	if (TypedCount > TypingLine.Len() - RootQuestionLetters && TypingLine.EndsWith(TEXT("?")))
+	{
+		Semitones += RootQuestionRise;
+	}
+	USoundBase* Voice = Data->VoiceSounds[GetMouthShape(Letter) % Data->VoiceSounds.Num()];
+	Voices.RemoveAll([](const TWeakObjectPtr<UAudioComponent>& Playing) { return !Playing.IsValid() || !Playing->IsPlaying(); });
+	if (UAudioComponent* Playing = URootAudioSubsystem::PlayVoice(this, Voice, FMath::Pow(2.0f, Semitones / 12.0f)))
+	{
+		Voices.Add(Playing);
+	}
+}
+
+void URootDialogueWidget::StopVoice()
+{
+	for (const TWeakObjectPtr<UAudioComponent>& Playing : Voices)
+	{
+		if (Playing.IsValid())
+		{
+			Playing->FadeOut(RootVoiceFadeTime, 0.0f);
+		}
+	}
+	Voices.Reset();
+}
+
+void URootDialogueWidget::ShowHearts(int32 Count)
+{
+	HeartTime = 0.0f;
+	HeartCount = FMath::Min(Count, HeartImages.Num());
+	URootAudioSubsystem::Play(this, ERootSound::Heart, 0.8f);
+	URootUIMotion::Play(*FaceImage, ERootMotion::Pop, 0.03f);
+}
+
+void URootDialogueWidget::UpdateHearts(float DeltaTime)
+{
+	if (HeartTime < 0.0f)
+	{
+		return;
+	}
+
+	HeartTime += DeltaTime;
+	bool bAnyVisible = false;
+	for (int32 Index = 0; Index < HeartImages.Num(); ++Index)
+	{
+		UImage& Heart = *HeartImages[Index];
+		const float Progress = (HeartTime - Index * RootHeartInterval) / RootHeartLife;
+		bAnyVisible |= Index < HeartCount && Progress < 1.0f;
+		if (Index >= HeartCount || Progress <= 0.0f || Progress >= 1.0f || !HeartTexture)
+		{
+			Heart.SetVisibility(ESlateVisibility::Collapsed);
+			continue;
+		}
+
+		const float Rise = 1.0f - FMath::Cube(1.0f - Progress);
+		const float Size = (0.8f + 0.4f * (Index % 3)) * FMath::Min(Progress * 5.0f, 1.0f);
+		Heart.SetRenderTranslation(FVector2D(10.0f * FMath::Sin(Progress * 6.0f + Index), -RootHeartRise * Rise));
+		Heart.SetRenderScale(FVector2D(FMath::Max(Size, 0.01f)));
+		Heart.SetRenderOpacity(FMath::Min((1.0f - Progress) * 2.5f, 1.0f));
+		Heart.SetVisibility(ESlateVisibility::HitTestInvisible);
+	}
+	if (!bAnyVisible)
+	{
+		HeartTime = -1.0f;
+	}
 }
 
 void URootDialogueWidget::SetMode(EMode NewMode)
@@ -276,6 +541,7 @@ void URootDialogueWidget::ShowMenu()
 		? FText::Format(LOCTEXT("Waiting", "{0} {1}"), Data->Role, Data->DisplayName)
 		: LOCTEXT("Stranger", "처음 보는 주민입니다. 말을 걸어 볼까요?");
 	ShowLine(Line);
+	FinishTyping();
 	SetMode(EMode::Menu);
 }
 
@@ -299,7 +565,7 @@ void URootDialogueWidget::ShowLine(const FRootTalkLine& Line)
 	MoodText->SetText(FText::GetEmpty());
 	// 할 일이 세 줄인 퀘스트도 창 안에 들어오게 빈 이름 줄을 접음
 	NameText->GetParent()->SetVisibility(Line.bErrandOffer ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-	LineText->SetText(Line.Text);
+	StartTyping(Line.Text, !Line.bNarration);
 	// 설명글과 부탁의 수락, 거절 버튼이 나오는 동안에는 바로 앞에서 말하던 표정을 유지함
 	if (!Line.bNarration)
 	{
@@ -372,6 +638,10 @@ void URootDialogueWidget::Choose(int32 Choice)
 	{
 		MoodText->SetText(Change > 0 ? LOCTEXT("MoodUp", "호감도가 조금 올랐어요") : LOCTEXT("MoodDown", "호감도가 조금 내려갔어요"));
 	}
+	if (Change > 0)
+	{
+		ShowHearts(3);
+	}
 }
 
 void URootDialogueWidget::NextLine()
@@ -392,6 +662,19 @@ void URootDialogueWidget::NextLine()
 	}
 }
 
+void URootDialogueWidget::Advance()
+{
+	if (IsTyping())
+	{
+		StopVoice();
+		FinishTyping();
+	}
+	else if (!IsChoosing())
+	{
+		NextLine();
+	}
+}
+
 void URootDialogueWidget::Close()
 {
 	if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer()))
@@ -404,11 +687,7 @@ bool URootDialogueWidget::HandleInteractKey()
 {
 	if (Mode == EMode::Lines)
 	{
-		// 고를 것이 있으면 버튼을 눌러야 넘어감
-		if (!IsChoosing())
-		{
-			NextLine();
-		}
+		Advance();
 		return true;
 	}
 	return Mode == EMode::Gift;
@@ -416,13 +695,30 @@ bool URootDialogueWidget::HandleInteractKey()
 
 void URootDialogueWidget::HandleConfirmKey()
 {
-	if (Mode == EMode::Lines && !IsChoosing())
+	if (Mode == EMode::Lines)
 	{
-		NextLine();
+		Advance();
 	}
 	else if (Mode == EMode::Gift)
 	{
 		ConfirmGift();
+	}
+}
+
+void URootDialogueWidget::HandleSkipKey(bool bRepeat)
+{
+	const double Now = FPlatformTime::Seconds();
+	if (Mode != EMode::Lines || (bRepeat && Now - LastSkipTime < RootSkipInterval))
+	{
+		return;
+	}
+
+	LastSkipTime = Now;
+	Advance();
+	if (bRepeat && Mode == EMode::Lines && IsTyping())
+	{
+		// 새 말을 바로 끝까지 보여 줘서 말소리가 시작되지 않음
+		FinishTyping();
 	}
 }
 
@@ -433,14 +729,21 @@ FReply URootDialogueWidget::NativeOnPreviewKeyDown(const FGeometry& InGeometry, 
 		HandleConfirmKey();
 		return FReply::Handled();
 	}
+	if (InKeyEvent.GetKey() == EKeys::SpaceBar)
+	{
+		// 초점이 있는 버튼이 스페이스바로 눌리지 않게 늘 여기서 끝냄
+		HandleSkipKey(InKeyEvent.IsRepeat());
+		return FReply::Handled();
+	}
 	return Super::NativeOnPreviewKeyDown(InGeometry, InKeyEvent);
 }
 
 FReply URootDialogueWidget::NativeOnMouseButtonDown(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)
 {
-	if (Mode == EMode::Lines && !IsChoosing() && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
+	const bool bCanAdvance = Mode == EMode::Lines && (IsTyping() || !IsChoosing());
+	if (bCanAdvance && InMouseEvent.GetEffectingButton() == EKeys::LeftMouseButton)
 	{
-		NextLine();
+		HandleConfirmKey();
 		return FReply::Handled();
 	}
 	return Super::NativeOnMouseButtonDown(InGeometry, InMouseEvent);
@@ -502,12 +805,19 @@ void URootDialogueWidget::ConfirmGift()
 	}
 
 	ERootGiftTaste Taste = ERootGiftTaste::Normal;
+	const int32 OldCount = GetVisitor()->GetInventory()->GetItemCount(Gift);
 	const TArray<FRootTalkLine> Reaction = Affinity->Give(*Data, *Gift, *GetVisitor(), Taste);
 	if (Resident.IsValid() && Taste <= ERootGiftTaste::Like)
 	{
 		Resident->PlayGesture(Data->HappyAnimation);
 	}
 	StartLines(Reaction);
+
+	// 건네지 못했으면 가방에 그대로 남음
+	if (Taste <= ERootGiftTaste::Like && GetVisitor()->GetInventory()->GetItemCount(Gift) < OldCount)
+	{
+		ShowHearts(HeartImages.Num());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

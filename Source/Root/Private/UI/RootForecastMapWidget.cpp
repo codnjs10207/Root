@@ -41,15 +41,23 @@ namespace
 		FSlateWindowElementList& Elements;
 		int32 Layer;
 
+		// 창이 사라질 때 직접 그린 그림도 함께 옅어지게 함
+		float Opacity;
+
+		FLinearColor Fade(const FLinearColor& Color) const
+		{
+			return Color.CopyWithNewOpacity(Color.A * Opacity);
+		}
+
 		void Line(const TArray<FVector2f>& Points, const FLinearColor& Color, float Thickness) const
 		{
-			FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Color, true, Thickness);
+			FSlateDrawElement::MakeLines(Elements, Layer, Geometry.ToPaintGeometry(), Points, ESlateDrawEffect::None, Fade(Color), true, Thickness);
 		}
 
 		void Box(const FVector2f& TopLeft, const FVector2f& Size, const FSlateBrush& Brush, const FLinearColor& Tint) const
 		{
 			FSlateDrawElement::MakeBox(Elements, Layer,
-				Geometry.ToPaintGeometry(Size, FSlateLayoutTransform(TopLeft)), &Brush, ESlateDrawEffect::None, Tint);
+				Geometry.ToPaintGeometry(Size, FSlateLayoutTransform(TopLeft)), &Brush, ESlateDrawEffect::None, Fade(Tint));
 		}
 
 		void Dot(const FVector2f& Center, float Radius, const FLinearColor& Color) const
@@ -72,7 +80,7 @@ namespace
 		void Text(const FVector2f& Position, const FText& Content, int32 FontSize, const FLinearColor& Color) const
 		{
 			FSlateDrawElement::MakeText(Elements, Layer, Geometry.ToPaintGeometry(FVector2f(400.0f, 40.0f), FSlateLayoutTransform(Position)),
-				Content, FCoreStyle::GetDefaultFontStyle("Bold", FontSize), ESlateDrawEffect::None, Color);
+				Content, FCoreStyle::GetDefaultFontStyle("Bold", FontSize), ESlateDrawEffect::None, Fade(Color));
 		}
 	};
 
@@ -158,7 +166,7 @@ int32 URootForecastMapWidget::NativePaint(const FPaintArgs& Args, const FGeometr
 	const float Progress = FMath::Clamp(ElapsedTime / RootRouteDrawTime, 0.0f, 1.0f);
 	const FSlateBrush& WhiteBrush = *FCoreStyle::Get().GetBrush("WhiteBrush");
 
-	FRootMapPainter Painter{ AllottedGeometry, OutDrawElements, LayerId };
+	FRootMapPainter Painter{ AllottedGeometry, OutDrawElements, LayerId, InWidgetStyle.GetColorAndOpacityTint().A };
 	Painter.Box(FVector2f::ZeroVector, Size, WhiteBrush, RootMapFill);
 	++Painter.Layer;
 	for (float X = RootMapGridSize; X < Size.X; X += RootMapGridSize)

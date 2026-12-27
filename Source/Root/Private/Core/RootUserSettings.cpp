@@ -35,6 +35,7 @@ void URootUserSettings::ResetGameSettings()
 	AmbientVolume = 0.8f;
 	InterfaceVolume = 0.7f;
 	bMuteInBackground = true;
+	bDialogueVoice = true;
 	MouseSensitivity = 1.0f;
 	bInvertLook = false;
 	bCameraShake = true;

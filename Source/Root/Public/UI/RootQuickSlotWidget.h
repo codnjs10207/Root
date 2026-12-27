@@ -24,4 +24,6 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<URootItemTileWidget>> Tiles;
+
+	int32 ShownSlot = INDEX_NONE;
 };
