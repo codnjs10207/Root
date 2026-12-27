@@ -109,7 +109,7 @@ void ARootGameMode::StartPlay()
 		}
 		else if (!bLoaded)
 		{
-			PlayerController->ShowPrologue();
+			PlayerController->ShowIntro();
 		}
 		else
 		{
@@ -291,10 +291,22 @@ void ARootGameMode::HandlePlayerDefeated(AController* Player)
 	const int32 LostCoins = FMath::FloorToInt32(RootPlayerState->GetCoins() * DefeatCoinLossRatio);
 	RootPlayerState->SpendCoins(LostCoins);
 
-	ReturnToBase(Player);
-	RootCharacter->GetHealth()->RestoreFull();
-	ARootPlayerController::ShowMessageTo(RootCharacter,
-		FText::Format(LOCTEXT("Defeated", "재부팅했습니다. {0} 코인을 잃었습니다"), FText::AsNumber(LostCoins)));
+	// 체력은 농장에 도착했을 때 채우므로 어두워지는 동안 다시 쓰러지지 않음
+	const TFunction<void()> Reboot = [WeakThis = TWeakObjectPtr<ARootGameMode>(this),
+		WeakCharacter = TWeakObjectPtr<ARootCharacter>(RootCharacter), LostCoins]()
+	{
+		if (WeakThis.IsValid() && WeakCharacter.IsValid())
+		{
+			WeakThis->ReturnToBase(WeakCharacter->GetController());
+			WeakCharacter->GetHealth()->RestoreFull();
+			ARootPlayerController::ShowMessageTo(WeakCharacter.Get(),
+				FText::Format(LOCTEXT("Defeated", "재부팅했습니다. {0} 코인을 잃었습니다"), FText::AsNumber(LostCoins)));
+		}
+	};
+	if (!ARootPlayerController::PassThroughDark(*RootCharacter, Reboot))
+	{
+		Reboot();
+	}
 }
 
 void ARootGameMode::RestorePower(FName PowerId)

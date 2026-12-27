@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "RootCropData.generated.h"
 
 class UStaticMesh;
@@ -9,7 +9,7 @@ class URootItemData;
 
 // 작물 종류 하나의 고정 정보. 씨앗 아이템의 CropToPlant에 연결
 UCLASS(BlueprintType)
-class ROOT_API URootCropData : public UPrimaryDataAsset
+class ROOT_API URootCropData : public URootDataAsset
 {
 	GENERATED_BODY()
 

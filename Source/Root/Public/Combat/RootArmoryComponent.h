@@ -24,6 +24,10 @@ struct FRootArmoryState
 
 	UPROPERTY()
 	int32 ActiveSlot = 0;
+
+	// 고른 칸의 무기를 넣고 맨손으로 있음
+	UPROPERTY()
+	bool bPutAway = false;
 };
 
 enum class ERootUpgradeResult : uint8
@@ -48,9 +52,10 @@ public:
 
 	URootItemData* GetSlotWeapon(int32 SlotIndex) const;
 	int32 GetActiveSlot() const { return State.ActiveSlot; }
+	bool IsPutAway() const { return State.bPutAway; }
 
-	// 지금 고른 퀵슬롯의 무기. 비어 있으면 nullptr
-	URootItemData* GetActiveWeapon() const { return GetSlotWeapon(State.ActiveSlot); }
+	// 지금 손에 든 무기. 고른 칸이 비었거나 무기를 넣었으면 nullptr
+	URootItemData* GetActiveWeapon() const { return State.bPutAway ? nullptr : GetSlotWeapon(State.ActiveSlot); }
 
 	// 등록하면서 바로 손에 듦. 다른 칸에 있던 같은 무기는 이 칸으로 옮겨짐
 	void Equip(int32 SlotIndex, URootItemData* Weapon);
@@ -58,7 +63,9 @@ public:
 	// 이미 등록된 칸이나 첫 번째 빈칸에 등록. 빈칸이 없으면 지금 고른 칸을 바꿈
 	void EquipAnywhere(URootItemData* Weapon);
 	void Unequip(int32 SlotIndex);
-	void SelectSlot(int32 SlotIndex);
+
+	// 들고 있는 칸을 다시 고르면 무기를 넣고, 한 번 더 고르면 다시 듦. 바뀐 것이 없으면 false
+	bool SelectSlot(int32 SlotIndex);
 
 	// 강화하지 않은 무기는 0
 	int32 GetTierIndex(const URootItemData* Weapon) const;

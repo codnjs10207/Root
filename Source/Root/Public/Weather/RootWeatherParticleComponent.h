@@ -65,6 +65,9 @@ public:
 
 	void Advance(float DeltaTime);
 
+	// 입자를 뿌리는 상자와 입자의 크기를 처음의 몇 배로 할지 정함. 멀리서 보는 농장 전체에 비를 내릴 때 사용
+	void SetSpread(double NewSpread);
+
 	UPROPERTY(EditAnywhere, Category = "Particle")
 	FRootWeatherParticleSettings Settings;
 
@@ -80,4 +83,5 @@ private:
 	TArray<float> TimeOffsets;
 	TArray<FTransform> Transforms;
 	float ElapsedTime = 0.0f;
+	double Spread = 1.0;
 };

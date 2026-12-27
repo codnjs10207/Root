@@ -14,6 +14,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -23,6 +24,7 @@
 #include "Player/RootPlayerController.h"
 #include "TimerManager.h"
 #include "UI/RootButton.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootMailWidget"
@@ -173,6 +175,7 @@ void URootMailWidget::ShowLetter(int32 Index)
 	if (OpenIndex != Index)
 	{
 		bGiftFailed = false;
+		URootUIMotion::Play(*Page, ERootMotion::Fade);
 	}
 	OpenIndex = Index;
 	Mail->MarkRead(Index);
@@ -182,7 +185,7 @@ void URootMailWidget::ShowLetter(int32 Index)
 	Page->AddChildToVerticalBox(CreateInkText(*WidgetTree, Letter.Title, 25, RootInkColor))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 18.0f));
 
 	UScrollBox* BodyScroll = WidgetTree->ConstructWidget<UScrollBox>();
-	UTextBlock* BodyText = CreateInkText(*WidgetTree, Letter.Body, 19, RootInkColor);
+	UTextBlock* BodyText = CreateInkText(*WidgetTree, FRootKeys::Describe(Letter.Body), 19, RootInkColor);
 	BodyText->SetLineHeightPercentage(1.3f);
 	BodyScroll->AddChild(BodyText);
 	Page->AddChildToVerticalBox(BodyScroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));

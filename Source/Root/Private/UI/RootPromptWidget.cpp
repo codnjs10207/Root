@@ -121,7 +121,10 @@ void URootPromptWidget::Open(const FText& Title, const FText& ConfirmLabel)
 	ConfirmButton->SetText(ConfirmLabel);
 	CancelButton->SetVisibility(ESlateVisibility::Visible);
 	AmountPanel->SetVisibility(bAskingAmount ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
-	SetVisibility(ESlateVisibility::Visible);
+	if (!URootUIMotion::Show(*this, true, ESlateVisibility::Visible))
+	{
+		SetVisibility(ESlateVisibility::Visible);
+	}
 	URootUIMotion::OpenWindows(*this);
 }
 
@@ -184,7 +187,7 @@ void URootPromptWidget::HandleSliderChanged(float Value)
 
 void URootPromptWidget::Confirm()
 {
-	SetVisibility(ESlateVisibility::Collapsed);
+	URootUIMotion::Show(*this, false);
 	const TFunction<void(int32)> Action = MoveTemp(ConfirmAction);
 	ConfirmAction = nullptr;
 	if (Action)
@@ -195,7 +198,7 @@ void URootPromptWidget::Confirm()
 
 void URootPromptWidget::Cancel()
 {
-	SetVisibility(ESlateVisibility::Collapsed);
+	URootUIMotion::Show(*this, false);
 	const TFunction<void()> Action = MoveTemp(CancelAction);
 	CancelAction = nullptr;
 	if (Action)

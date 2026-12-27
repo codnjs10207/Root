@@ -32,6 +32,7 @@
 #include "Player/RootAppearanceComponent.h"
 #include "Player/RootPlayerController.h"
 #include "Player/RootTalkCameraComponent.h"
+#include "Player/RootViewComponent.h"
 #include "Player/RootWorkMotionComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Skill/RootSkillComponent.h"
@@ -71,6 +72,7 @@ ARootCharacter::ARootCharacter()
 	Camera->bUsePawnControlRotation = false;
 
 	TalkCamera = CreateDefaultSubobject<URootTalkCameraComponent>(TEXT("TalkCamera"));
+	View = CreateDefaultSubobject<URootViewComponent>(TEXT("View"));
 
 	Interaction = CreateDefaultSubobject<URootInteractionComponent>(TEXT("Interaction"));
 	Health = CreateDefaultSubobject<URootHealthComponent>(TEXT("Health"));
@@ -260,6 +262,23 @@ void ARootCharacter::DisableInput(APlayerController* PlayerController)
 	// 입력이 꺼지면 우클릭을 떼는 것을 알 수 없으므로 방패를 내림
 	Combat->SetGuarding(false);
 	Build->Cancel();
+}
+
+bool ARootCharacter::IsFirstPerson() const
+{
+	return View->IsFirstPerson();
+}
+
+void ARootCharacter::FaceRotation(FRotator NewControlRotation, float DeltaTime)
+{
+	// 앉아 있거나, 거울처럼 다른 카메라가 몸을 비추는 동안에는 돌리지 않음
+	const APlayerController* PlayerController = Cast<APlayerController>(GetController());
+	if (IsFirstPerson() && !Sitting->IsSitting() && PlayerController && PlayerController->GetViewTarget() == this)
+	{
+		SetActorRotation(FRotator(0.0, NewControlRotation.Yaw, 0.0));
+		return;
+	}
+	Super::FaceRotation(NewControlRotation, DeltaTime);
 }
 
 void ARootCharacter::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)

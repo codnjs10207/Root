@@ -1,6 +1,7 @@
 #include "Player/RootPlayerBody.h"
 
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "GameFramework/Character.h"
 #include "ReferenceSkeleton.h"
@@ -51,4 +52,35 @@ FVector RootPlayerBody::GetPalmOffset(const USkeletalMeshComponent& Body)
 	const FTransform Forearm = GetReferenceTransform(Skeleton, Skeleton.FindBoneIndex(TEXT("lowerarm_r")));
 	const FVector Direction = (Hand.GetLocation() - Forearm.GetLocation()).GetSafeNormal();
 	return Hand.InverseTransformPosition(Hand.GetLocation() + Direction * RootPalmDistance);
+}
+
+RootPlayerBody::FHiddenItems RootPlayerBody::HideHeldItems(const USkeletalMeshComponent& Body)
+{
+	FHiddenItems Items;
+	TArray<USceneComponent*> Children;
+	Body.GetChildrenComponents(true, Children);
+	for (USceneComponent* Child : Children)
+	{
+		// 머리와 등의 장식은 그대로 두고 팔에 붙은 것만 숨김
+		const FString Socket = Child->GetAttachSocketName().ToString();
+		UStaticMeshComponent* Item = Cast<UStaticMeshComponent>(Child);
+		if (Item && Item->GetVisibleFlag() && (Socket.StartsWith(TEXT("hand_")) || Socket.StartsWith(TEXT("lowerarm_"))))
+		{
+			Item->SetVisibility(false, true);
+			Items.Add(Item);
+		}
+	}
+	return Items;
+}
+
+void RootPlayerBody::ShowHeldItems(FHiddenItems& Items)
+{
+	for (const TWeakObjectPtr<UPrimitiveComponent>& Item : Items)
+	{
+		if (Item.IsValid())
+		{
+			Item->SetVisibility(true, true);
+		}
+	}
+	Items.Reset();
 }

@@ -19,6 +19,7 @@ public class Root : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"AIModule",
+			"ImageCore",
 			"NavigationSystem",
 			"Slate",
 			"SlateCore"

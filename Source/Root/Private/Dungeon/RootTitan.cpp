@@ -194,6 +194,9 @@ ARootTitan::ARootTitan()
 		TEXT("/Game/Root/Art/Characters/RootPlayer/A_RootPlayer_Wave.A_RootPlayer_Wave"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GreeterMaterialFinder(
 		TEXT("/Game/Root/Art/Characters/RootPlayer/M_RootPlayer_Misty.M_RootPlayer_Misty"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> DeckMesh(TEXT("/Game/Root/Art/Environment/SM_TitanDeck.SM_TitanDeck"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RimMesh(TEXT("/Game/Root/Art/Environment/SM_TitanRim.SM_TitanRim"));
+	DeckMeshes = { DeckMesh.Object, RimMesh.Object };
 	GreeterRunAnimation = RunFinder.Object;
 	GreeterWaveAnimation = WaveFinder.Object;
 	GreeterMaterial = GreeterMaterialFinder.Object;
@@ -704,6 +707,30 @@ void ARootTitan::SetEyes(float Openness, ERootFace Face)
 		EyeSmile->SetVisibility(Look.bSmiling && Openness > 0.0f);
 		EyeSmile->SetRelativeScale3D(FVector(1.0, 1.0, Shape.Height * Lid));
 		SetGlowColor(*EyeSmile, FLinearColor::Black);
+	}
+}
+
+void ARootTitan::SetEyeLight(float Glow)
+{
+	SetEyes(Glow > 0.0f ? 1.0f : 0.0f, ERootFace::Surprise);
+	for (UStaticMeshComponent* EyeLight : EyeLights)
+	{
+		SetGlowColor(*EyeLight, EyeColor * Glow);
+	}
+}
+
+void ARootTitan::AddDeck()
+{
+	// 인트로의 거신은 하늘의 빛만 받음
+	FaceLight->SetVisibility(false);
+	for (UStaticMesh* DeckMesh : DeckMeshes)
+	{
+		UStaticMeshComponent* Part = NewObject<UStaticMeshComponent>(this);
+		Part->SetupAttachment(Head);
+		Part->SetStaticMesh(DeckMesh);
+		Part->SetCollisionProfileName(TEXT("NoCollision"));
+		Part->SetCanEverAffectNavigation(false);
+		Part->RegisterComponent();
 	}
 }
 

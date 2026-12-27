@@ -1,10 +1,15 @@
 #include "Festival/RootFestivalStage.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
+#include "Core/RootLanguage.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Festival/RootFestival.h"
+#include "Internationalization/TextLocalizationManager.h"
+#include "Materials/MaterialInterface.h"
+#include "UObject/ConstructorHelpers.h"
 
 namespace
 {
@@ -31,6 +36,14 @@ ARootFestivalStage::ARootFestivalStage()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot")));
+
+	for (const TCHAR* Name : {TEXT("Lantern"), TEXT("Race"), TEXT("Harvest"), TEXT("Ball")})
+	{
+		const FString Path = FString::Printf(TEXT("/Game/Root/Art/Festival/M_Poster_%s.M_Poster_%s"), Name, Name);
+		const FString EnglishPath = FString::Printf(TEXT("/Game/Root/Art/Festival/M_Poster_%s_EN.M_Poster_%s_EN"), Name, Name);
+		Posters.Add(ConstructorHelpers::FObjectFinderOptional<UMaterialInterface>(*Path).Get());
+		EnglishPosters.Add(ConstructorHelpers::FObjectFinderOptional<UMaterialInterface>(*EnglishPath).Get());
+	}
 }
 
 void ARootFestivalStage::BeginPlay()
@@ -55,6 +68,9 @@ void ARootFestivalStage::BeginPlay()
 		}
 	}
 
+	RefreshPosters();
+	LanguageHandle = FTextLocalizationManager::Get().OnTextRevisionChangedEvent.AddUObject(this, &ARootFestivalStage::RefreshPosters);
+
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnDayChanged.AddDynamic(this, &ARootFestivalStage::HandleDayChanged);
@@ -64,6 +80,8 @@ void ARootFestivalStage::BeginPlay()
 
 void ARootFestivalStage::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	FTextLocalizationManager::Get().OnTextRevisionChangedEvent.Remove(LanguageHandle);
+
 	// 광장 맵이 내려간 뒤 지워지기 전까지 신호를 받지 않게 함
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
@@ -88,6 +106,28 @@ void ARootFestivalStage::Refresh(int32 Day)
 			const bool bShown = Prop.Festival == (Prop.bNotice ? Upcoming : Current);
 			Actor->SetActorHiddenInGame(!bShown);
 			Actor->SetActorEnableCollision(bShown);
+		}
+	}
+}
+
+void ARootFestivalStage::RefreshPosters()
+{
+	const TArray<TObjectPtr<UMaterialInterface>>& Current = FRootLanguage::IsEnglish() ? EnglishPosters : Posters;
+	for (const FProp& Prop : Props)
+	{
+		const AActor* Actor = Prop.bNotice ? Prop.Actor.Get() : nullptr;
+		UStaticMeshComponent* Mesh = Actor ? Actor->FindComponentByClass<UStaticMeshComponent>() : nullptr;
+		if (!Mesh)
+		{
+			continue;
+		}
+
+		// 알림판의 받침에는 포스터의 재질이 없으므로 그대로 둠
+		UMaterialInterface* Material = Mesh->GetMaterial(0);
+		const int32 Index = FMath::Max(Posters.IndexOfByKey(Material), EnglishPosters.IndexOfByKey(Material));
+		if (Current.IsValidIndex(Index) && Current[Index])
+		{
+			Mesh->SetMaterial(0, Current[Index]);
 		}
 	}
 }

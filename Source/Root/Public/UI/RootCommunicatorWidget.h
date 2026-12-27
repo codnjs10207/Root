@@ -14,7 +14,7 @@ class URootWeatherData;
 class UTexture2D;
 class UVerticalBox;
 
-// 통신기의 초록 화면. 내일 날씨, 받은 의뢰, 퀘스트, 집 증축, 지역 정착을 아이콘이나 Tab 키로 고름
+// 통신기의 초록 화면. 내일 날씨, 받은 의뢰, 퀘스트, 사진 앨범, 집 증축, 지역 정착을 아이콘이나 Tab 키로 고름
 UCLASS()
 class ROOT_API URootCommunicatorWidget : public UUserWidget
 {
@@ -37,6 +37,7 @@ private:
 		Forecast,
 		Commission,
 		Quest,
+		Album,
 		Cabin,
 		Settlement,
 		Count
@@ -52,6 +53,7 @@ private:
 	void ShowForecast();
 	void ShowCommissions();
 	void ShowQuests();
+	void ShowAlbum();
 	void ShowCabin();
 	void ShowSettlement();
 

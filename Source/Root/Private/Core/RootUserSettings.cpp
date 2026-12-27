@@ -2,6 +2,7 @@
 
 #include "Core/RootKeys.h"
 #include "CoreGlobals.h"
+#include "Framework/Application/SlateApplication.h"
 #include "HAL/IConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/App.h"
@@ -81,6 +82,7 @@ void URootUserSettings::ResetControls()
 void URootUserSettings::ResetDisplay()
 {
 	bShowMinimap = true;
+	bFirstPerson = false;
 }
 
 int32 URootUserSettings::GetQualityPreset() const
@@ -107,9 +109,27 @@ void URootUserSettings::SetQualityPreset(int32 Level)
 	SetRenderScale(RootPresetScales[Preset]);
 }
 
+FIntPoint URootUserSettings::GetMonitorResolution() const
+{
+	// 전체 화면에서는 GetDesktopResolution이 지금 바꾼 해상도를 반환함
+	if (GetFullscreenMode() == EWindowMode::Fullscreen && FSlateApplication::IsInitialized())
+	{
+		FDisplayMetrics Metrics;
+		FSlateApplication::Get().GetCachedDisplayMetrics(Metrics);
+		for (const FMonitorInfo& Monitor : Metrics.MonitorInfo)
+		{
+			if (Monitor.bIsPrimary && Monitor.NativeWidth > 0 && Monitor.NativeHeight > 0)
+			{
+				return FIntPoint(Monitor.NativeWidth, Monitor.NativeHeight);
+			}
+		}
+	}
+	return GetDesktopResolution();
+}
+
 TArray<FIntPoint> URootUserSettings::GetResolutions(EWindowMode::Type WindowMode)
 {
-	const FIntPoint Desktop = GetGameUserSettings()->GetDesktopResolution();
+	const FIntPoint Desktop = Get().GetMonitorResolution();
 	if (WindowMode == EWindowMode::WindowedFullscreen)
 	{
 		return { Desktop };

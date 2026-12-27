@@ -43,6 +43,10 @@ public:
 	// 손에 든 것을 먹거나 마심. 서 있으면 바로 끝냄
 	void Consume();
 
+	// 앉아서 먹거나 마시는 동작의 시각(0에서 1). 먹고 있지 않으면 -1
+	float GetConsumeProgress() const;
+	const UStaticMeshComponent* GetHeldMesh() const { return HeldMesh; }
+
 protected:
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 

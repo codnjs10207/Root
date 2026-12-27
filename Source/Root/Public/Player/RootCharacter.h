@@ -17,6 +17,7 @@ class URootWindComponent;
 class URootWorkMotionComponent;
 class URootSitComponent;
 class URootTalkCameraComponent;
+class URootViewComponent;
 class USpringArmComponent;
 struct FInputActionValue;
 
@@ -36,6 +37,11 @@ public:
 	URootFarmToolComponent* GetFarmTool() const { return FarmTool; }
 	URootSitComponent* GetSitting() const { return Sitting; }
 	URootTalkCameraComponent* GetTalkCamera() const { return TalkCamera; }
+	URootViewComponent* GetView() const { return View; }
+	const URootEquipmentComponent* GetEquipment() const { return Equipment; }
+	const URootWorkMotionComponent* GetWorkMotion() const { return WorkMotion; }
+
+	bool IsFirstPerson() const;
 
 	// 웅덩이처럼 Source 안에 있는 동안 이동 속도를 바꿈. 겹치면 가장 느린 것을 적용
 	void SetSpeedModifier(const AActor* Source, float Scale);
@@ -49,6 +55,9 @@ public:
 	virtual void Landed(const FHitResult& Hit) override;
 	virtual void DisableInput(APlayerController* PlayerController) override;
 
+	// 1인칭에서는 몸이 늘 보는 쪽을 향함
+	virtual void FaceRotation(FRotator NewControlRotation, float DeltaTime = 0.0f) override;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void SetupPlayerInputComponent(UInputComponent* PlayerInputComponent) override;
@@ -61,6 +70,10 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
 	TObjectPtr<URootTalkCameraComponent> TalkCamera;
+
+	// 1인칭과 3인칭 전환
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Camera")
+	TObjectPtr<URootViewComponent> View;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Interaction")
 	TObjectPtr<URootInteractionComponent> Interaction;

@@ -7,6 +7,7 @@
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
+#include "Components/NativeWidgetHost.h"
 #include "Engine/World.h"
 #include "UI/RootUIStyle.h"
 
@@ -16,6 +17,8 @@ namespace
 	constexpr float RootCloseTime = 0.14f;
 	constexpr float RootRiseTime = 0.28f;
 	constexpr float RootPopTime = 0.28f;
+	constexpr float RootFadeTime = 0.2f;
+	constexpr float RootFadeOutTime = 0.16f;
 
 	constexpr float RootOpenScale = 0.90f;
 	constexpr float RootCloseScale = 0.94f;
@@ -77,6 +80,16 @@ void URootLeavingWindowWidget::Take(UBorder& Window)
 	WindowSlot->SetSize(Size);
 }
 
+void URootLeavingWindowWidget::TakeRest(UUserWidget& Owner, const TSharedRef<SWidget>& Look)
+{
+	LookOwner = &Owner;
+	UNativeWidgetHost* Host = WidgetTree->ConstructWidget<UNativeWidgetHost>();
+	Host->SetContent(Look);
+	UCanvasPanelSlot* HostSlot = Canvas->AddChildToCanvas(Host);
+	HostSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
+	HostSlot->SetOffsets(FMargin(0.0f));
+}
+
 URootUIMotion* URootUIMotion::Find(const UWidget& Widget)
 {
 	const UWorld* World = Widget.GetWorld();
@@ -93,9 +106,9 @@ TStatId URootUIMotion::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(URootUIMotion, STATGROUP_Tickables);
 }
 
-float URootUIMotion::GetDuration(ERootMotion Type)
+float URootUIMotion::GetDuration(const FMotion& Motion)
 {
-	switch (Type)
+	switch (Motion.Type)
 	{
 	case ERootMotion::Open:
 		return RootOpenTime;
@@ -103,6 +116,10 @@ float URootUIMotion::GetDuration(ERootMotion Type)
 		return RootCloseTime;
 	case ERootMotion::Rise:
 		return RootRiseTime;
+	case ERootMotion::Fade:
+		return Motion.Amount > 0.0f ? Motion.Amount : RootFadeTime;
+	case ERootMotion::FadeOut:
+		return RootFadeOutTime;
 	default:
 		return RootPopTime;
 	}
@@ -110,25 +127,54 @@ float URootUIMotion::GetDuration(ERootMotion Type)
 
 void URootUIMotion::Play(UWidget& Widget, ERootMotion Type, float Amount)
 {
-	URootUIMotion* Player = Find(Widget);
-	if (!Player)
+	if (URootUIMotion* Player = Find(Widget))
 	{
-		return;
+		Player->Begin(Widget, Type, Amount, Type == ERootMotion::FadeOut ? 1.0f : 0.0f);
 	}
+}
 
+void URootUIMotion::Begin(UWidget& Widget, ERootMotion Type, float Amount, float StartOpacity)
+{
 	// 나타나는 중에 톡 튀면 투명한 채로 남으므로 먼저 하던 움직임을 끝냄
-	Player->Motions.RemoveAll([&Widget](const FMotion& Playing) { return Playing.Widget == &Widget; });
+	Motions.RemoveAll([&Widget](const FMotion& Playing) { return Playing.Widget == &Widget; });
 	Widget.SetRenderTransform(FWidgetTransform());
 	if (Type != ERootMotion::Pop)
 	{
 		Widget.SetRenderOpacity(1.0f);
 	}
 
-	FMotion& Motion = Player->Motions.AddDefaulted_GetRef();
+	FMotion& Motion = Motions.AddDefaulted_GetRef();
 	Motion.Widget = &Widget;
 	Motion.Type = Type;
 	Motion.Amount = Amount;
+	Motion.StartOpacity = StartOpacity;
 	Apply(Widget, Motion);
+}
+
+bool URootUIMotion::Show(UWidget& Widget, bool bShown, ESlateVisibility ShownVisibility)
+{
+	URootUIMotion* Player = Find(Widget);
+	const bool bHidden = Widget.GetVisibility() == ESlateVisibility::Collapsed;
+	const bool bLeaving = !bHidden && Player && Player->Motions.ContainsByPredicate([&Widget](const FMotion& Motion)
+	{
+		return Motion.Widget == &Widget && Motion.Type == ERootMotion::FadeOut;
+	});
+	if (bShown != (bHidden || bLeaving))
+	{
+		return false;
+	}
+
+	if (!Player)
+	{
+		Widget.SetVisibility(bShown ? ShownVisibility : ESlateVisibility::Collapsed);
+		return true;
+	}
+
+	// 사라지는 동안에는 누를 수 없고, 사라지다 다시 나타나면 그 진하기에서 이어짐
+	const float StartOpacity = bHidden ? 0.0f : Widget.GetRenderOpacity();
+	Widget.SetVisibility(bShown ? ShownVisibility : ESlateVisibility::HitTestInvisible);
+	Player->Begin(Widget, bShown ? ERootMotion::Fade : ERootMotion::FadeOut, 0.0f, StartOpacity);
+	return true;
 }
 
 void URootUIMotion::OpenWindows(const UUserWidget& Widget)
@@ -160,6 +206,27 @@ void URootUIMotion::CloseWindows(const UUserWidget& Widget, int32 ZOrder)
 	Play(*Leaving, ERootMotion::Close);
 }
 
+void URootUIMotion::CloseWidget(UUserWidget& Widget, int32 ZOrder)
+{
+	CloseWindows(Widget, ZOrder);
+
+	APlayerController* Player = Widget.GetOwningPlayer();
+	UWidget* Root = Widget.WidgetTree ? Widget.WidgetTree->RootWidget.Get() : nullptr;
+	if (!Root || !Player || !Find(Widget) || !Widget.IsInViewport())
+	{
+		Widget.RemoveFromParent();
+		return;
+	}
+
+	// 어두운 배경이나 대화 창의 얼굴처럼 톱니 틀 밖에 있는 것
+	const TSharedRef<SWidget> Look = Root->TakeWidget();
+	Widget.RemoveFromParent();
+	URootLeavingWindowWidget* Leaving = CreateWidget<URootLeavingWindowWidget>(Player, URootLeavingWindowWidget::StaticClass());
+	Leaving->TakeRest(Widget, Look);
+	Leaving->AddToViewport(ZOrder - 1);
+	Play(*Leaving, ERootMotion::FadeOut);
+}
+
 void URootUIMotion::AddButton(UButton& Button)
 {
 	URootUIMotion* Player = Find(Button);
@@ -179,23 +246,28 @@ void URootUIMotion::Tick(float DeltaTime)
 		FMotion& Motion = Motions[Index];
 		UWidget* Widget = Motion.Widget.Get();
 		Motion.Time += Step;
-		if (Widget && Motion.Time < GetDuration(Motion.Type))
+		if (Widget && Motion.Time < GetDuration(Motion))
 		{
 			Apply(*Widget, Motion);
 			continue;
 		}
 
 		const bool bClosed = Motion.Type == ERootMotion::Close;
+		const bool bHidden = Motion.Type == ERootMotion::FadeOut;
 		const bool bPopped = Motion.Type == ERootMotion::Pop;
 		Motions.RemoveAt(Index);
 		if (!Widget)
 		{
 			continue;
 		}
-		if (bClosed)
+		if (bClosed || (bHidden && Widget->IsA<URootLeavingWindowWidget>()))
 		{
 			Widget->RemoveFromParent();
 			continue;
+		}
+		if (bHidden)
+		{
+			Widget->SetVisibility(ESlateVisibility::Collapsed);
 		}
 		Widget->SetRenderTransform(FWidgetTransform());
 		if (!bPopped)
@@ -213,7 +285,7 @@ void URootUIMotion::Tick(float DeltaTime)
 
 void URootUIMotion::Apply(UWidget& Widget, const FMotion& Motion)
 {
-	const float Progress = FMath::Clamp(Motion.Time / GetDuration(Motion.Type), 0.0f, 1.0f);
+	const float Progress = FMath::Clamp(Motion.Time / GetDuration(Motion), 0.0f, 1.0f);
 	switch (Motion.Type)
 	{
 	case ERootMotion::Open:
@@ -237,6 +309,12 @@ void URootUIMotion::Apply(UWidget& Widget, const FMotion& Motion)
 		Widget.SetRenderScale(FVector2D(1.0f + Growth * 1.7f * FMath::Sin(Progress * UE_PI) * (1.0f - Progress)));
 		break;
 	}
+	case ERootMotion::Fade:
+		Widget.SetRenderOpacity(FMath::Lerp(Motion.StartOpacity, 1.0f, RootMotionEaseOut(Progress)));
+		break;
+	case ERootMotion::FadeOut:
+		Widget.SetRenderOpacity(Motion.StartOpacity * (1.0f - Progress));
+		break;
 	}
 }
 

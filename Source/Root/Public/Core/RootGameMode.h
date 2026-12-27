@@ -55,7 +55,7 @@ public:
 	void Depart();
 
 	const TArray<TObjectPtr<URootWeatherData>>& GetWeatherPool() const { return WeatherPool; }
-	const URootWeatherData* GetKeeperWeather() const { return KeeperWeather; }
+	URootWeatherData* GetKeeperWeather() const { return KeeperWeather; }
 
 	// 오늘의 남은 시간을 맑은 날씨로 바꿈
 	void ClearWeather();

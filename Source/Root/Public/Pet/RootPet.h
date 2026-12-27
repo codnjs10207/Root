@@ -16,6 +16,7 @@ class URootMenuWidget;
 class URootPetElementData;
 class URootWeatherData;
 class UStaticMeshComponent;
+class UTexture2D;
 
 // 펫 하나의 저장용 상태
 USTRUCT()
@@ -82,6 +83,15 @@ public:
 
 	const FText& GetPetName() const { return PetName; }
 
+	// 비어 있거나 그대로인 이름이면 바꾸지 않음
+	void GiveName(const FString& NewName);
+
+	// 갓 태어났을 때 호출. 다른 창이 닫혀 있으면 곧 이름 짓는 창을 띄움
+	void AskNameSoon();
+
+	// 액자에 넣는 얼굴 그림
+	UTexture2D* GetIcon() const;
+
 	// 속성이 없으면 nullptr
 	URootPetElementData* GetElement() const { return Element; }
 	bool IsFollowing() const { return bFollowing; }
@@ -137,6 +147,10 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Pet")
 	TObjectPtr<UMaterialInterface> LaserMaterial;
+
+	// 아직 속성이 없는 펫의 얼굴
+	UPROPERTY(EditDefaultsOnly, Category = "Pet")
+	TObjectPtr<UTexture2D> PlainIcon;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Map")
 	TObjectPtr<URootMapMarkerComponent> MapMarker;
@@ -257,4 +271,5 @@ private:
 	FTimerHandle WorkTimerHandle;
 	FTimerHandle LaserTimerHandle;
 	FTimerHandle EvolveTimerHandle;
+	FTimerHandle NameTimerHandle;
 };

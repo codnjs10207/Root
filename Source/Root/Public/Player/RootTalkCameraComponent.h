@@ -30,6 +30,10 @@ private:
 	FVector GetFaceLocation() const;
 	void AimAtPartner(float DeltaTime);
 
+	// 1인칭이면 카메라를 옮기지 않고 상대의 얼굴만 바라봄
+	bool IsFirstPerson() const;
+	void LookAtFace(float DeltaTime);
+
 	UPROPERTY(Transient)
 	TObjectPtr<USpringArmComponent> SpringArm;
 

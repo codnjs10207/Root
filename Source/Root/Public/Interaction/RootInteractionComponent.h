@@ -6,6 +6,7 @@
 #include "RootInteractionComponent.generated.h"
 
 class APawn;
+class ARootCharacter;
 class UMaterialInterface;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootFocusChangedSignature, AActor*, NewFocus);
@@ -56,6 +57,9 @@ protected:
 private:
 	void UpdateFocus();
 	AActor* FindBestTarget(const APawn* Pawn) const;
+
+	// 1인칭에서 보는 곳에 있는 대상
+	AActor* FindAimedTarget(const ARootCharacter& Character) const;
 
 	TWeakObjectPtr<AActor> FocusedActor;
 	FTimerHandle FocusTimerHandle;

@@ -17,7 +17,6 @@ namespace
 {
 	// 맵을 이미 불러왔어도 화면이 번쩍 지나가지 않도록 바가 차는 데 걸리는 가장 짧은 시간
 	constexpr float RootTravelTime = 3.2f;
-	constexpr float RootTravelCurtainTime = 0.5f;
 
 	// 맵을 아직 불러오는 동안 바가 멈춰서 기다리는 곳
 	constexpr float RootTravelWaitProgress = 0.94f;
@@ -101,13 +100,6 @@ void URootTravelWidget::NativeOnInitialized()
 	PlaceAtBottom(*Canvas, *URootUIStyle::CreateText(*WidgetTree, FText::Format(LOCTEXT("Tip", "도움말  {0}"), PickTip()), 18),
 		0.0, 94.0);
 
-	Curtain = WidgetTree->ConstructWidget<UImage>();
-	Curtain->SetBrush(FSlateColorBrush(FLinearColor::Black));
-	Curtain->SetRenderOpacity(0.0f);
-	UCanvasPanelSlot* CurtainSlot = Canvas->AddChildToCanvas(Curtain);
-	CurtainSlot->SetAnchors(FAnchors(0.0f, 0.0f, 1.0f, 1.0f));
-	CurtainSlot->SetOffsets(FMargin(0.0f));
-
 	ShowProgress(0.0f);
 }
 
@@ -141,9 +133,7 @@ void URootTravelWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTim
 		return;
 	}
 
-	CurtainTime += InDeltaTime;
-	Curtain->SetRenderOpacity(FMath::Min(CurtainTime / RootTravelCurtainTime, 1.0f));
-	if (CurtainTime >= RootTravelCurtainTime && OnArrived)
+	if (OnArrived)
 	{
 		// 이 창을 닫는 동작이므로 한 번만 부르고 먼저 비움
 		const TFunction<void()> Arrive = MoveTemp(OnArrived);

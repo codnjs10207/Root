@@ -10,6 +10,7 @@ class ACharacter;
 class ARootPlayerState;
 class UAnimMontage;
 class UAnimSequenceBase;
+class URootViewComponent;
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FRootAttackStarted, const FRootAttackMotion&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FRootGuardChanged, bool);
@@ -150,6 +151,12 @@ private:
 	// 바라보는 쪽의 적, 광석, 정면 순서로 겨눠 리벳을 쏨
 	void Shoot(const URootWeaponData& Weapon);
 	FVector FindShotDirection(const FVector& Start, float Range) const;
+
+	// 1인칭이 아니면 nullptr
+	const URootViewComponent* FindFirstPersonView() const;
+
+	// Muzzle에서 화면 가운데의 점이 가리키는 곳으로 쏘는 방향
+	FVector FindViewShotDirection(const URootViewComponent& View, const FVector& Muzzle, float Range) const;
 
 	void HitTarget(AActor& Target, const FVector& HitLocation, const URootWeaponData* Weapon, float Damage);
 	void ChainLightning(const AActor& Source, const TArray<AActor*>& AlreadyHit, const URootWeaponData& Weapon, float Damage);

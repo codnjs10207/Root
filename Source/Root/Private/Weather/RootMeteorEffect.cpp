@@ -101,8 +101,7 @@ void ARootMeteorEffect::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-	const bool bShowStreaks = RootGameState && RootGameState->IsNight() && !IsUnderRoof();
+	const bool bShowStreaks = IsNightShown() && !IsUnderRoof();
 	Streaks->SetVisibility(bShowStreaks);
 	if (bShowStreaks)
 	{

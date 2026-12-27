@@ -34,7 +34,7 @@ namespace
 	constexpr int32 RootBagColumns = 5;
 	constexpr float RootTrashWidth = 150.0f;
 	constexpr float RootTrashIconSize = 96.0f;
-	constexpr float RootQuickSlotBottom = 40.0f;
+	constexpr float RootBagQuickSlotBottom = 40.0f;
 
 	// 여러 개를 떨어뜨리면 이만큼의 무더기로 나뉘어 흩어짐
 	constexpr int32 RootMaxDropPiles = 4;
@@ -145,7 +145,7 @@ void URootBagWidget::NativeOnInitialized()
 	UCanvasPanelSlot* QuickSlot = Canvas->AddChildToCanvas(QuickSlots);
 	QuickSlot->SetAnchors(FAnchors(0.5f, 1.0f));
 	QuickSlot->SetAlignment(FVector2D(0.5, 1.0));
-	QuickSlot->SetPosition(FVector2D(0.0, -RootQuickSlotBottom));
+	QuickSlot->SetPosition(FVector2D(0.0, -RootBagQuickSlotBottom));
 	QuickSlot->SetAutoSize(true);
 }
 

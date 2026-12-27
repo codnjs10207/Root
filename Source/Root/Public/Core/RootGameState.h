@@ -19,6 +19,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootDayChangedSignature, int32, New
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootNightChangedSignature, bool, bNewNight);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootWeatherChangedSignature, URootWeatherData*, NewWeather);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FRootPowerRestoredSignature, FName, PowerId);
+DECLARE_MULTICAST_DELEGATE(FRootNightFell);
 DECLARE_MULTICAST_DELEGATE(FRootExhibitsChanged);
 DECLARE_MULTICAST_DELEGATE(FRootSkyshipChanged);
 
@@ -50,7 +51,8 @@ public:
 
 	// 해가 진 뒤부터 뜨기 전까지. 가로등과 창문의 불을 켜는 데 사용
 	UFUNCTION(BlueprintPure, Category = "Day")
-	bool IsNight() const { return MinuteOfDay < SunriseMinute || MinuteOfDay >= SunsetMinute; }
+	bool IsNight() const { return IsNightAt(MinuteOfDay); }
+	bool IsNightAt(float Minute) const { return Minute < SunriseMinute || Minute >= SunsetMinute; }
 
 	float GetSunriseMinute() const { return SunriseMinute; }
 	float GetSunsetMinute() const { return SunsetMinute; }
@@ -138,9 +140,12 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Day")
 	FRootDayChangedSignature OnDayChanged;
 
-	// 해가 뜨거나 질 때 호출
+	// 해가 뜨거나 질 때 호출. 사진 모드에서 다른 시각의 하늘을 볼 때도 부르므로 불빛처럼 보이는 것에만 사용
 	UPROPERTY(BlueprintAssignable, Category = "Day")
 	FRootNightChangedSignature OnNightChanged;
+
+	// 게임 속에서 정말로 해가 졌을 때만 호출
+	FRootNightFell OnNightFell;
 
 	// 날씨가 전날과 같아도 매일 아침 호출됨
 	UPROPERTY(BlueprintAssignable, Category = "Weather")

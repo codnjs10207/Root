@@ -29,6 +29,13 @@ public:
 	// 손에 쥔 무기만 숨기거나 보여 줌. 팔에 찬 것은 그대로 둠
 	void SetHeldVisible(bool bVisible);
 
+	// 지금 눈에 보이는 무기. 숨겨 두었거나 무기가 없으면 nullptr
+	const URootWeaponData* GetVisibleWeapon() const;
+	const UStaticMeshComponent* GetHeldMesh() const { return Held; }
+
+	// 아래팔을 뻗은 방향에서 Angle만큼 앞으로 세워 쥔 무기의 자리. hand_r 뼈를 기준으로 잼
+	FTransform GetHoldTransform(float Angle) const;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:

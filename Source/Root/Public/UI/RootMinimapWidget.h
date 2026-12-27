@@ -10,7 +10,7 @@ class UImage;
 class UTextBlock;
 class UTexture2D;
 
-// 화면 오른쪽 아래에서 플레이어 주변을 보여 주는 미니맵. 위쪽이 월드의 +X
+// 화면 왼쪽 아래에서 플레이어 주변을 보여 주는 미니맵. 위쪽이 월드의 +X
 UCLASS()
 class ROOT_API URootMinimapWidget : public UUserWidget
 {

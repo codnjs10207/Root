@@ -45,6 +45,7 @@ void URootArmoryComponent::Equip(int32 SlotIndex, URootItemData* Weapon)
 	}
 	State.QuickSlots[SlotIndex] = Weapon;
 	State.ActiveSlot = SlotIndex;
+	State.bPutAway = false;
 	OnArmoryChanged.Broadcast();
 }
 
@@ -67,13 +68,18 @@ void URootArmoryComponent::Unequip(int32 SlotIndex)
 	}
 }
 
-void URootArmoryComponent::SelectSlot(int32 SlotIndex)
+bool URootArmoryComponent::SelectSlot(int32 SlotIndex)
 {
-	if (State.QuickSlots.IsValidIndex(SlotIndex) && SlotIndex != State.ActiveSlot)
+	const bool bSameSlot = SlotIndex == State.ActiveSlot;
+	if (!State.QuickSlots.IsValidIndex(SlotIndex) || (bSameSlot && !GetSlotWeapon(SlotIndex)))
 	{
-		State.ActiveSlot = SlotIndex;
-		OnArmoryChanged.Broadcast();
+		return false;
 	}
+
+	State.ActiveSlot = SlotIndex;
+	State.bPutAway = bSameSlot && !State.bPutAway;
+	OnArmoryChanged.Broadcast();
+	return true;
 }
 
 int32 URootArmoryComponent::GetTierIndex(const URootItemData* Weapon) const

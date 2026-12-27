@@ -23,6 +23,7 @@
 #include "Resident/RootResidentData.h"
 #include "TimerManager.h"
 #include "UI/RootButton.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -209,6 +210,7 @@ void URootBondWidget::AddLine(const FText& Text, bool bFaint)
 void URootBondWidget::ShowResident()
 {
 	Page->ClearChildren();
+	URootUIMotion::Play(*Page, ERootMotion::Fade);
 	const URootAffinityComponent* Affinity = GetAffinity();
 	const FRootBond* Bond = Affinity ? Affinity->FindBond(Selected) : nullptr;
 	if (!Bond)

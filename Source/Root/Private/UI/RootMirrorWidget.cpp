@@ -21,6 +21,7 @@
 #include "Player/RootPlayerController.h"
 #include "UI/RootButton.h"
 #include "UI/RootColorWheelWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootMirrorWidget"
@@ -316,12 +317,13 @@ void URootMirrorWidget::OpenColorWheel(int32 RowIndex)
 	ColorWheel->OnClosed = [this]() { CloseColorWheel(); };
 
 	// 캐릭터를 가리지 않게, 고르는 동안 거울 창이 있던 자리에 놓음
-	Window->SetVisibility(ESlateVisibility::Collapsed);
+	URootUIMotion::Show(*Window, false);
 	UCanvasPanelSlot* WheelSlot = CastChecked<UCanvasPanel>(WidgetTree->RootWidget)->AddChildToCanvas(ColorWheel);
 	WheelSlot->SetAnchors(FAnchors(1.0f, 0.5f));
 	WheelSlot->SetAlignment(FVector2D(1.0, 0.5));
 	WheelSlot->SetPosition(FVector2D(-90.0, 0.0));
 	WheelSlot->SetAutoSize(true);
+	URootUIMotion::Play(*ColorWheel, ERootMotion::Fade);
 	TargetYaw = Rows[RowIndex].ViewYaw;
 }
 
@@ -329,9 +331,9 @@ void URootMirrorWidget::CloseColorWheel()
 {
 	if (ColorWheel)
 	{
-		ColorWheel->RemoveFromParent();
+		URootUIMotion::Show(*ColorWheel, false);
 		ColorWheel = nullptr;
-		Window->SetVisibility(ESlateVisibility::Visible);
+		URootUIMotion::Show(*Window, true, ESlateVisibility::Visible);
 	}
 }
 

@@ -76,6 +76,9 @@ private:
 	void UpdateCouples(float DeltaSeconds);
 
 	void Invite(ARootCharacter& Visitor, ARootResident& Resident);
+
+	// 화면이 어두운 동안 두 사람이 무도회장에서 마주 섬
+	void MeetPartner(ARootCharacter& Visitor, ARootResident& Resident);
 	void BeginDance(ARootCharacter& Visitor, ARootResident& Resident);
 	void EndDance();
 	void HoldPlayer(ARootCharacter& Visitor, bool bHold) const;

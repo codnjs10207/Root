@@ -20,7 +20,7 @@ void ARootEnemySpawner::BeginPlay()
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnDayChanged.AddDynamic(this, &ARootEnemySpawner::HandleDayChanged);
-		RootGameState->OnNightChanged.AddDynamic(this, &ARootEnemySpawner::HandleNightChanged);
+		RootGameState->OnNightFell.AddUObject(this, &ARootEnemySpawner::HandleNightFell);
 	}
 	SpawnIfMissing();
 }
@@ -30,9 +30,9 @@ void ARootEnemySpawner::HandleDayChanged(int32 NewDay)
 	SpawnIfMissing();
 }
 
-void ARootEnemySpawner::HandleNightChanged(bool bNewNight)
+void ARootEnemySpawner::HandleNightFell()
 {
-	if (bNewNight && FMath::FRand() < NightRespawnChance)
+	if (FMath::FRand() < NightRespawnChance)
 	{
 		SpawnIfMissing();
 	}

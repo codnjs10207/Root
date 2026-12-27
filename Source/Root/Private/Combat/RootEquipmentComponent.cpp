@@ -145,11 +145,20 @@ void URootEquipmentComponent::CreateHeldMesh(USkeletalMeshComponent& Body)
 
 void URootEquipmentComponent::SetHoldAngle(float Angle)
 {
-	if (!Held || !Weapon)
+	if (Held && Weapon)
 	{
-		return;
+		Held->SetRelativeTransform(GetHoldTransform(Angle));
 	}
+}
 
+const URootWeaponData* URootEquipmentComponent::GetVisibleWeapon() const
+{
+	const UStaticMeshComponent* Component = Weapon && Weapon->bHeldInHand ? Held.Get() : Cutter.Get();
+	return Component && Component->GetVisibleFlag() && Component->GetStaticMesh() ? Weapon.Get() : nullptr;
+}
+
+FTransform URootEquipmentComponent::GetHoldTransform(float Angle) const
+{
 	float Sin = 0.0f;
 	float Cos = 0.0f;
 	FMath::SinCos(&Sin, &Cos, FMath::DegreesToRadians(Angle));
@@ -157,8 +166,8 @@ void URootEquipmentComponent::SetHoldAngle(float Angle)
 
 	// 휘두르는 무기는 날(+X)이 바깥을, 총은 손잡이(-X)가 손바닥을 향함
 	const FVector Edge = GripAlong * Sin - GripForward * Cos;
-	const FTransform Desired(FRotationMatrix::MakeFromZX(Tip, Weapon->ShotRange > 0.0f ? -Edge : Edge).ToQuat(), GripLocation);
-	Held->SetRelativeTransform(Desired.GetRelativeTransform(HandReference));
+	const FTransform Desired(FRotationMatrix::MakeFromZX(Tip, Weapon && Weapon->ShotRange > 0.0f ? -Edge : Edge).ToQuat(), GripLocation);
+	return Desired.GetRelativeTransform(HandReference);
 }
 
 UStaticMeshComponent* URootEquipmentComponent::CreateMesh(UStaticMesh* Mesh, USceneComponent* Parent, FName Socket)

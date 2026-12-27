@@ -22,6 +22,7 @@
 #include "UI/RootButton.h"
 #include "UI/RootItemGridWidget.h"
 #include "UI/RootPromptWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -288,6 +289,14 @@ void URootShopWidget::ShowTab(ETab NewTab)
 	GoodsList->SetVisibility(bSelling ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);
 	SellPanel->SetVisibility(bSelling ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	GoodsList->ScrollToStart();
+	if (bSelling)
+	{
+		URootUIMotion::Play(*SellPanel, ERootMotion::Fade);
+	}
+	else
+	{
+		URootUIMotion::Play(*GoodsList, ERootMotion::Fade);
+	}
 	Refresh();
 }
 
@@ -377,9 +386,10 @@ void URootShopWidget::RefreshBuyList()
 		}
 
 		const int32 OwnedCount = Customer->GetInventory()->GetItemCount(Item);
+		const FText Description = FRootKeys::Describe(Item->Description);
 		const FText Note = OwnedCount > 0
-			? FText::Format(LOCTEXT("OwnedNote", "보유 {0}   {1}"), FText::AsNumber(OwnedCount), Item->Description)
-			: Item->Description;
+			? FText::Format(LOCTEXT("OwnedNote", "보유 {0}   {1}"), FText::AsNumber(OwnedCount), Description)
+			: Description;
 		AddGoods(Item->DisplayName, Note, Item->Icon, Item->BuyPrice, ARootMerchant::CanBuy(*Customer, *Item), [this, Item]()
 		{
 			if (Merchant.IsValid() && Merchant->Buy(GetCustomer(), Item))
@@ -440,10 +450,11 @@ void URootShopWidget::RefreshFurnitureList()
 		for (URootBuildableData* Furniture : Group.Value)
 		{
 			const int32 OwnedCount = Customer->GetFurnitureCount(Furniture);
+			const FText Description = FRootKeys::Describe(Furniture->Description);
 			const FText Note = OwnedCount > 0
-				? FText::Format(LOCTEXT("OwnedNote", "보유 {0}   {1}"), FText::AsNumber(OwnedCount), Furniture->Description)
-				: Furniture->Description;
-			AddGoods(Furniture->DisplayName, Note, Furniture->Icon, Furniture->BuyPrice, Customer->GetCoins() >= Furniture->BuyPrice,
+				? FText::Format(LOCTEXT("OwnedNote", "보유 {0}   {1}"), FText::AsNumber(OwnedCount), Description)
+				: Description;
+			AddGoods(Furniture->DisplayName, Note, Furniture->GetIcon(), Furniture->BuyPrice, Customer->GetCoins() >= Furniture->BuyPrice,
 				[this, Furniture]()
 				{
 					if (Merchant.IsValid() && Merchant->BuyFurniture(GetCustomer(), Furniture))

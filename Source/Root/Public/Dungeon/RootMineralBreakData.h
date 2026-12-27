@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "RootMineralBreakData.generated.h"
 
 class USoundBase;
@@ -9,7 +9,7 @@ class UStaticMesh;
 
 // 광석 한 종류가 금이 가고 부서지는 모습과 소리
 UCLASS(BlueprintType)
-class ROOT_API URootMineralBreakData : public UDataAsset
+class ROOT_API URootMineralBreakData : public URootDataAsset
 {
 	GENERATED_BODY()
 

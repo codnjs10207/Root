@@ -16,6 +16,8 @@
 #include "Materials/MaterialInterface.h"
 #include "Pet/RootPet.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootViewComponent.h"
+#include "TimerManager.h"
 #include "UI/RootMirrorWidget.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -95,6 +97,7 @@ void ARootMirror::StartLook(APlayerController& Viewer)
 		return;
 	}
 
+	GetWorldTimerManager().ClearTimer(HiddenTimer);
 	SetEquipmentVisible(Character, false);
 	Character->GetCharacterMovement()->StopMovementImmediately();
 	FVector StandLocation = GetActorTransform().TransformPosition(FVector(RootMirrorStandDistance, 0.0, 0.0));
@@ -128,17 +131,22 @@ void ARootMirror::StartLook(APlayerController& Viewer)
 	LookCamera->SetWorldLocationAndRotation(CameraLocation, (-Forward).Rotation());
 
 	LookLight->SetVisibility(true);
-	Viewer.SetViewTargetWithBlend(this, RootMirrorBlendTime);
+	URootViewComponent::ChangeView(Viewer, *this, RootMirrorBlendTime);
 }
 
 void ARootMirror::EndLook(APlayerController& Viewer)
 {
 	LookLight->SetVisibility(false);
-	Viewer.HiddenActors.Reset();
 	SetEquipmentVisible(Viewer.GetPawn(), true);
+
+	// 카메라가 물러나는 동안 숨겨 둔 침대나 가구가 앞을 가리지 않게 함
+	GetWorldTimerManager().SetTimer(HiddenTimer, FTimerDelegate::CreateWeakLambda(&Viewer, [&Viewer]()
+	{
+		Viewer.HiddenActors.Reset();
+	}), RootMirrorBlendTime, false);
 	if (Viewer.GetPawn())
 	{
-		Viewer.SetViewTargetWithBlend(Viewer.GetPawn(), RootMirrorBlendTime);
+		URootViewComponent::ChangeView(Viewer, *Viewer.GetPawn(), RootMirrorBlendTime);
 	}
 }
 

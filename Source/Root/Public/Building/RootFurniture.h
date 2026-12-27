@@ -35,7 +35,9 @@ private:
 	void SetupLight(const URootBuildableData& Furniture);
 	void SetupSeat(const URootBuildableData& Furniture);
 	void SetupReaction(const URootBuildableData& Furniture);
+	void CollectReactiveMaterials(bool bWindow);
 	void ApplyReaction();
+	void HandleLanguageChanged();
 
 	UFUNCTION()
 	void HandleNightChanged(bool bNewNight);
@@ -43,18 +45,21 @@ private:
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
+	// 밤에 빛나거나 김이 서리는 칸의 머티리얼. 나무나 천처럼 변하지 않는 칸은 넣지 않음
 	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> ReactiveMaterial;
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> ReactiveMaterials;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ARootSeat> Seat;
 
-	// 머티리얼에 정해 둔 빛나는 세기
-	float FullGlow = 1.0f;
+	// 칸마다 머티리얼에 정해 둔 빛나는 세기. ReactiveMaterials와 순서가 같음
+	TArray<float> FullGlows;
 
 	// 지금 밤과 추위에 얼마나 가까운지. 0에서 1 사이를 천천히 오감
 	float NightBlend = 0.0f;
 	float FrostBlend = 0.0f;
 	float TargetNight = 0.0f;
 	float TargetFrost = 0.0f;
+
+	FDelegateHandle LanguageHandle;
 };

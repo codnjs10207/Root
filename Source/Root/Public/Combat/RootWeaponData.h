@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "RootWeaponData.generated.h"
 
@@ -71,7 +71,7 @@ struct FRootAttackMotion
 
 // 무기 하나의 성능. 이름과 아이콘은 이 무기를 가리키는 아이템 데이터에 있음
 UCLASS(BlueprintType)
-class ROOT_API URootWeaponData : public UPrimaryDataAsset
+class ROOT_API URootWeaponData : public URootDataAsset
 {
 	GENERATED_BODY()
 

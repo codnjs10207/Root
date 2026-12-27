@@ -754,6 +754,10 @@ void URootSkillWidget::CreateFooter(UCanvasPanel& Canvas)
 
 void URootSkillWidget::Select(int32 SkillIndex)
 {
+	if (SelectedIndex != SkillIndex)
+	{
+		URootUIMotion::Play(*DetailContent, ERootMotion::Fade);
+	}
 	SelectedIndex = SkillIndex;
 	Refresh();
 }

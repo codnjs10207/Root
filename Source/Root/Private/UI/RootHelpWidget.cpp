@@ -7,6 +7,7 @@
 #include "Components/WrapBox.h"
 #include "Core/RootKeys.h"
 #include "UI/RootButton.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootHelpWidget"
@@ -33,15 +34,17 @@ namespace
 			{ LOCTEXT("Start", "시작하기"),
 				{
 					{ LOCTEXT("GoalTitle", "무엇을 하나요"), LOCTEXT("Goal",
-						"멈춘 거신의 머리 위에서 농사를 지으며, 거신 안의 동력선을 하나씩 복구합니다. 모두 복구하면 거신이 눈을 뜹니다.") },
+						"잠든 채 걷는 거신의 머리 위에서 농사를 지으며, 거신 안의 동력선을 하나씩 복구합니다. 모두 복구하면 거신이 눈을 뜹니다.") },
 					{ LOCTEXT("GuideTitle", "첫걸음 안내"), LOCTEXT("Guide",
 						"처음 며칠은 화면 위쪽의 안내가 농사, 광장, 던전을 차례로 알려 줍니다. 화살표는 가야 할 곳의 방향입니다. ESC 메뉴에서 끌 수 있습니다.") },
 					{ LOCTEXT("MoveTitle", "움직이기"), LOCTEXT("Move",
 						"{Forward} {Left} {Back} {Right} 키로 걷고, {Jump} 키로 뛰고, {Dash} 키로 대시합니다. {Interact} 키로 앞에 있는 것을 쓰거나 말을 겁니다. {Controls} 키를 누르면 조작 목록이 화면에 나옵니다. 키는 설정의 조작 탭에서 바꿀 수 있습니다.") },
+					{ LOCTEXT("ViewTitle", "시점"), LOCTEXT("View",
+						"{View} 키를 누르면 주인공의 눈으로 보는 1인칭과 뒤에서 보는 3인칭을 바꿉니다. 1인칭에서는 화면 가운데의 점이 가리키는 것을 공격하고 씁니다.") },
 					{ LOCTEXT("JournalTitle", "퀘스트"), LOCTEXT("Journal",
 						"{Journal} 키를 누르면 지금 할 일이 보입니다. 새 퀘스트가 생기면 화면 오른쪽 위의 퀘스트 그림에 노란 느낌표가 붙습니다.") },
 					{ LOCTEXT("MapTitle", "지도"), LOCTEXT("Map",
-						"{Map} 키는 큰 지도, {Minimap} 키는 오른쪽 아래의 미니맵입니다. 큰 지도는 마우스 휠로 확대하고 끌어서 옮기며, 오른쪽에서 보고 싶은 표시만 고를 수 있습니다. 표시에 커서를 대면 설명이 나옵니다.") },
+						"{Map} 키는 큰 지도, {Minimap} 키는 왼쪽 아래의 미니맵입니다. 큰 지도는 마우스 휠로 확대하고 끌어서 옮기며, 오른쪽에서 보고 싶은 표시만 고를 수 있습니다. 표시에 커서를 대면 설명이 나옵니다.") },
 					{ LOCTEXT("SaveTitle", "저장"), LOCTEXT("Save",
 						"잠을 자거나 자정이 지나면 자동으로 저장됩니다.") }
 				} },
@@ -108,7 +111,7 @@ namespace
 					{ LOCTEXT("BagTitle", "가방"), LOCTEXT("BagText",
 						"{Bag} 키로 엽니다. 물건을 가방 밖에 끌어다 놓으면 바닥에 떨어지고, 쓰레기통에 놓으면 바로 사라집니다. 쓰레기통에 버린 물건은 되찾을 수 없습니다.") },
 					{ LOCTEXT("QuickTitle", "무기 퀵슬롯"), LOCTEXT("Quick",
-						"무기를 아래의 퀵슬롯에 끌어다 놓으면 {Slot1}, {Slot2}, {Slot3}, {Slot4} 키로 바꿉니다. 무기에 커서를 대면 성능이 보입니다.") },
+						"무기를 아래의 퀵슬롯에 끌어다 놓으면 {Slot1}, {Slot2}, {Slot3}, {Slot4} 키로 바꿉니다. 들고 있는 무기의 키를 다시 누르면 무기를 넣습니다. 무기에 커서를 대면 성능이 보입니다.") },
 					{ LOCTEXT("FindWeaponTitle", "새 무기 찾기"), LOCTEXT("FindWeapon",
 						"보물 상자에서 나오고, 적도 아주 드물게 떨어뜨립니다. 금색 상자와 보스에게서 잘 나옵니다. 무기마다 치명타, 밀치기, 서리, 연쇄 번개 같은 특기가 다릅니다.") },
 					{ LOCTEXT("SmelterTitle", "제련기"), LOCTEXT("Smelter",
@@ -202,6 +205,7 @@ void URootHelpWidget::ShowTopic(int32 TopicIndex)
 	}
 
 	Page->ClearChildren();
+	URootUIMotion::Play(*Page, ERootMotion::Fade);
 	for (const FRootHelpEntry& Entry : GetTopics()[TopicIndex].Entries)
 	{
 		UTextBlock* EntryTitle = URootUIStyle::CreateText(*WidgetTree, Entry.Title, 19);

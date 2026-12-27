@@ -12,21 +12,20 @@ class UProgressBar;
 class URootAchievementWidget;
 class URootBannerWidget;
 class URootPlaceWidget;
+class URootQuestTrackerWidget;
+class URootStatusWidget;
 class URootWeatherData;
 class UTextBlock;
-class UTexture2D;
 class UVerticalBox;
 struct FRootAchievement;
 
-// 플레이 중 항상 보이는 화면. 날짜, 날씨, 내구도, 배터리, 코인, 씨앗, 상호작용 안내, 알림을 표시
+// 플레이 중 항상 보이는 화면. 상태 판과 퀘스트, 코인, 씨앗, 상호작용 안내, 알림을 표시
 UCLASS(Abstract)
 class ROOT_API URootHudWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
-	URootHudWidget(const FObjectInitializer& ObjectInitializer);
-
 	// 화면에 잠깐 나타났다 사라지는 알림
 	void ShowMessage(const FText& Message);
 
@@ -69,7 +68,7 @@ protected:
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidget))
 	TObjectPtr<UProgressBar> HealthBar;
 
-	// 진행 중인 퀘스트. 위젯이 없으면 표시하지 않음
+	// 퀘스트 표시를 놓을 자리. 위젯이 없으면 표시하지 않음
 	UPROPERTY(BlueprintReadOnly, Category = "HUD", meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> QuestText;
 
@@ -83,18 +82,15 @@ private:
 	// 글자가 하늘이나 바닥에 묻히지 않게 뒤에 판을 댐
 	void ApplyStyle();
 
-	// 날짜와 시각을 "Day 8  14:27"처럼 표시. 분이 바뀔 때만 글자를 고침
-	void UpdateClock();
-	void UpdateBars();
+	// 왼쪽 위의 시계와 날짜, 날씨, 막대, 함께 다니는 펫
+	void CreateStatusPanel();
+
+	// 오른쪽 위 코인 아래의 퀘스트와 호감도 표시
+	void CreateQuestTracker();
+
 	void UpdatePrompt();
 	void UpdateMessage(float DeltaTime);
 	void UpdateQuest();
-
-	// 왼쪽 위 상태 판 아래에 함께 다니는 펫의 이름을 표시
-	void UpdatePets();
-
-	// 오른쪽 위 코인 아래의 퀘스트와 호감도 표시. 새 퀘스트가 생기면 노란 느낌표로 바뀜
-	void CreateQuestMark();
 
 	// 화면에 적힌 키 이름을 설정에서 정한 키로 바꿈
 	void UpdateKeys();
@@ -102,6 +98,10 @@ private:
 	// 화면 위쪽 가운데에 보스의 이름과 내구도를 만듦. 싸우는 동안에만 보임
 	void CreateBossPanel();
 	void UpdateBoss();
+
+	// 1인칭에서 겨누는 곳을 알려 주는 화면 가운데의 작은 점
+	void CreateAimDot();
+	void UpdateAimDot();
 
 	void CreatePlacePanel();
 	void CreateBannerPanel();
@@ -117,9 +117,6 @@ private:
 	void SetShownCoins(int32 NewShownCoins);
 	void HandleCoinsMoved(int32 Amount);
 
-	// 확인하지 않은 새 퀘스트가 있으면 느낌표가 가끔 뜀
-	void UpdateQuestMark(float DeltaTime);
-
 	UFUNCTION()
 	void HandleWeatherChanged(URootWeatherData* NewWeather);
 
@@ -129,26 +126,14 @@ private:
 	UFUNCTION()
 	void HandleCoinsChanged(int32 NewCoins);
 
-	UPROPERTY()
-	TObjectPtr<UTexture2D> QuestTexture;
-
-	UPROPERTY()
-	TObjectPtr<UTexture2D> NewQuestTexture;
-
-	UPROPERTY()
-	TObjectPtr<UTexture2D> BondTexture;
+	UPROPERTY(Transient)
+	TObjectPtr<URootStatusWidget> StatusWidget;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UImage> QuestMark;
+	TObjectPtr<UImage> AimDot;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> QuestKeyText;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> BondKeyText;
-
-	UPROPERTY(Transient)
-	TObjectPtr<UTextBlock> PetText;
+	TObjectPtr<URootQuestTrackerWidget> QuestTracker;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UVerticalBox> BossPanel;
@@ -184,9 +169,6 @@ private:
 	// 음수면 띄우지 않는 중
 	float CoinDeltaTime = -1.0f;
 
-	float QuestHopTime = 0.0f;
 	float MessageAge = 0.0f;
 	float MessageTimeLeft = 0.0f;
-	int32 ShownDay = 0;
-	int32 ShownMinute = INDEX_NONE;
 };

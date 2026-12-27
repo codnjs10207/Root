@@ -24,6 +24,7 @@
 #include "Player/RootPortraitStudio.h"
 #include "TimerManager.h"
 #include "UI/RootButton.h"
+#include "UI/RootScreenTransition.h"
 #include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
@@ -44,6 +45,9 @@ namespace
 	constexpr float RootPortraitDisplaySize = 114.0f;
 	constexpr float RootCoinSize = 28.0f;
 	constexpr float RootNameFieldHeight = 56.0f;
+
+	// 게임을 시작할 때 밝아지는 시간
+	constexpr float RootSavesBrightenTime = 1.0f;
 
 	const FLinearColor RootSavesShadeColor(0.01f, 0.014f, 0.022f, 0.62f);
 	const FLinearColor RootSavesNoteColor = FLinearColor::FromSRGBColor(FColor(190, 172, 140));
@@ -209,11 +213,7 @@ void URootSavesWidget::AddCard(UVerticalBox& List, const FRootSaveSummary& Save,
 
 	URootButton* CardButton = URootButton::CreateWithContent(*WidgetTree, *Content, FMargin(16.0f, 0.0f), [this, Save]()
 	{
-		if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer()))
-		{
-			RemoveFromParent();
-			PlayerController->ContinueGame(Save);
-		}
+		StartInDark([Save](ARootPlayerController& PlayerController) { PlayerController.ContinueGame(Save); });
 	});
 	FCard& Card = Cards.AddDefaulted_GetRef();
 	Card.Button = CardButton;
@@ -253,11 +253,7 @@ void URootSavesWidget::ShowNewGame()
 		LOCTEXT("Start", "시작하기"),
 		[this](const FString& FarmName)
 		{
-			if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer()))
-			{
-				RemoveFromParent();
-				PlayerController->StartNewGame(FarmName);
-			}
+			StartInDark([FarmName](ARootPlayerController& PlayerController) { PlayerController.StartNewGame(FarmName); });
 		});
 }
 
@@ -299,6 +295,7 @@ UHorizontalBox* URootSavesWidget::StartPage(const FText& Title, float Width, TFu
 	NameNote = nullptr;
 	NameButton = nullptr;
 	BackAction = MoveTemp(OnBack);
+	URootUIMotion::Play(*Column, ERootMotion::Fade);
 	WindowBox->SetWidthOverride(Width);
 
 	UHorizontalBox* TitleRow = WidgetTree->ConstructWidget<UHorizontalBox>();
@@ -374,6 +371,19 @@ void URootSavesWidget::FocusLater(UWidget& Target)
 	{
 		Target.SetKeyboardFocus();
 	}));
+}
+
+void URootSavesWidget::StartInDark(TFunction<void(ARootPlayerController&)> Start)
+{
+	URootScreenTransition::Play(*this, [WeakThis = TWeakObjectPtr<URootSavesWidget>(this), Start = MoveTemp(Start)]()
+	{
+		ARootPlayerController* PlayerController = WeakThis.IsValid() ? Cast<ARootPlayerController>(WeakThis->GetOwningPlayer()) : nullptr;
+		if (PlayerController)
+		{
+			WeakThis->RemoveFromParent();
+			Start(*PlayerController);
+		}
+	}, RootSavesBrightenTime);
 }
 
 void URootSavesWidget::Close()

@@ -26,6 +26,7 @@
 #include "Map/RootMapArea.h"
 #include "UI/RootButton.h"
 #include "UI/RootMapView.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "Weather/RootWeatherData.h"
 
@@ -221,6 +222,7 @@ void URootMapWidget::ShowArea(int32 AreaIndex)
 	Area->CapturePicture(PlayerPawn ? PlayerPawn->GetActorLocation() : Area->GetActorLocation());
 	AreaText->SetText(Area->GetAreaName());
 	View->ShowArea(Area);
+	URootUIMotion::Play(*View, ERootMotion::Fade);
 	RefreshSide();
 }
 

@@ -39,6 +39,18 @@ void URootWeatherParticleComponent::SpawnParticles()
 	AddInstances(Transforms, false);
 }
 
+void URootWeatherParticleComponent::SetSpread(double NewSpread)
+{
+	const double Ratio = NewSpread / Spread;
+	const FVector Center = GetComponentLocation();
+	for (int32 Index = 0; Index < Locations.Num(); ++Index)
+	{
+		Locations[Index] = Center + (Locations[Index] - Center) * Ratio;
+		Transforms[Index].SetScale3D(Transforms[Index].GetScale3D() * Ratio);
+	}
+	Spread = NewSpread;
+}
+
 void URootWeatherParticleComponent::Advance(float DeltaTime)
 {
 	if (Locations.IsEmpty())
@@ -49,7 +61,7 @@ void URootWeatherParticleComponent::Advance(float DeltaTime)
 	ElapsedTime += DeltaTime;
 
 	const FVector Center = GetComponentLocation();
-	const FVector& Extent = Settings.Extent;
+	const FVector Extent = Settings.Extent * Spread;
 	const bool bAligned = !Settings.AlignAxis.IsNearlyZero();
 	const FQuat AlignedRotation = bAligned
 		? FQuat::FindBetweenVectors(Settings.AlignAxis, Settings.Velocity)

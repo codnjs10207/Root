@@ -34,8 +34,7 @@ private:
 	UFUNCTION()
 	void HandleDayChanged(int32 NewDay);
 
-	UFUNCTION()
-	void HandleNightChanged(bool bNewNight);
+	void HandleNightFell();
 
 	TWeakObjectPtr<ARootEnemy> SpawnedEnemy;
 	bool bPresent = true;

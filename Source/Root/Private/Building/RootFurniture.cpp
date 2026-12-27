@@ -6,6 +6,7 @@
 #include "Core/RootGameState.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "Internationalization/TextLocalizationManager.h"
 #include "Leisure/RootSeat.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Weather/RootWeatherData.h"
@@ -63,7 +64,7 @@ void ARootFurniture::BeginPlay()
 
 	// 기본 모습의 머티리얼을 비워 메시에 지정된 것을 씀
 	Mesh->EmptyOverrideMaterials();
-	Mesh->SetStaticMesh(Furniture->Mesh);
+	Mesh->SetStaticMesh(Furniture->GetMesh());
 	if (Furniture->bWalkable || Furniture->IsWallItem())
 	{
 		Mesh->SetCollisionResponseToChannel(ECC_Pawn, ECR_Ignore);
@@ -79,10 +80,15 @@ void ARootFurniture::BeginPlay()
 	SetupLight(*Furniture);
 	SetupSeat(*Furniture);
 	SetupReaction(*Furniture);
+	if (Furniture->EnglishMesh)
+	{
+		LanguageHandle = FTextLocalizationManager::Get().OnTextRevisionChangedEvent.AddUObject(this, &ARootFurniture::HandleLanguageChanged);
+	}
 }
 
 void ARootFurniture::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	FTextLocalizationManager::Get().OnTextRevisionChangedEvent.Remove(LanguageHandle);
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
 		RootGameState->OnNightChanged.RemoveDynamic(this, &ARootFurniture::HandleNightChanged);
@@ -143,11 +149,7 @@ void ARootFurniture::SetupReaction(const URootBuildableData& Furniture)
 
 	if (Furniture.Reaction != ERootFurnitureReaction::Bloom)
 	{
-		ReactiveMaterial = Mesh->CreateDynamicMaterialInstance(0);
-		if (ReactiveMaterial)
-		{
-			ReactiveMaterial->GetScalarParameterValue(RootGlowParameter, FullGlow);
-		}
+		CollectReactiveMaterials(Furniture.Reaction == ERootFurnitureReaction::Window);
 	}
 
 	RootGameState->OnNightChanged.AddDynamic(this, &ARootFurniture::HandleNightChanged);
@@ -161,16 +163,48 @@ void ARootFurniture::SetupReaction(const URootBuildableData& Furniture)
 	ApplyReaction();
 }
 
+void ARootFurniture::CollectReactiveMaterials(bool bWindow)
+{
+	for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+	{
+		const UMaterialInterface* Material = Mesh->GetMaterial(Slot);
+		float Value = 0.0f;
+		const bool bHasValue = Material && Material->GetScalarParameterValue(bWindow ? RootDayParameter : RootGlowParameter, Value);
+		if (!bHasValue || (!bWindow && Value <= 0.0f))
+		{
+			continue;
+		}
+
+		if (UMaterialInstanceDynamic* Reactive = Mesh->CreateDynamicMaterialInstance(Slot))
+		{
+			ReactiveMaterials.Add(Reactive);
+			FullGlows.Add(Value);
+		}
+	}
+}
+
 void ARootFurniture::HandleNightChanged(bool bNewNight)
 {
 	TargetNight = bNewNight ? 1.0f : 0.0f;
 	SetActorTickEnabled(true);
+
+	// 사진 모드에서는 게임이 멈춰 있어 천천히 바뀌지 못함
+	if (GetWorld()->IsPaused())
+	{
+		NightBlend = TargetNight;
+		ApplyReaction();
+	}
 }
 
 void ARootFurniture::HandleWeatherChanged(URootWeatherData* NewWeather)
 {
 	TargetFrost = NewWeather && NewWeather->bFrostsWindows ? 1.0f : 0.0f;
 	SetActorTickEnabled(true);
+}
+
+void ARootFurniture::HandleLanguageChanged()
+{
+	Mesh->SetStaticMesh(GetData()->GetMesh());
 }
 
 void ARootFurniture::ApplyReaction()
@@ -180,16 +214,16 @@ void ARootFurniture::ApplyReaction()
 	{
 	case ERootFurnitureReaction::NightLight:
 		Light->SetIntensity(Furniture->LightIntensity * NightBlend);
-		if (ReactiveMaterial)
+		for (int32 Index = 0; Index < ReactiveMaterials.Num(); ++Index)
 		{
-			ReactiveMaterial->SetScalarParameterValue(RootGlowParameter, FullGlow * FMath::Lerp(RootUnlitGlow, 1.0f, NightBlend));
+			ReactiveMaterials[Index]->SetScalarParameterValue(RootGlowParameter, FullGlows[Index] * FMath::Lerp(RootUnlitGlow, 1.0f, NightBlend));
 		}
 		break;
 	case ERootFurnitureReaction::Window:
-		if (ReactiveMaterial)
+		for (UMaterialInstanceDynamic* Material : ReactiveMaterials)
 		{
-			ReactiveMaterial->SetScalarParameterValue(RootDayParameter, 1.0f - NightBlend);
-			ReactiveMaterial->SetScalarParameterValue(RootFrostParameter, FrostBlend);
+			Material->SetScalarParameterValue(RootDayParameter, 1.0f - NightBlend);
+			Material->SetScalarParameterValue(RootFrostParameter, FrostBlend);
 		}
 		break;
 	case ERootFurnitureReaction::Bloom:

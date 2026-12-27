@@ -2,9 +2,9 @@
 
 #include "Audio/RootAudioSubsystem.h"
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Building/RootBuildComponent.h"
 #include "Combat/RootBoilerBoss.h"
-#include "Combat/RootHealthComponent.h"
 #include "Components/CanvasPanel.h"
 #include "Components/CanvasPanelSlot.h"
 #include "Components/Image.h"
@@ -15,9 +15,7 @@
 #include "Core/RootGameState.h"
 #include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
-#include "DayCycle/RootBatteryComponent.h"
 #include "DayCycle/RootSleepComponent.h"
-#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
@@ -25,19 +23,17 @@
 #include "Inventory/RootInventoryComponent.h"
 #include "Inventory/RootItemData.h"
 #include "Memory/RootMemoryComponent.h"
-#include "Pet/RootPet.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "UI/RootAchievementWidget.h"
 #include "UI/RootBannerWidget.h"
-#include "UI/RootGuideWidget.h"
 #include "UI/RootPlaceWidget.h"
+#include "UI/RootQuestTrackerWidget.h"
+#include "UI/RootStatusWidget.h"
 #include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
-#include "UObject/ConstructorHelpers.h"
-#include "Weather/RootWeatherData.h"
 
 #define LOCTEXT_NAMESPACE "RootHudWidget"
 
@@ -46,11 +42,11 @@ namespace
 	// 알림이 사라지기 전 서서히 투명해지는 시간(초)
 	constexpr float RootMessageFadeTime = 0.5f;
 
-	// 새 퀘스트의 느낌표는 평소 아이콘보다 아주 살짝 큼
-	constexpr float RootQuestMarkSize = 52.0f;
-	constexpr float RootNewQuestMarkSize = 58.0f;
-	constexpr float RootBondMarkSize = 46.0f;
-	constexpr double RootPetPlateGap = 10.0;
+	// 1인칭에서 겨누는 점의 크기
+	constexpr float RootAimDotSize = 8.0f;
+
+	const FVector2D RootStatusPosition(18.0, 14.0);
+	const FVector2D RootStatusSize(400.0, 270.0);
 
 	// 장소 이름의 높이. 보스의 내구도와 알림보다 아래이고, 첫걸음 안내가 있으면 그 아래로 내림
 	constexpr double RootPlaceTop = 196.0;
@@ -60,10 +56,8 @@ namespace
 	constexpr double RootBannerTop = 248.0;
 	constexpr double RootGuideBannerTop = 340.0;
 
-	const FVector2D RootAchievementOffset(36.0, -44.0);
-
-	// 첫날처럼 왼쪽 아래에 조작 목록이 켜져 있을 때는 그 오른쪽에 띄움
-	const FVector2D RootAchievementBesideControlsOffset(262.0, -44.0);
+	// 왼쪽 아래에 있는 미니맵의 위
+	const FVector2D RootAchievementOffset(36.0, -424.0);
 
 	constexpr float RootMessageSlideTime = 0.2f;
 	constexpr double RootMessageSlideDistance = 24.0;
@@ -77,26 +71,10 @@ namespace
 	// 이보다 적게 벌면 짤랑이는 소리를 더하지 않음
 	constexpr int32 RootCoinRollSoundAmount = 10;
 
-	// 느낌표가 두 번 뛰고 쉬는 주기
-	constexpr float RootQuestHopInterval = 2.4f;
-	constexpr float RootQuestHopTime = 0.32f;
-	constexpr float RootQuestHopHeight = 13.0f;
-
 	float RootHudEaseOut(float Progress)
 	{
 		return 1.0f - FMath::Cube(1.0f - FMath::Clamp(Progress, 0.0f, 1.0f));
 	}
-}
-
-URootHudWidget::URootHudWidget(const FObjectInitializer& ObjectInitializer)
-	: Super(ObjectInitializer)
-{
-	static ConstructorHelpers::FObjectFinder<UTexture2D> QuestFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Quest"));
-	static ConstructorHelpers::FObjectFinder<UTexture2D> NewQuestFinder(TEXT("/Game/Root/Art/Icons/T_Icon_QuestNew"));
-	static ConstructorHelpers::FObjectFinder<UTexture2D> BondFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Heart"));
-	BondTexture = BondFinder.Object;
-	QuestTexture = QuestFinder.Object;
-	NewQuestTexture = NewQuestFinder.Object;
 }
 
 void URootHudWidget::NativeOnInitialized()
@@ -104,12 +82,14 @@ void URootHudWidget::NativeOnInitialized()
 	Super::NativeOnInitialized();
 
 	ApplyStyle();
-	CreateQuestMark();
+	CreateStatusPanel();
+	CreateCoinDelta();
+	CreateQuestTracker();
 	CreateBossPanel();
 	CreatePlacePanel();
 	CreateBannerPanel();
 	CreateAchievementPanel();
-	CreateCoinDelta();
+	CreateAimDot();
 
 	UpdateKeys();
 	FRootKeys::OnChanged().AddUObject(this, &URootHudWidget::UpdateKeys);
@@ -171,25 +151,48 @@ void URootHudWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);
 
-	UpdateClock();
-	UpdateBars();
 	UpdatePrompt();
 	UpdateMessage(InDeltaTime);
 	UpdateBoss();
-	UpdatePets();
 	UpdateBanner();
 	if (AchievementWidget && AchievementWidget->IsWaiting() && CanShowNotice())
 	{
-		const ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer());
-		const URootGuideWidget* Guide = PlayerController ? PlayerController->GetGuideWidget() : nullptr;
-		if (UCanvasPanelSlot* AchievementSlot = Cast<UCanvasPanelSlot>(AchievementWidget->Slot))
-		{
-			AchievementSlot->SetPosition(Guide && Guide->IsShowingControls() ? RootAchievementBesideControlsOffset : RootAchievementOffset);
-		}
 		AchievementWidget->ShowNext();
 	}
 	UpdateCoins(InDeltaTime);
-	UpdateQuestMark(InDeltaTime);
+	UpdateAimDot();
+}
+
+void URootHudWidget::CreateAimDot()
+{
+	UCanvasPanel* Canvas = Cast<UCanvasPanel>(WidgetTree->RootWidget);
+	if (!Canvas)
+	{
+		return;
+	}
+
+	AimDot = WidgetTree->ConstructWidget<UImage>();
+	AimDot->SetBrush(FSlateRoundedBoxBrush(FLinearColor::White, RootAimDotSize * 0.5f, FLinearColor(0.0f, 0.0f, 0.0f, 0.6f), 1.0f));
+	AimDot->SetVisibility(ESlateVisibility::Collapsed);
+	UCanvasPanelSlot* DotSlot = Canvas->AddChildToCanvas(AimDot);
+	DotSlot->SetAnchors(FAnchors(0.5f));
+	DotSlot->SetAlignment(FVector2D(0.5));
+	DotSlot->SetPosition(FVector2D::ZeroVector);
+	DotSlot->SetSize(FVector2D(RootAimDotSize));
+}
+
+void URootHudWidget::UpdateAimDot()
+{
+	const ARootCharacter* RootCharacter = Cast<ARootCharacter>(GetOwningPlayerPawn());
+	if (!AimDot || !RootCharacter)
+	{
+		return;
+	}
+
+	// 상호작용할 것을 보고 있으면 노랗게 바뀜
+	const bool bShown = RootCharacter->IsFirstPerson() && RootCharacter->InputEnabled() && !RootCharacter->GetBuild()->IsBuilding();
+	URootUIMotion::Show(*AimDot, bShown);
+	AimDot->SetColorAndOpacity(RootCharacter->GetInteraction()->GetFocusedActor() ? URootUIStyle::GetTitleColor() : FLinearColor::White);
 }
 
 void URootHudWidget::ShowMessage(const FText& Message)
@@ -237,131 +240,62 @@ ARootPlayerState* URootHudWidget::GetRootPlayerState() const
 void URootHudWidget::ApplyStyle()
 {
 	URootUIStyle::ApplyFonts(*WidgetTree);
-	for (UTextBlock* Text : { DayText.Get(), WeatherText.Get(), SeedText.Get(), PromptText.Get(), MessageText.Get(), CoinText.Get(), QuestText.Get() })
+	for (UTextBlock* Text : { SeedText.Get(), PromptText.Get(), MessageText.Get(), CoinText.Get() })
 	{
-		if (Text)
-		{
-			Text->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
-		}
-	}
-	URootUIStyle::ApplyTitle(*DayText);
-	URootUIStyle::ApplyProgressBar(*HealthBar);
-	URootUIStyle::ApplyProgressBar(*BatteryBar);
-
-	// 날짜부터 배터리 막대까지를 판 하나로 묶음
-	UCanvasPanel* Canvas = Cast<UCanvasPanel>(DayText->GetParent());
-	const UCanvasPanelSlot* DaySlot = Cast<UCanvasPanelSlot>(DayText->Slot);
-	const UCanvasPanelSlot* BatterySlot = Cast<UCanvasPanelSlot>(BatteryBar->Slot);
-	if (Canvas && DaySlot && BatterySlot)
-	{
-		const FVector2D Margin(22.0, 14.0);
-		const FVector2D TopLeft = DaySlot->GetPosition() - Margin;
-		const FVector2D BottomRight = BatterySlot->GetPosition() + BatterySlot->GetSize() + Margin;
-		URootUIStyle::AddPlateBehind(*WidgetTree, *Canvas, TopLeft, BottomRight - TopLeft);
-
-		PetText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 16);
-		UCanvasPanelSlot* PetSlot = Canvas->AddChildToCanvas(PetText);
-		PetSlot->SetAutoSize(true);
-		URootUIStyle::WrapInPlate(*WidgetTree, *PetText);
-
-		// 감쌀 때 여백만큼 밀려나므로 판의 자리는 감싼 뒤에 정함
-		CastChecked<UCanvasPanelSlot>(URootUIStyle::GetPlate(*PetText).Slot)
-			->SetPosition(FVector2D(TopLeft.X, BottomRight.Y + RootPetPlateGap));
+		Text->SetColorAndOpacity(FSlateColor(URootUIStyle::GetTextColor()));
 	}
 
 	URootUIStyle::WrapInPlate(*WidgetTree, *CoinText);
 	URootUIStyle::WrapInPlate(*WidgetTree, *SeedText);
 	URootUIStyle::WrapInPlate(*WidgetTree, *PromptText);
 	URootUIStyle::WrapInPlate(*WidgetTree, *MessageText);
-	if (QuestText)
-	{
-		URootUIStyle::WrapInPlate(*WidgetTree, *QuestText);
-	}
 }
 
-void URootHudWidget::UpdateClock()
+void URootHudWidget::CreateStatusPanel()
 {
-	const ARootGameState* RootGameState = GetRootGameState();
-	if (!RootGameState)
+	// 디자이너에 놓인 글과 막대 대신 상태 판을 씀
+	for (UWidget* OldWidget : TArray<UWidget*>{ DayText, WeatherText, HealthBar, BatteryBar })
+	{
+		OldWidget->SetVisibility(ESlateVisibility::Collapsed);
+	}
+
+	UCanvasPanel* Canvas = Cast<UCanvasPanel>(WidgetTree->RootWidget);
+	if (!Canvas)
 	{
 		return;
 	}
 
-	const int32 Day = RootGameState->GetCurrentDay();
-	const int32 Minute = FMath::FloorToInt32(RootGameState->GetMinuteOfDay());
-	if (Day == ShownDay && Minute == ShownMinute)
+	StatusWidget = CreateWidget<URootStatusWidget>(this, URootStatusWidget::StaticClass());
+	UCanvasPanelSlot* StatusSlot = Canvas->AddChildToCanvas(StatusWidget);
+	StatusSlot->SetPosition(RootStatusPosition);
+	StatusSlot->SetSize(RootStatusSize);
+}
+
+void URootHudWidget::CreateQuestTracker()
+{
+	const UCanvasPanelSlot* TextSlot = QuestText ? Cast<UCanvasPanelSlot>(QuestText->Slot) : nullptr;
+	if (!TextSlot)
 	{
 		return;
 	}
 
-	ShownDay = Day;
-	ShownMinute = Minute;
-	DayText->SetText(FText::Format(LOCTEXT("Day", "Day {0}  {1}"), FText::AsNumber(Day),
-		FText::FromString(FString::Printf(TEXT("%02d:%02d"), Minute / 60, Minute % 60))));
-}
-
-void URootHudWidget::UpdateBars()
-{
-	if (const ARootPlayerState* RootPlayerState = GetRootPlayerState())
+	// 디자이너에서 퀘스트 글을 둔 높이에, 코인 판과 오른쪽 끝을 맞춰 놓음
+	QuestText->SetVisibility(ESlateVisibility::Collapsed);
+	QuestTracker = CreateWidget<URootQuestTrackerWidget>(this, URootQuestTrackerWidget::StaticClass());
+	UCanvasPanelSlot* TrackerSlot = CastChecked<UCanvasPanel>(QuestText->GetParent())->AddChildToCanvas(QuestTracker);
+	TrackerSlot->SetLayout(TextSlot->GetLayout());
+	TrackerSlot->SetAutoSize(true);
+	if (const UCanvasPanelSlot* CoinSlot = CoinPlate ? Cast<UCanvasPanelSlot>(CoinPlate->Slot) : nullptr)
 	{
-		BatteryBar->SetPercent(RootPlayerState->GetBattery()->GetChargeRatio());
+		TrackerSlot->SetPosition(FVector2D(CoinSlot->GetPosition().X, TrackerSlot->GetPosition().Y));
 	}
-
-	if (const ARootCharacter* RootCharacter = Cast<ARootCharacter>(GetOwningPlayerPawn()))
-	{
-		HealthBar->SetPercent(RootCharacter->GetHealth()->GetHealthRatio());
-	}
-}
-
-void URootHudWidget::CreateQuestMark()
-{
-	UWidget* Plate = QuestText ? &URootUIStyle::GetPlate(*QuestText) : nullptr;
-	const UCanvasPanelSlot* PlateSlot = Plate ? Cast<UCanvasPanelSlot>(Plate->Slot) : nullptr;
-	if (!PlateSlot)
-	{
-		return;
-	}
-
-	// 할 일이 몇 줄이든 글자를 가리지 않도록 퀘스트 판의 바로 아래에 쌓음
-	UCanvasPanel* Canvas = CastChecked<UCanvasPanel>(Plate->GetParent());
-	const FAnchorData Layout = PlateSlot->GetLayout();
-	Plate->RemoveFromParent();
-	UVerticalBox* Stack = WidgetTree->ConstructWidget<UVerticalBox>();
-	Stack->AddChildToVerticalBox(Plate)->SetHorizontalAlignment(HAlign_Right);
-	UCanvasPanelSlot* StackSlot = Canvas->AddChildToCanvas(Stack);
-	StackSlot->SetLayout(Layout);
-	StackSlot->SetAutoSize(true);
-
-	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>();
-	Column->SetVisibility(ESlateVisibility::HitTestInvisible);
-	UVerticalBoxSlot* ColumnSlot = Stack->AddChildToVerticalBox(Column);
-	ColumnSlot->SetHorizontalAlignment(HAlign_Right);
-	ColumnSlot->SetPadding(FMargin(0.0f, 8.0f, 6.0f, 0.0f));
-	QuestMark = URootUIStyle::CreateImage(*WidgetTree, QuestTexture, RootQuestMarkSize);
-	Column->AddChildToVerticalBox(QuestMark)->SetHorizontalAlignment(HAlign_Center);
-
-	const auto AddKey = [this, Column]()
-	{
-		UTextBlock* KeyText = URootUIStyle::CreateText(*WidgetTree, FText::GetEmpty(), 16);
-		KeyText->SetShadowOffset(FVector2D(1.0, 1.0));
-		KeyText->SetShadowColorAndOpacity(FLinearColor(0.0f, 0.0f, 0.0f, 0.8f));
-		Column->AddChildToVerticalBox(KeyText)->SetHorizontalAlignment(HAlign_Center);
-		return KeyText;
-	};
-	QuestKeyText = AddKey();
-
-	UVerticalBoxSlot* BondSlot = Column->AddChildToVerticalBox(URootUIStyle::CreateImage(*WidgetTree, BondTexture, RootBondMarkSize));
-	BondSlot->SetHorizontalAlignment(HAlign_Center);
-	BondSlot->SetPadding(FMargin(0.0f, 10.0f, 0.0f, 0.0f));
-	BondKeyText = AddKey();
 }
 
 void URootHudWidget::UpdateKeys()
 {
-	if (QuestKeyText && BondKeyText)
+	if (QuestTracker)
 	{
-		QuestKeyText->SetText(FRootKeys::GetKeyName(ERootKey::Journal));
-		BondKeyText->SetText(FRootKeys::GetKeyName(ERootKey::Bonds));
+		QuestTracker->UpdateKeys();
 	}
 	HandleInventoryChanged();
 }
@@ -426,11 +360,11 @@ void URootHudWidget::UpdateBoss()
 		{
 			BossText->SetText(Boss->GetBossName());
 			BossBar->SetPercent(Boss->GetHealthRatio());
-			BossPanel->SetVisibility(ESlateVisibility::HitTestInvisible);
+			URootUIMotion::Show(*BossPanel, true);
 			return;
 		}
 	}
-	BossPanel->SetVisibility(ESlateVisibility::Collapsed);
+	URootUIMotion::Show(*BossPanel, false);
 }
 
 void URootHudWidget::UpdatePrompt()
@@ -441,17 +375,17 @@ void URootHudWidget::UpdatePrompt()
 	UWidget& PromptPlate = URootUIStyle::GetPlate(*PromptText);
 	if (BuildText.IsEmpty() && ActionText.IsEmpty())
 	{
-		PromptPlate.SetVisibility(ESlateVisibility::Collapsed);
+		URootUIMotion::Show(PromptPlate, false);
 		return;
 	}
 
 	// 건축 중에는 상호작용보다 건축 조작을 먼저 안내
 	PromptText->SetText(BuildText.IsEmpty() ? FText::Format(LOCTEXT("Prompt", "[{0}] {1}"), FRootKeys::GetKeyName(ERootKey::Interact), ActionText) : BuildText);
-	if (PromptPlate.GetVisibility() == ESlateVisibility::Collapsed)
+	const bool bWasHidden = PromptPlate.GetVisibility() == ESlateVisibility::Collapsed;
+	if (URootUIMotion::Show(PromptPlate, true) && bWasHidden)
 	{
 		URootUIMotion::Play(PromptPlate, ERootMotion::Rise, RootPromptRise);
 	}
-	PromptPlate.SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void URootHudWidget::UpdateMessage(float DeltaTime)
@@ -477,70 +411,18 @@ void URootHudWidget::UpdateMessage(float DeltaTime)
 
 void URootHudWidget::UpdateQuest()
 {
-	const ARootGameState* RootGameState = GetRootGameState();
-	if (!RootGameState)
+	if (QuestTracker)
 	{
-		return;
+		QuestTracker->Refresh();
 	}
-
-	if (QuestMark)
-	{
-		const bool bNew = RootGameState->GetQuests()->HasNewQuest();
-		UTexture2D* Texture = bNew ? NewQuestTexture : QuestTexture;
-		if (Texture)
-		{
-			QuestMark->SetBrushFromTexture(Texture);
-			URootUIStyle::SetImageSize(*QuestMark, FVector2D(bNew ? RootNewQuestMarkSize : RootQuestMarkSize));
-		}
-	}
-
-	if (!QuestText)
-	{
-		return;
-	}
-
-	// 첫날의 퀘스트는 첫걸음 안내와 같은 일이라 한 곳에만 보여 줌
-	FText TrackerText = RootGameState->GetGuide()->IsInChapter(ERootGuideChapter::Farm)
-		? FText::GetEmpty() : RootGameState->GetQuests()->GetTrackerText();
-	// 퀘스트를 모두 마친 뒤에는 거신의 기억을 되찾는 일을 보여 줌
-	if (TrackerText.IsEmpty() && RootGameState->GetGuide()->IsFinished())
-	{
-		TrackerText = RootGameState->GetMemories()->GetTaskText();
-	}
-	QuestText->SetText(TrackerText);
-	URootUIStyle::GetPlate(*QuestText).SetVisibility(
-		TrackerText.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-}
-
-void URootHudWidget::UpdatePets()
-{
-	if (!PetText)
-	{
-		return;
-	}
-
-	TArray<FText> Lines;
-	for (const ARootPet* Pet : ARootPet::GetFollowing(GetWorld()))
-	{
-		Lines.Add(Pet->GetPetName());
-	}
-
-	UWidget& PetPlate = URootUIStyle::GetPlate(*PetText);
-	if (Lines.IsEmpty())
-	{
-		PetPlate.SetVisibility(ESlateVisibility::Collapsed);
-		return;
-	}
-
-	Lines.Insert(FText::Format(LOCTEXT("Pets", "함께 다니는 펫 {0}/{1}"),
-		FText::AsNumber(Lines.Num()), FText::AsNumber(ARootPet::MaxFollowing)), 0);
-	PetText->SetText(FText::Join(INVTEXT("\n"), Lines));
-	PetPlate.SetVisibility(ESlateVisibility::HitTestInvisible);
 }
 
 void URootHudWidget::HandleWeatherChanged(URootWeatherData* NewWeather)
 {
-	WeatherText->SetText(NewWeather ? NewWeather->DisplayName : LOCTEXT("Clear", "맑음"));
+	if (StatusWidget)
+	{
+		StatusWidget->SetWeather(NewWeather);
+	}
 }
 
 void URootHudWidget::HandleInventoryChanged()
@@ -551,13 +433,13 @@ void URootHudWidget::HandleInventoryChanged()
 	UWidget& SeedPlate = URootUIStyle::GetPlate(*SeedText);
 	if (!Seed)
 	{
-		SeedPlate.SetVisibility(ESlateVisibility::Collapsed);
+		URootUIMotion::Show(SeedPlate, false);
 		return;
 	}
 
 	SeedText->SetText(FText::Format(LOCTEXT("Seed", "[{0}] {1} x{2}"),
 		FRootKeys::GetKeyName(ERootKey::QuickSwitch), Seed->DisplayName, FText::AsNumber(Inventory->GetItemCount(Seed))));
-	SeedPlate.SetVisibility(ESlateVisibility::HitTestInvisible);
+	URootUIMotion::Show(SeedPlate, true);
 }
 
 void URootHudWidget::HandleCoinsChanged(int32 NewCoins)
@@ -572,7 +454,7 @@ void URootHudWidget::HandleCoinsChanged(int32 NewCoins)
 void URootHudWidget::SetShownCoins(int32 NewShownCoins)
 {
 	ShownCoins = NewShownCoins;
-	CoinText->SetText(FText::Format(LOCTEXT("Coins", "{0} 코인"), FText::AsNumber(ShownCoins)));
+	CoinText->SetText(FText::AsNumber(ShownCoins));
 }
 
 void URootHudWidget::HandleCoinsMoved(int32 Amount)
@@ -661,20 +543,6 @@ void URootHudWidget::CreateCoinDelta()
 	DeltaSlot->SetAnchors(CastChecked<UCanvasPanelSlot>(CoinPlate->Slot)->GetAnchors());
 	DeltaSlot->SetAlignment(FVector2D(1.0, 0.5));
 	DeltaSlot->SetAutoSize(true);
-}
-
-void URootHudWidget::UpdateQuestMark(float DeltaTime)
-{
-	const ARootGameState* RootGameState = GetRootGameState();
-	if (!QuestMark || !RootGameState)
-	{
-		return;
-	}
-
-	QuestHopTime = RootGameState->GetQuests()->HasNewQuest() ? FMath::Fmod(QuestHopTime + DeltaTime, RootQuestHopInterval) : 0.0f;
-	const float Hops = QuestHopTime / RootQuestHopTime;
-	const float Height = Hops < 2.0f ? FMath::Abs(FMath::Sin(Hops * UE_PI)) * (1.0f - Hops * 0.5f) : 0.0f;
-	QuestMark->SetRenderTranslation(FVector2D(0.0, -RootQuestHopHeight * Height));
 }
 
 void URootHudWidget::CreateBannerPanel()

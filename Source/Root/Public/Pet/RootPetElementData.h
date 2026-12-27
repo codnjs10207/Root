@@ -1,13 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "RootPetElementData.generated.h"
 
 class URootWeatherData;
 class UAnimSequenceBase;
 class USkeletalMesh;
+class UTexture2D;
 
 UENUM(BlueprintType)
 enum class ERootPetAbility : uint8
@@ -33,7 +34,7 @@ enum class ERootPetAbility : uint8
 
 // 메카 펫 속성 하나의 고정 정보
 UCLASS(BlueprintType)
-class ROOT_API URootPetElementData : public UPrimaryDataAsset
+class ROOT_API URootPetElementData : public URootDataAsset
 {
 	GENERATED_BODY()
 
@@ -55,6 +56,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pet")
 	FLinearColor BodyColor = FLinearColor::Gray;
+
+	// 함께 다닐 때 화면 왼쪽 위에 보이는 얼굴. 비워 두면 속성이 없는 펫의 그림
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pet")
+	TObjectPtr<UTexture2D> Icon;
 
 	// 이 속성으로 진화한 모습. 비어 있으면 기본 모습에 BodyColor만 입힘
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Pet")

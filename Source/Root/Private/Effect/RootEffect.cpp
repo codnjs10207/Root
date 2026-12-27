@@ -6,8 +6,11 @@
 #include "Effect/RootEmitterComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "GameFramework/PlayerController.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Player/RootCharacter.h"
+#include "Player/RootViewComponent.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -23,6 +26,9 @@ namespace
 	constexpr float RootSpiralTurns = 1.6f;
 
 	const FRotator RootUpward(90.0f, 0.0f, 0.0f);
+
+	// 1인칭에서는 눈에서 이보다 가까운 빛을 약하게 함. 벽에 붙어 쏘면 화면이 하얗게 뜸
+	constexpr double RootFullLightDistance = 350.0;
 }
 
 ARootEffect::ARootEffect()
@@ -406,6 +412,14 @@ void ARootEffect::BeginPlay()
 		}
 		SpiralTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector), RootSpiralCount);
 		Spiral->AddInstances(SpiralTransforms, false);
+	}
+
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	const ARootCharacter* Character = Player ? Player->GetPawn<ARootCharacter>() : nullptr;
+	if (Character && Character->IsFirstPerson())
+	{
+		const double Distance = FVector::Dist(Character->GetView()->GetEyeLocation(), GetActorLocation());
+		LightIntensity *= static_cast<float>(FMath::Square(FMath::Min(Distance / RootFullLightDistance, 1.0)));
 	}
 
 	Light->SetVisibility(LightIntensity > 0.0f);

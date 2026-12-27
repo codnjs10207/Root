@@ -36,6 +36,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<UTexture2D> PlazaChart;
 
+	// 글이 새겨진 지도라 영어로 플레이할 때 쓰는 그림이 따로 있음
+	UPROPERTY()
+	TObjectPtr<UTexture2D> EnglishFarmChart;
+
+	UPROPERTY()
+	TObjectPtr<UTexture2D> EnglishPlazaChart;
+
 	UPROPERTY()
 	TObjectPtr<UTexture2D> FarmPicture;
 

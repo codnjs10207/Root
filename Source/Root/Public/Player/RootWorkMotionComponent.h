@@ -35,6 +35,11 @@ public:
 	// 앉아 있거나 싸우는 중이라 동작을 할 수 없으면 바로 부르고, 앞의 일이 아직 끝나지 않았으면 무시함
 	static void Perform(APawn* Worker, ERootWorkMotion Motion, const FVector& Target, TFunction<void()> Action);
 
+	ERootWorkMotion GetCurrentMotion() const { return CurrentMotion; }
+
+	// 0에서 시작해 손이 닿는 순간이 HitProgress, 끝이 1. 일하지 않으면 -1
+	float GetProgress(float HitProgress) const;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:

@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "CollisionQueryParams.h"
 #include "Components/SceneComponent.h"
+#include "Core/RootGameState.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
@@ -47,7 +48,7 @@ void ARootWeatherEffect::Tick(float DeltaTime)
 	}
 
 	const FVector CameraLocation = CameraManager->GetCameraLocation();
-	SetActorLocation(CameraLocation);
+	SetActorLocation(PhotoCenter.Get(CameraLocation));
 
 	bUnderRoof = HasRoofAbove(CameraLocation);
 	Particles->SetVisibility(!bUnderRoof);
@@ -57,6 +58,37 @@ void ARootWeatherEffect::Tick(float DeltaTime)
 		Particles->Advance(DeltaTime);
 		DetailParticles->Advance(DeltaTime);
 	}
+}
+
+void ARootWeatherEffect::EnterPhoto(bool bNight)
+{
+	bInPhoto = true;
+	bPhotoNight = bNight;
+	SetTickableWhenPaused(true);
+}
+
+void ARootWeatherEffect::LeavePhoto()
+{
+	bInPhoto = false;
+	SetTickableWhenPaused(false);
+	SetPhotoArea({}, 1.0);
+}
+
+void ARootWeatherEffect::SetPhotoArea(const TOptional<FVector>& Center, double Spread)
+{
+	PhotoCenter = Center;
+	Particles->SetSpread(Spread);
+	DetailParticles->SetSpread(Spread);
+}
+
+bool ARootWeatherEffect::IsNightShown() const
+{
+	if (bInPhoto)
+	{
+		return bPhotoNight;
+	}
+	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
+	return RootGameState && RootGameState->IsNight();
 }
 
 bool ARootWeatherEffect::HasRoofAbove(const FVector& Location) const

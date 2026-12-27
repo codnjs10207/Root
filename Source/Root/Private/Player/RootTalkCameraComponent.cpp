@@ -5,6 +5,8 @@
 #include "GameFramework/Controller.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/SpringArmComponent.h"
+#include "Player/RootCharacter.h"
+#include "Player/RootViewComponent.h"
 
 namespace
 {
@@ -118,6 +120,19 @@ void URootTalkCameraComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	const bool bTalking = TalkingTo.IsValid();
+	if (IsFirstPerson())
+	{
+		if (bTalking)
+		{
+			LookAtFace(DeltaTime);
+		}
+		else
+		{
+			SetComponentTickEnabled(false);
+		}
+		return;
+	}
+
 	const float Length = bTalking ? RootTalkArmLength : DefaultLength;
 	const FVector Offset = bTalking ? FVector(0.0, -Side * RootTalkSideOffset, RootTalkHeight) : DefaultOffset;
 	SpringArm->TargetArmLength = FMath::FInterpTo(SpringArm->TargetArmLength, Length, DeltaTime, RootTalkBlendSpeed);
@@ -138,6 +153,23 @@ void URootTalkCameraComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 FVector URootTalkCameraComponent::GetFaceLocation() const
 {
 	return TalkingTo->GetActorLocation() + FVector(0.0, 0.0, FaceHeight);
+}
+
+bool URootTalkCameraComponent::IsFirstPerson() const
+{
+	const ARootCharacter* Character = Cast<ARootCharacter>(GetOwner());
+	return Character && Character->IsFirstPerson();
+}
+
+void URootTalkCameraComponent::LookAtFace(float DeltaTime)
+{
+	const ARootCharacter* Character = CastChecked<ARootCharacter>(GetOwner());
+	if (AController* Controller = Character->GetController())
+	{
+		FRotator Target = (GetFaceLocation() - Character->GetView()->GetEyeLocation()).Rotation();
+		Target.Pitch -= RootTalkFaceAngle;
+		Controller->SetControlRotation(FMath::RInterpTo(Controller->GetControlRotation(), Target, DeltaTime, RootTalkBlendSpeed));
+	}
 }
 
 void URootTalkCameraComponent::AimAtPartner(float DeltaTime)

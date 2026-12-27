@@ -74,6 +74,9 @@ private:
 	void BuildMenu(URootMenuWidget& Menu, const ARootPlayerState& User);
 	void Upgrade(const ARootPlayerState& User);
 
+	// 늘어난 크기를 반영하고 Pawn을 문 앞으로 옮김
+	void Widen(APawn* Pawn);
+
 	// 넓어질 자리에 다른 건물이 없는지 확인
 	bool HasRoomFor(const FRootGreenhouseStage& NextStage) const;
 

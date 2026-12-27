@@ -1,7 +1,6 @@
 #include "Weather/RootAuroraEffect.h"
 
 #include "Components/StaticMeshComponent.h"
-#include "Core/RootGameState.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -68,8 +67,7 @@ void ARootAuroraEffect::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
-	const ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>();
-	const bool bShown = RootGameState && RootGameState->IsNight() && !IsUnderRoof();
+	const bool bShown = IsNightShown() && !IsUnderRoof();
 	const double Time = GetWorld()->GetTimeSeconds() * RootAuroraSwaySpeed * UE_TWO_PI;
 	for (int32 Index = 0; Index < Curtains.Num(); ++Index)
 	{
@@ -78,7 +76,7 @@ void ARootAuroraEffect::Tick(float DeltaTime)
 			FRotator(0.0, RootAuroraCurtains[Index].Yaw + RootAuroraSwayAngle * FMath::Sin(Time + Index * 2.0), 0.0));
 	}
 
-	if (bShown && URootQuestComponent::FindSecret(this, RootSecret::Aurora))
+	if (bShown && !IsInPhoto() && URootQuestComponent::FindSecret(this, RootSecret::Aurora))
 	{
 		const APlayerController* Player = GetWorld()->GetFirstPlayerController();
 		ARootPlayerController::ShowMessageTo(Player ? Player->GetPawn() : nullptr,

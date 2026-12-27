@@ -22,6 +22,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WrapBox.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -35,6 +36,7 @@
 #include "Quest/RootQuestComponent.h"
 #include "UI/RootButton.h"
 #include "UI/RootCollectionWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -253,6 +255,7 @@ void URootJournalWidget::ShowTab(ETab NewTab)
 
 	Page->ClearChildren();
 	Page->ScrollToStart();
+	URootUIMotion::Play(*Page, ERootMotion::Fade);
 	switch (NewTab)
 	{
 	case ETab::Commission:
@@ -354,7 +357,7 @@ void URootJournalWidget::AddQuest(const URootQuestData& Quest, const FText& Tag,
 	}
 	Card->AddChildToVerticalBox(TitleRow);
 
-	UTextBlock* Description = URootUIStyle::CreateText(*WidgetTree, Quest.Description, 16);
+	UTextBlock* Description = URootUIStyle::CreateText(*WidgetTree, FRootKeys::Describe(Quest.Description), 16);
 	Description->SetAutoWrapText(true);
 	Card->AddChildToVerticalBox(Description)->SetPadding(FMargin(0.0f, 6.0f, 0.0f, 4.0f));
 	for (const FRootQuestObjective& Objective : Quest.Objectives)
@@ -709,14 +712,14 @@ void URootJournalWidget::ShowGuideStep(int32 Step)
 
 	if (Step >= UE_ARRAY_COUNT(Steps))
 	{
-		GuidePanel->SetVisibility(ESlateVisibility::Collapsed);
+		URootUIMotion::Show(*GuidePanel, false);
 		return;
 	}
 
 	GuideStep = Step;
 	GuideText->SetText(Steps[Step]);
 	GuideButton->SetText(Step + 1 < UE_ARRAY_COUNT(Steps) ? LOCTEXT("GuideNext", "다음") : LOCTEXT("GuideDone", "알겠습니다"));
-	GuidePanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+	URootUIMotion::Show(*GuidePanel, true, ESlateVisibility::SelfHitTestInvisible);
 
 	// 두 번째 단계부터는 의뢰 목록을 보며 설명
 	if (Step == 1)

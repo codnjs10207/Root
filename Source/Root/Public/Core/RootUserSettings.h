@@ -31,6 +31,9 @@ public:
 	float GetRenderScale() const { return ScalabilityQuality.ResolutionQuality; }
 	void SetRenderScale(float Percentage) { ScalabilityQuality.ResolutionQuality = Percentage; }
 
+	// 모니터의 해상도. 전체 화면으로 작게 바꾼 동안에도 모니터 본래의 크기
+	FIntPoint GetMonitorResolution() const;
+
 	// 고를 수 있는 해상도. 작은 것부터. 테두리 없는 창은 늘 모니터의 해상도
 	static TArray<FIntPoint> GetResolutions(EWindowMode::Type WindowMode);
 
@@ -80,6 +83,10 @@ public:
 
 	UPROPERTY(Config)
 	bool bShowMinimap = true;
+
+	// 주인공의 눈으로 봄. URootViewComponent가 읽음
+	UPROPERTY(Config)
+	bool bFirstPerson = false;
 
 	// 바꾼 키만 담음. 동작의 이름과 키의 이름이며 FRootKeys로 읽고 씀
 	UPROPERTY(Config)

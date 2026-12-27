@@ -194,6 +194,18 @@ bool URootWorkMotionComponent::Start(ERootWorkMotion Motion, const FVector& Targ
 	return true;
 }
 
+float URootWorkMotionComponent::GetProgress(float HitProgress) const
+{
+	if (CurrentMotion == ERootWorkMotion::Count || !Montage.IsValid())
+	{
+		return -1.0f;
+	}
+
+	const float HitTime = RootWorkMotions[static_cast<int32>(CurrentMotion)].HitTime;
+	return MotionTime < HitTime ? MotionTime / HitTime * HitProgress
+		: FMath::Lerp(HitProgress, 1.0f, FMath::Clamp((MotionTime - HitTime) / FMath::Max(Montage->GetPlayLength() - HitTime, 0.1f), 0.0f, 1.0f));
+}
+
 void URootWorkMotionComponent::HandleHit()
 {
 	// 일을 하다가 다음 일을 시작할 수도 있으므로 먼저 비움
@@ -230,8 +242,12 @@ void URootWorkMotionComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 			return;
 		}
 
-		const FRotator Rotation = Character.GetActorRotation();
-		Character.SetActorRotation(FRotator(0.0f, FMath::FixedTurn(Rotation.Yaw, TargetYaw, RootWorkTurnSpeed * DeltaTime), 0.0f));
+		// 1인칭에서는 몸을 돌리면 시점과 어긋나므로 보던 쪽을 그대로 봄
+		if (!Character.IsFirstPerson())
+		{
+			const FRotator Rotation = Character.GetActorRotation();
+			Character.SetActorRotation(FRotator(0.0f, FMath::FixedTurn(Rotation.Yaw, TargetYaw, RootWorkTurnSpeed * DeltaTime), 0.0f));
+		}
 	}
 
 	UpdateOilCan();

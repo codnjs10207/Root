@@ -13,6 +13,9 @@ namespace
 {
 	constexpr float RootMusicFadeTime = 2.0f;
 
+	// 화면이 어두워지는 사이에 다 줄어들 만큼 짧음
+	constexpr float RootMusicStopTime = 0.3f;
+
 	// 글을 읽는 데 거슬리지 않게 낮춘 말소리의 크기
 	constexpr float RootVoiceVolume = 0.6f;
 
@@ -27,7 +30,7 @@ namespace
 		TEXT("BirdSong"), TEXT("BirdFly"), TEXT("Sip"), TEXT("Bite"), TEXT("Paper"), TEXT("Radio"),
 		TEXT("TitanVoice"), TEXT("MemoryChime"), TEXT("Pickup"), TEXT("Land"), TEXT("Portal"),
 		TEXT("WindowClose"), TEXT("Hover"), TEXT("CoinRoll"), TEXT("QuestDone"), TEXT("LevelUp"), TEXT("Notice"),
-		TEXT("SlotSelect"), TEXT("Heart"), TEXT("FootstepWood")
+		TEXT("SlotSelect"), TEXT("Heart"), TEXT("FootstepWood"), TEXT("Shutter")
 	};
 	static_assert(UE_ARRAY_COUNT(RootSoundNames) == static_cast<int32>(ERootSound::Count));
 
@@ -211,6 +214,18 @@ void URootAudioSubsystem::SetMusic(ERootMusic NewMusic)
 	{
 		MusicPlayer->SetVolumeMultiplier(GetMusicVolume());
 		MusicPlayer->FadeIn(RootMusicFadeTime);
+	}
+}
+
+void URootAudioSubsystem::StopMusic()
+{
+	StopPerformance();
+	CurrentMusic = ERootMusic::None;
+	if (MusicPlayer)
+	{
+		MusicPlayer->bAutoDestroy = true;
+		MusicPlayer->FadeOut(RootMusicStopTime, 0.0f);
+		MusicPlayer = nullptr;
 	}
 }
 

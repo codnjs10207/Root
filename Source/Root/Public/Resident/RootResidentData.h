@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "Festival/RootFestival.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Quest/RootQuestData.h"
@@ -192,7 +192,7 @@ struct FRootFavor
 
 // 광장의 주민 한 명의 고정 정보. BP_RootGameMode의 Residents에 등록
 UCLASS(BlueprintType)
-class ROOT_API URootResidentData : public UPrimaryDataAsset
+class ROOT_API URootResidentData : public URootDataAsset
 {
 	GENERATED_BODY()
 

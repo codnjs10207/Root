@@ -5,9 +5,12 @@
 #include "Components/Image.h"
 #include "Components/Overlay.h"
 #include "Components/OverlaySlot.h"
+#include "Components/ScaleBox.h"
+#include "Components/ScaleBoxSlot.h"
 #include "Components/SizeBox.h"
 #include "Components/TextBlock.h"
 #include "Components/UniformGridPanel.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Engine/Texture2D.h"
 #include "InputCoreTypes.h"
@@ -57,10 +60,16 @@ void URootItemTileWidget::NativeOnInitialized()
 	URootUIStyle::ApplyTitle(*CornerText);
 	// 거친 붓으로는 작은 숫자가 읽히지 않음
 	URootUIStyle::ApplyText(*CornerText);
-	UOverlaySlot* CornerSlot = Layers->AddChildToOverlay(CornerText);
-	CornerSlot->SetHorizontalAlignment(HAlign_Left);
+
+	// '오른쪽 화살표'처럼 긴 키 이름은 칸에 맞게 줄임
+	UScaleBox* CornerBox = WidgetTree->ConstructWidget<UScaleBox>();
+	CornerBox->SetStretch(EStretch::ScaleToFitX);
+	CornerBox->SetStretchDirection(EStretchDirection::DownOnly);
+	CastChecked<UScaleBoxSlot>(CornerBox->AddChild(CornerText))->SetHorizontalAlignment(HAlign_Left);
+	UOverlaySlot* CornerSlot = Layers->AddChildToOverlay(CornerBox);
+	CornerSlot->SetHorizontalAlignment(HAlign_Fill);
 	CornerSlot->SetVerticalAlignment(VAlign_Top);
-	CornerSlot->SetPadding(FMargin(9.0f, 5.0f, 0.0f, 0.0f));
+	CornerSlot->SetPadding(FMargin(9.0f, 5.0f, 9.0f, 0.0f));
 
 	SetVisibility(ESlateVisibility::Visible);
 	SetStack(FRootItemStack());
@@ -89,7 +98,7 @@ void URootItemTileWidget::SetStack(const FRootItemStack& NewStack)
 	}
 	else if (!bSameItem)
 	{
-		SetToolTip(bEmpty ? nullptr : URootUIStyle::CreateToolTip(*WidgetTree, Stack.Item->DisplayName, Stack.Item->Description));
+		SetToolTip(bEmpty ? nullptr : URootUIStyle::CreateToolTip(*WidgetTree, Stack.Item->DisplayName, FRootKeys::Describe(Stack.Item->Description)));
 	}
 }
 
@@ -137,7 +146,8 @@ void URootItemTileWidget::SetCornerText(const FText& Text)
 
 void URootItemTileWidget::SetHighlighted(bool bHighlighted)
 {
-	SetColorAndOpacity(bHighlighted ? FLinearColor(1.6f, 1.45f, 1.1f) : FLinearColor::White);
+	// 1보다 밝은 색은 화면에서 잘리므로, 고르지 않은 칸을 어둡게 함
+	SetColorAndOpacity(bHighlighted ? FLinearColor::White : FLinearColor(0.45f, 0.45f, 0.5f));
 }
 
 FReply URootItemTileWidget::NativeOnMouseButtonDoubleClick(const FGeometry& InGeometry, const FPointerEvent& InMouseEvent)

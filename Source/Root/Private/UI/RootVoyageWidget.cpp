@@ -16,6 +16,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameState.h"
+#include "Core/RootLanguage.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Festival/RootFestival.h"
@@ -43,10 +44,14 @@ URootVoyageWidget::URootVoyageWidget(const FObjectInitializer& ObjectInitializer
 {
 	static ConstructorHelpers::FObjectFinder<UTexture2D> FarmChartFinder(TEXT("/Game/Root/Art/UI/T_UI_ChartFromFarm"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PlazaChartFinder(TEXT("/Game/Root/Art/UI/T_UI_ChartFromPlaza"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> EnglishFarmChartFinder(TEXT("/Game/Root/Art/UI/T_UI_ChartFromFarm_EN"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> EnglishPlazaChartFinder(TEXT("/Game/Root/Art/UI/T_UI_ChartFromPlaza_EN"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> FarmPictureFinder(TEXT("/Game/Root/Art/UI/T_UI_PlaceFarm"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PlazaPictureFinder(TEXT("/Game/Root/Art/UI/T_UI_PlacePlaza"));
 	FarmChart = FarmChartFinder.Object;
 	PlazaChart = PlazaChartFinder.Object;
+	EnglishFarmChart = EnglishFarmChartFinder.Object;
+	EnglishPlazaChart = EnglishPlazaChartFinder.Object;
 	FarmPicture = FarmPictureFinder.Object;
 	PlazaPicture = PlazaPictureFinder.Object;
 	for (const TCHAR* Name : {TEXT("Lantern"), TEXT("Race"), TEXT("Harvest"), TEXT("Ball")})
@@ -108,7 +113,10 @@ void URootVoyageWidget::NativeConstruct()
 
 	if (Dock.IsValid())
 	{
-		UTexture2D* ChartTexture = Dock->GetPlace() == ERootSkyPlace::Farm ? FarmChart : PlazaChart;
+		const bool bEnglish = FRootLanguage::IsEnglish();
+		UTexture2D* ChartTexture = Dock->GetPlace() == ERootSkyPlace::Farm
+			? (bEnglish ? EnglishFarmChart : FarmChart)
+			: (bEnglish ? EnglishPlazaChart : PlazaChart);
 		if (ChartTexture)
 		{
 			Chart->SetBrushFromTexture(ChartTexture);

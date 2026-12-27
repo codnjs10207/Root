@@ -52,19 +52,37 @@ void ARootCloudSea::OnConstruction(const FTransform& Transform)
 	}
 }
 
-void ARootCloudSea::MatchSun(const FVector& ToSun, const FLinearColor& LightColor)
+UMaterialInstanceDynamic* ARootCloudSea::GetMaterial()
 {
 	if (!Material)
 	{
 		Material = Dome->CreateDynamicMaterialInstance(0);
 	}
-	if (!Material)
+	return Material;
+}
+
+void ARootCloudSea::SetCloudHeight(float Height)
+{
+	if (GetMaterial())
+	{
+		Material->SetScalarParameterValue(TEXT("Bottom"), Height);
+	}
+}
+
+void ARootCloudSea::MatchSun(const FVector& ToSun, const FLinearColor& LightColor)
+{
+	SetLight(ToSun, LightColor * SunScale, LightColor * ShadeColor, LightColor * HazeColor);
+}
+
+void ARootCloudSea::SetLight(const FVector& ToSun, const FLinearColor& Light, const FLinearColor& Shade, const FLinearColor& Haze)
+{
+	if (!GetMaterial())
 	{
 		return;
 	}
 
 	Material->SetVectorParameterValue(TEXT("ToSun"), FLinearColor(ToSun.X, ToSun.Y, ToSun.Z));
-	Material->SetVectorParameterValue(TEXT("SunColor"), LightColor * SunScale);
-	Material->SetVectorParameterValue(TEXT("ShadeColor"), LightColor * ShadeColor);
-	Material->SetVectorParameterValue(TEXT("HazeColor"), LightColor * HazeColor);
+	Material->SetVectorParameterValue(TEXT("SunColor"), Light);
+	Material->SetVectorParameterValue(TEXT("ShadeColor"), Shade);
+	Material->SetVectorParameterValue(TEXT("HazeColor"), Haze);
 }

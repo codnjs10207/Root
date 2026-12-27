@@ -5,6 +5,7 @@
 #include "CollisionShape.h"
 #include "Components/MeshComponent.h"
 #include "Effect/RootEmitterComponent.h"
+#include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
@@ -12,6 +13,8 @@
 #include "Leisure/RootSeat.h"
 #include "Materials/MaterialInterface.h"
 #include "Pet/RootPet.h"
+#include "Player/RootCharacter.h"
+#include "Player/RootViewComponent.h"
 #include "TimerManager.h"
 
 namespace
@@ -24,6 +27,13 @@ namespace
 
 	// 문이나 의자를 똑바로 보고 있다고 치는 최소 내적. 좌우 약 25도
 	constexpr float RootLookingDot = 0.9f;
+
+	// 1인칭에서 눈높이에서 내려다보는 만큼 더 멀리 봄
+	constexpr float RootAimedExtraReach = 40.0f;
+	constexpr float RootAimedRadius = 14.0f;
+
+	// 1인칭에서 점이 가리키는 것이 없을 때는 이만큼 정면에 있는 것만 고름. 좌우 약 45도
+	constexpr float RootAimedMinDot = 0.7f;
 }
 
 URootInteractionComponent::URootInteractionComponent()
@@ -108,9 +118,50 @@ void URootInteractionComponent::SetOverlay(const AActor* Target, UMaterialInterf
 	}
 }
 
+AActor* URootInteractionComponent::FindAimedTarget(const ARootCharacter& Character) const
+{
+	const FVector Eye = Character.GetView()->GetEyeLocation();
+	const FVector End = Eye + Character.GetView()->GetEyeDirection() * (InteractionRadius + RootAimedExtraReach);
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootAimedTarget), false, &Character);
+
+	// 작물이나 떨어진 아이템처럼 작은 것은 점에서 조금 벗어나도 고름
+	for (const float Radius : { 0.0f, RootAimedRadius })
+	{
+		TArray<FHitResult> Hits;
+		if (Radius > 0.0f)
+		{
+			GetWorld()->SweepMultiByChannel(Hits, Eye, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), QueryParams);
+		}
+		else
+		{
+			GetWorld()->LineTraceMultiByChannel(Hits, Eye, End, ECC_Visibility, QueryParams);
+		}
+		for (const FHitResult& Hit : Hits)
+		{
+			const IRootInteractable* Interactable = Cast<IRootInteractable>(Hit.GetActor());
+			if (Interactable && Interactable->CanInteract(&Character))
+			{
+				return Hit.GetActor();
+			}
+		}
+	}
+	return nullptr;
+}
+
 AActor* URootInteractionComponent::FindBestTarget(const APawn* Pawn) const
 {
 	const FVector Origin = Pawn->GetActorLocation();
+
+	// 1인칭에서는 화면 가운데의 점이 가리키는 것이 먼저
+	const ARootCharacter* Character = Cast<ARootCharacter>(Pawn);
+	const bool bFirstPerson = Character && Character->IsFirstPerson();
+	if (bFirstPerson)
+	{
+		if (AActor* Aimed = FindAimedTarget(*Character))
+		{
+			return Aimed;
+		}
+	}
 
 	TArray<FOverlapResult> Overlaps;
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootInteraction), false, Pawn);
@@ -137,7 +188,7 @@ AActor* URootInteractionComponent::FindBestTarget(const APawn* Pawn) const
 		const float Distance = static_cast<float>(ToCandidate.Size2D());
 		const float ViewDot = static_cast<float>(ViewDirection | ToCandidate.GetSafeNormal2D());
 		const float FacingDot = Distance < RootIgnoreFacingDistance ? 1.0f : ViewDot;
-		if (FacingDot < MinFacingDot)
+		if (FacingDot < (bFirstPerson ? RootAimedMinDot : MinFacingDot))
 		{
 			continue;
 		}

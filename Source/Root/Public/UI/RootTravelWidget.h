@@ -9,7 +9,7 @@ class UProgressBar;
 class UTextBlock;
 class UTexture2D;
 
-// 하늘선으로 이동하는 동안의 화면. 로딩 바가 다 차면 어두워지고 OnArrived를 부름
+// 하늘선으로 이동하는 동안의 화면. 로딩 바가 다 차면 OnArrived를 부름
 UCLASS()
 class ROOT_API URootTravelWidget : public UUserWidget
 {
@@ -47,13 +47,8 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UImage> Ship;
 
-	// 다 도착하면 화면을 덮는 검은 판
-	UPROPERTY(Transient)
-	TObjectPtr<UImage> Curtain;
-
 	TFunction<bool()> IsReady;
 	TFunction<void()> OnArrived;
 	float ElapsedTime = 0.0f;
-	float CurtainTime = 0.0f;
 	bool bFilled = false;
 };

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "RootQuestData.generated.h"
 
@@ -99,7 +99,7 @@ struct FRootQuestObjective
 
 // 퀘스트 하나의 고정 정보. BP_RootGameMode의 MainQuests에 순서대로 등록
 UCLASS(BlueprintType)
-class ROOT_API URootQuestData : public UPrimaryDataAsset
+class ROOT_API URootQuestData : public URootDataAsset
 {
 	GENERATED_BODY()
 

@@ -46,4 +46,8 @@ protected:
 	// 주인공의 움직임을 정하는 마네킹 뼈대의 동작
 	UPROPERTY(EditDefaultsOnly, Category = "Mirror")
 	TObjectPtr<UAnimSequenceBase> PoseAnimation;
+
+private:
+	// 창을 닫은 뒤 숨겨 둔 가구를 다시 보이게 할 때를 기다림
+	FTimerHandle HiddenTimer;
 };

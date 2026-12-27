@@ -5,6 +5,7 @@
 #include "Save/RootSaveSlots.h"
 #include "RootSavesWidget.generated.h"
 
+class ARootPlayerController;
 class UEditableText;
 class UHorizontalBox;
 class URootButton;
@@ -54,6 +55,9 @@ private:
 	UHorizontalBox* AddButtonLine();
 	UTextBlock* AddNote(const FText& Text);
 	void FocusLater(UWidget& Target);
+
+	// 화면이 어두워지면 이 창을 치우고 게임을 시작
+	void StartInDark(TFunction<void(ARootPlayerController&)> Start);
 	void Close();
 
 	TArray<UTexture2D*> TakePortraits(const TArray<FRootSaveSummary>& Saves) const;

@@ -3,7 +3,6 @@
 #include "Achievement/RootAchievements.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/AnimSequenceBase.h"
-#include "Camera/PlayerCameraManager.h"
 #include "Combat/RootCombatComponent.h"
 #include "Combat/RootEquipmentComponent.h"
 #include "Components/CapsuleComponent.h"
@@ -14,11 +13,13 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootViewComponent.h"
 #include "Resident/RootAffinityComponent.h"
 #include "Resident/RootResident.h"
 #include "Resident/RootResidentData.h"
 #include "UI/RootDialogueWidget.h"
 #include "UI/RootMenuWidget.h"
+#include "UI/RootScreenTransition.h"
 
 #define LOCTEXT_NAMESPACE "RootDanceFloor"
 
@@ -27,7 +28,7 @@ namespace
 	const FName RootDanceSlot(TEXT("DefaultSlot"));
 	constexpr float RootDanceBlendTime = 0.3f;
 	constexpr int32 RootDanceLoopCount = 100000;
-	constexpr float RootDanceFadeTime = 0.8f;
+	constexpr float RootDanceBrightenTime = 0.8f;
 
 	// 1초에 도는 각도
 	constexpr double RootDanceTurnSpeed = 24.0;
@@ -129,8 +130,25 @@ void ARootDanceFloor::Invite(ARootCharacter& Visitor, ARootResident& Resident)
 		return;
 	}
 
-	// 화면이 밝아지는 사이에 두 사람이 무도회장에서 마주 섬
-	PlayerController->PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootDanceFadeTime, FLinearColor::Black);
+	URootScreenTransition::Play(*this, [WeakThis = TWeakObjectPtr<ARootDanceFloor>(this),
+		WeakVisitor = TWeakObjectPtr<ARootCharacter>(&Visitor), WeakResident = TWeakObjectPtr<ARootResident>(&Resident)]()
+	{
+		if (WeakThis.IsValid() && WeakVisitor.IsValid() && WeakResident.IsValid())
+		{
+			WeakThis->MeetPartner(*WeakVisitor, *WeakResident);
+		}
+	}, RootDanceBrightenTime);
+}
+
+void ARootDanceFloor::MeetPartner(ARootCharacter& Visitor, ARootResident& Resident)
+{
+	// 어두워지는 사이에 자정이 지나 주민이 돌아갔을 수 있음
+	ARootPlayerController* PlayerController = Cast<ARootPlayerController>(Visitor.GetController());
+	if (!PlayerController || !Resident.CanDance())
+	{
+		return;
+	}
+
 	const FVector Center = GetCenter(PlayerOffset);
 	const FVector Side(RootDanceTalkDistance * 0.5, 0.0, 0.0);
 	Resident.SetDancing(false);
@@ -184,6 +202,8 @@ void ARootDanceFloor::HoldPlayer(ARootCharacter& Visitor, bool bHold) const
 		Movement->SetMovementMode(MOVE_Walking);
 		Visitor.EnableInput(PlayerController);
 	}
+	// 춤추는 두 사람이 다 보이도록 1인칭이어도 물러나서 봄
+	Visitor.GetView()->ShowWholeBody(bHold);
 	Movement->SetComponentTickEnabled(!bHold);
 	Visitor.SetActorEnableCollision(!bHold);
 	if (URootEquipmentComponent* Equipment = Visitor.FindComponentByClass<URootEquipmentComponent>())

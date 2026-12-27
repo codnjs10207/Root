@@ -7,7 +7,7 @@
 class URootArmoryComponent;
 class URootItemTileWidget;
 
-// 1~4 키로 고르는 무기 퀵슬롯. 화면 아래와 가방 창에서 함께 씀
+// 무기 바꾸기 키로 고르는 무기 퀵슬롯. 화면 아래와 가방 창에서 함께 씀
 UCLASS()
 class ROOT_API URootQuickSlotWidget : public UUserWidget
 {
@@ -20,10 +20,12 @@ protected:
 
 private:
 	URootArmoryComponent* GetArmory() const;
+	void RefreshKeys();
 	void Refresh();
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<URootItemTileWidget>> Tiles;
 
-	int32 ShownSlot = INDEX_NONE;
+	// 켜진 칸. 무기를 넣었으면 INDEX_NONE
+	TOptional<int32> ShownSlot;
 };

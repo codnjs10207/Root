@@ -170,12 +170,6 @@ FText URootQuestComponent::DescribeObjectives(const URootQuestData& Quest) const
 	return FText::Join(INVTEXT("\n"), Lines);
 }
 
-FText URootQuestComponent::GetTrackerText() const
-{
-	const URootQuestData* Quest = GetCurrentQuest();
-	return Quest ? FText::Format(INVTEXT("{0}\n{1}"), Quest->Title, DescribeObjectives(*Quest)) : FText::GetEmpty();
-}
-
 void URootQuestComponent::UpdateQuests()
 {
 	if (!bStarted)

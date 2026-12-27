@@ -19,6 +19,7 @@
 #include "Components/VerticalBoxSlot.h"
 #include "Core/RootGameMode.h"
 #include "Core/RootGameState.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Dungeon/RootPowerLine.h"
 #include "Engine/Texture2D.h"
@@ -30,8 +31,10 @@
 #include "Quest/RootCommissionComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Quest/RootQuestData.h"
+#include "UI/RootAlbumWidget.h"
 #include "UI/RootButton.h"
 #include "UI/RootForecastMapWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Weather/RootWeatherData.h"
@@ -41,8 +44,8 @@
 namespace
 {
 	const FVector2D RootCommunicatorSize(1500.0, 880.0);
-	constexpr float RootTabIconSize = 66.0f;
-	constexpr float RootTabLockSize = 30.0f;
+	constexpr float RootTabIconSize = 48.0f;
+	constexpr float RootTabLockSize = 24.0f;
 	constexpr float RootTabWidth = 150.0f;
 	constexpr float RootForecastMapHeight = 360.0f;
 	constexpr int32 RootQuestColumns = 6;
@@ -174,10 +177,12 @@ URootCommunicatorWidget::URootCommunicatorWidget(const FObjectInitializer& Objec
 	static ConstructorHelpers::FObjectFinder<UTexture2D> ForecastFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Forecast"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> CommissionFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Commission"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> QuestFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Quest"));
+	static ConstructorHelpers::FObjectFinder<UTexture2D> AlbumFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Album"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> CabinFinder(TEXT("/Game/Root/Art/Icons/T_Icon_CabinUpgrade"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SettlementFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Settlement"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> LockFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Lock"));
-	TabTextures = { ForecastFinder.Object, CommissionFinder.Object, QuestFinder.Object, CabinFinder.Object, SettlementFinder.Object };
+	TabTextures = { ForecastFinder.Object, CommissionFinder.Object, QuestFinder.Object, AlbumFinder.Object, CabinFinder.Object,
+		SettlementFinder.Object };
 	LockTexture = LockFinder.Object;
 	SetIsFocusable(true);
 }
@@ -240,7 +245,7 @@ void URootCommunicatorWidget::NativeOnInitialized()
 	const FText TabNames[] =
 	{
 		LOCTEXT("ForecastTab", "내일 날씨"), LOCTEXT("CommissionTab", "받은 의뢰"), LOCTEXT("QuestTab", "퀘스트"),
-		LOCTEXT("CabinTab", "집 증축"), LOCTEXT("SettlementTab", "지역 정착")
+		LOCTEXT("AlbumTab", "사진 앨범"), LOCTEXT("CabinTab", "집 증축"), LOCTEXT("SettlementTab", "지역 정착")
 	};
 	static_assert(UE_ARRAY_COUNT(TabNames) == static_cast<int32>(ETab::Count));
 	for (int32 Index = 0; Index < static_cast<int32>(ETab::Count); ++Index)
@@ -250,9 +255,9 @@ void URootCommunicatorWidget::NativeOnInitialized()
 			->SetHorizontalAlignment(HAlign_Center);
 		UVerticalBoxSlot* NameSlot = TabContent->AddChildToVerticalBox(URootUIStyle::CreateText(*WidgetTree, TabNames[Index], 17));
 		NameSlot->SetHorizontalAlignment(HAlign_Center);
-		NameSlot->SetPadding(FMargin(0.0f, 8.0f, 0.0f, 0.0f));
+		NameSlot->SetPadding(FMargin(0.0f, 5.0f, 0.0f, 0.0f));
 
-		URootButton* Button = URootButton::CreateWithContent(*WidgetTree, *TabContent, FMargin(10.0f, 10.0f), [this, Index]()
+		URootButton* Button = URootButton::CreateWithContent(*WidgetTree, *TabContent, FMargin(3.0f, 10.0f), [this, Index]()
 		{
 			ShowTab(static_cast<ETab>(Index));
 		});
@@ -325,6 +330,11 @@ void URootCommunicatorWidget::StepTab(int32 Step)
 
 void URootCommunicatorWidget::ShowTab(ETab NewTab)
 {
+	// 같은 탭의 내용만 새로 쓸 때는 깜빡이지 않게 함
+	if (CurrentTab != NewTab)
+	{
+		URootUIMotion::Play(*Page, ERootMotion::Fade);
+	}
 	CurrentTab = NewTab;
 	for (int32 Index = 0; Index < TabButtons.Num(); ++Index)
 	{
@@ -342,6 +352,9 @@ void URootCommunicatorWidget::ShowTab(ETab NewTab)
 		break;
 	case ETab::Quest:
 		ShowQuests();
+		break;
+	case ETab::Album:
+		ShowAlbum();
 		break;
 	case ETab::Cabin:
 		ShowCabin();
@@ -513,7 +526,7 @@ void URootCommunicatorWidget::ShowQuests()
 		UVerticalBox* Texts = WidgetTree->ConstructWidget<UVerticalBox>();
 		Texts->AddChildToVerticalBox(CreateScreenText(*WidgetTree,
 			FText::Format(LOCTEXT("CurrentQuest", "진행 중: {0}"), Current->Title), 20, RootScreenGold));
-		UTextBlock* Description = CreateScreenText(*WidgetTree, Current->Description, 16);
+		UTextBlock* Description = CreateScreenText(*WidgetTree, FRootKeys::Describe(Current->Description), 16);
 		Description->SetAutoWrapText(true);
 		Texts->AddChildToVerticalBox(Description)->SetPadding(FMargin(0.0f, 6.0f));
 		Texts->AddChildToVerticalBox(CreateScreenText(*WidgetTree, Quests->DescribeObjectives(*Current), 16, RootScreenDim));
@@ -558,6 +571,14 @@ UWidget* URootCommunicatorWidget::CreateQuestTile(int32 QuestIndex)
 	TileBox->SetHeightOverride(RootQuestTileHeight);
 	TileBox->SetContent(Tile);
 	return TileBox;
+}
+
+void URootCommunicatorWidget::ShowAlbum()
+{
+	AddTitle(LOCTEXT("AlbumTitle", "사진 앨범"),
+		FRootKeys::Describe(LOCTEXT("AlbumNote", "{Photo} 키로 사진 모드, {Shot} 키로 화면 그대로 찍기")));
+	Page->AddChildToVerticalBox(CreateWidget<URootAlbumWidget>(this, URootAlbumWidget::StaticClass()))
+		->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 }
 
 void URootCommunicatorWidget::ShowCabin()
@@ -637,25 +658,33 @@ void URootCommunicatorWidget::ShowSettlement()
 		: LOCTEXT("Walking", "거신이 걷는 중"));
 	AddNote(LOCTEXT("SettlementHelp", "지역을 고르면 거신이 내일 도착해 머무르고, 주로 그 지역의 날씨가 나타납니다. 언제든 다시 걷게 할 수 있습니다."));
 
-	Page->AddChildToVerticalBox(CreateRegionRow(nullptr))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+	UVerticalBox* Regions = WidgetTree->ConstructWidget<UVerticalBox>();
+	const FMargin RowPadding(0.0f, 0.0f, 12.0f, 12.0f);
+	Regions->AddChildToVerticalBox(CreateRegionRow(nullptr))->SetPadding(RowPadding);
 	for (URootWeatherData* Region : GameMode->GetWeatherPool())
 	{
 		if (Region)
 		{
-			Page->AddChildToVerticalBox(CreateRegionRow(Region))->SetPadding(FMargin(0.0f, 0.0f, 0.0f, 12.0f));
+			Regions->AddChildToVerticalBox(CreateRegionRow(Region))->SetPadding(RowPadding);
 		}
 	}
+	UScrollBox* Scroll = WidgetTree->ConstructWidget<UScrollBox>();
+	URootUIStyle::ApplyScrollBar(*Scroll, 0.0f);
+	Scroll->AddChild(Regions);
+	Page->AddChildToVerticalBox(Scroll)->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
 
 	if (bSettled)
 	{
-		Page->AddChildToVerticalBox(URootButton::Create(*WidgetTree, LOCTEXT("Depart", "다시 걷기"), 20, [this]()
+		UVerticalBoxSlot* DepartSlot = Page->AddChildToVerticalBox(URootButton::Create(*WidgetTree, LOCTEXT("Depart", "다시 걷기"), 20, [this]()
 		{
 			if (ARootGameMode* CurrentGameMode = GetWorld()->GetAuthGameMode<ARootGameMode>())
 			{
 				CurrentGameMode->Depart();
 			}
 			ShowTab(ETab::Settlement);
-		}))->SetHorizontalAlignment(HAlign_Right);
+		}));
+		DepartSlot->SetPadding(FMargin(0.0f, 14.0f, 0.0f, 0.0f));
+		DepartSlot->SetHorizontalAlignment(HAlign_Right);
 	}
 }
 

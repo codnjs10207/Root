@@ -22,6 +22,7 @@
 #include "Player/RootPlayerController.h"
 #include "Resident/RootAffinityComponent.h"
 #include "UI/RootButton.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 
 #define LOCTEXT_NAMESPACE "RootProjectorWidget"
@@ -231,6 +232,7 @@ void URootProjectorWidget::ShowLine()
 		URootResidentData::GetFaceUV(Speaking == INDEX_NONE ? ERootFace::Normal : Lines[Speaking].Face), RootProjectorFaceSize);
 	NameText->SetText(Line.bNarration ? FText::GetEmpty() : Star->DisplayName);
 	LineText->SetText(Line.Text);
+	URootUIMotion::Play(*LineText, ERootMotion::Fade);
 	CountText->SetText(FText::Format(INVTEXT("{0} / {1}"), FText::AsNumber(LineIndex + 1), FText::AsNumber(Lines.Num())));
 }
 

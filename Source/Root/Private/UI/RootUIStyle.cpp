@@ -106,7 +106,6 @@ URootUIStyle::URootUIStyle()
 	static ConstructorHelpers::FObjectFinder<UFontFace> FontFinder(TEXT("/Game/Root/Art/Fonts/RootBody"));
 	static ConstructorHelpers::FObjectFinder<UFontFace> TitleFontFinder(TEXT("/Game/Root/Art/Fonts/RootTitle"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> WindowFinder(TEXT("/Game/Root/Art/UI/T_UI_Window"));
-	static ConstructorHelpers::FObjectFinder<UTexture2D> PlateFinder(TEXT("/Game/Root/Art/UI/T_UI_Plate"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SmallPlateFinder(TEXT("/Game/Root/Art/UI/T_UI_PlateSmall"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> SlotFinder(TEXT("/Game/Root/Art/UI/T_UI_Slot"));
 	static ConstructorHelpers::FObjectFinder<UTexture2D> ButtonFinder(TEXT("/Game/Root/Art/UI/T_UI_Button"));
@@ -121,7 +120,6 @@ URootUIStyle::URootUIStyle()
 	FontFace = FontFinder.Object;
 	TitleFontFace = TitleFontFinder.Object;
 	WindowTexture = WindowFinder.Object;
-	PlateTexture = PlateFinder.Object;
 	SmallPlateTexture = SmallPlateFinder.Object;
 	SlotTexture = SlotFinder.Object;
 	ButtonTexture = ButtonFinder.Object;
@@ -542,20 +540,6 @@ UWidget& URootUIStyle::GetPlate(UWidget& Content)
 {
 	UBorder* Plate = Cast<UBorder>(Content.GetParent());
 	return Plate ? *Plate : Content;
-}
-
-void URootUIStyle::AddPlateBehind(UWidgetTree& WidgetTree, UCanvasPanel& Canvas, const FVector2D& Position, const FVector2D& Size)
-{
-	const URootUIStyle* Style = GetDefault<URootUIStyle>();
-	if (!Style->PlateTexture)
-	{
-		return;
-	}
-
-	const UImage* Backdrop = AddBackdrop(WidgetTree, Canvas, MakePlateBrush(Style->PlateTexture), -1);
-	UCanvasPanelSlot* CanvasSlot = CastChecked<UCanvasPanelSlot>(Backdrop->Slot);
-	CanvasSlot->SetPosition(Position);
-	CanvasSlot->SetSize(Size);
 }
 
 void URootUIStyle::AddStoryWindow(UWidgetTree& WidgetTree, UCanvasPanel& Canvas)

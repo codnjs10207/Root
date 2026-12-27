@@ -97,9 +97,6 @@ public:
 	// 모든 플레이어에게 보상을 주고 끝났다고 알림
 	void GiveReward(const URootQuestData& Quest) const;
 
-	// HUD에 띄울 제목과 할 일. 진행 중인 퀘스트가 없으면 빈 문장
-	FText GetTrackerText() const;
-
 	const FRootQuestState& GetState() const { return State; }
 	void RestoreState(const FRootQuestState& SavedState) { State = SavedState; }
 

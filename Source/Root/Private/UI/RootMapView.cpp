@@ -378,14 +378,14 @@ void URootMapView::AddActorPin(const AActor& Actor)
 		}
 		if (Data->IsFurniture())
 		{
-			AddPin(ERootMapPinType::Decoration, Location, Data->DisplayName, Data->Icon, false);
+			AddPin(ERootMapPinType::Decoration, Location, Data->DisplayName, Data->GetIcon(), false);
 			return;
 		}
 
 		const bool bContainer = Building->IsA<ARootStorageBox>() || Building->IsA<ARootTreasureChest>();
 		const ARootGreenhouse* Greenhouse = Cast<ARootGreenhouse>(Building);
 		FRootMapPin& Pin = AddPin(bContainer ? ERootMapPinType::Item : ERootMapPinType::Facility, Location, Data->DisplayName,
-			Data->Icon, Greenhouse != nullptr);
+			Data->GetIcon(), Greenhouse != nullptr);
 		if (Greenhouse)
 		{
 			Pin.Name = FText::Format(LOCTEXT("GreenhouseStage", "{0} {1}단계"), Data->DisplayName, Greenhouse->GetSavedStage() + 1);

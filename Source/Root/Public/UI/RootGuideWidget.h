@@ -24,7 +24,6 @@ public:
 	URootGuideWidget(const FObjectInitializer& ObjectInitializer);
 
 	void ToggleControls();
-	bool IsShowingControls() const;
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -76,4 +75,7 @@ private:
 
 	// 농사를 배우는 동안 켜 둔 조작 목록을 한 번만 끄기 위한 것
 	bool bFarmControls = false;
+
+	// 조작 목록을 켜 두었는지. 창이 열린 동안에는 켜 두었어도 숨음
+	bool bShowControls = false;
 };

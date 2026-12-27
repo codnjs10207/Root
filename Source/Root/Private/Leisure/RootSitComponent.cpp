@@ -14,11 +14,12 @@
 #include "DayCycle/RootBatteryComponent.h"
 #include "Engine/World.h"
 #include "GameFramework/CharacterMovementComponent.h"
-#include "GameFramework/SpringArmComponent.h"
+#include "GameFramework/Controller.h"
 #include "Leisure/RootSeat.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerBody.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootViewComponent.h"
 #include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -36,14 +37,6 @@ namespace
 
 	// 벤치의 충돌이 허리까지 감싸므로, 카메라가 몸속으로 끌려오지 않게 기준을 머리 높이로 올림
 	constexpr double RootSitCameraHeight = 35.0;
-
-	void SetCameraHeight(const ARootCharacter& Character, double Height)
-	{
-		if (USpringArmComponent* SpringArm = Character.FindComponentByClass<USpringArmComponent>())
-		{
-			SpringArm->TargetOffset.Z = Height;
-		}
-	}
 
 	UAnimSequenceBase* FindPlayerAnimation(const TCHAR* Name)
 	{
@@ -100,11 +93,18 @@ void URootSitComponent::Sit(ARootSeat& NewSeat)
 	Character.SetActorLocationAndRotation(NewSeat.GetActorLocation() + FVector(0.0, 0.0, HalfHeight - SitHeight),
 		FRotator(0.0, NewSeat.GetActorRotation().Yaw, 0.0), false, nullptr, ETeleportType::TeleportPhysics);
 
+	// 1인칭에서는 의자를 보며 다가오므로, 등받이를 돌아보지 않게 앉은 몸과 같은 쪽을 봄
+	AController* Controller = Character.GetController();
+	if (Controller && Character.IsFirstPerson())
+	{
+		Controller->SetControlRotation(Character.GetActorRotation());
+	}
+
 	if (URootEquipmentComponent* Equipment = Character.FindComponentByClass<URootEquipmentComponent>())
 	{
 		Equipment->SetEquipmentVisible(false);
 	}
-	SetCameraHeight(Character, RootSitCameraHeight);
+	Character.GetView()->SetCameraHeight(RootSitCameraHeight);
 	if (HeldMesh)
 	{
 		// 마실 때 찻잔의 손잡이가 얼굴을 파고들지 않게 오른손 쪽으로 돌림
@@ -147,7 +147,7 @@ void URootSitComponent::EndSitting()
 		FinishConsume();
 	}
 
-	SetCameraHeight(Character, 0.0);
+	Character.GetView()->SetCameraHeight(0.0);
 	Character.SetActorEnableCollision(true);
 	Character.GetCharacterMovement()->SetComponentTickEnabled(true);
 	Character.GetCharacterMovement()->SetMovementMode(MOVE_Walking);
@@ -231,6 +231,16 @@ void URootSitComponent::Consume()
 	const float Duration = DrinkAnimation->GetPlayLength() - RootSitBlendTime;
 	PlaySeated(DrinkAnimation, Duration);
 	Timers.SetTimer(ConsumeTimer, this, &URootSitComponent::FinishConsume, Duration, false);
+}
+
+float URootSitComponent::GetConsumeProgress() const
+{
+	const FTimerManager& Timers = GetWorld()->GetTimerManager();
+	if (!Timers.IsTimerActive(ConsumeTimer))
+	{
+		return -1.0f;
+	}
+	return FMath::Clamp(Timers.GetTimerElapsed(ConsumeTimer) / FMath::Max(Timers.GetTimerRate(ConsumeTimer), 0.1f), 0.0f, 1.0f);
 }
 
 void URootSitComponent::FinishConsume()

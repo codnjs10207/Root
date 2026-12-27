@@ -4,6 +4,7 @@
 #include "Combat/RootArmoryComponent.h"
 #include "Components/HorizontalBox.h"
 #include "Components/HorizontalBoxSlot.h"
+#include "Core/RootKeys.h"
 #include "Core/RootPlayerState.h"
 #include "Inventory/RootItemData.h"
 #include "UI/RootItemGridWidget.h"
@@ -23,7 +24,6 @@ void URootQuickSlotWidget::NativeOnInitialized()
 	for (int32 Index = 0; Index < URootArmoryComponent::QuickSlotCount; ++Index)
 	{
 		URootItemTileWidget* Tile = CreateWidget<URootItemTileWidget>(this, URootItemTileWidget::StaticClass());
-		Tile->SetCornerText(FText::AsNumber(Index + 1));
 		Tile->SetOnDropped([this, Index](const URootItemDragOperation& Operation)
 		{
 			if (URootArmoryComponent* Armory = GetArmory())
@@ -53,6 +53,8 @@ void URootQuickSlotWidget::NativeConstruct()
 	{
 		Armory->OnArmoryChanged.AddUObject(this, &URootQuickSlotWidget::Refresh);
 	}
+	FRootKeys::OnChanged().AddUObject(this, &URootQuickSlotWidget::RefreshKeys);
+	RefreshKeys();
 	Refresh();
 }
 
@@ -62,6 +64,7 @@ void URootQuickSlotWidget::NativeDestruct()
 	{
 		Armory->OnArmoryChanged.RemoveAll(this);
 	}
+	FRootKeys::OnChanged().RemoveAll(this);
 
 	Super::NativeDestruct();
 }
@@ -72,6 +75,15 @@ URootArmoryComponent* URootQuickSlotWidget::GetArmory() const
 	return RootPlayerState ? RootPlayerState->GetArmory() : nullptr;
 }
 
+void URootQuickSlotWidget::RefreshKeys()
+{
+	for (int32 Index = 0; Index < Tiles.Num(); ++Index)
+	{
+		const ERootKey Key = static_cast<ERootKey>(static_cast<int32>(ERootKey::Slot1) + Index);
+		Tiles[Index]->SetCornerText(FRootKeys::GetKeyName(Key));
+	}
+}
+
 void URootQuickSlotWidget::Refresh()
 {
 	const URootArmoryComponent* Armory = GetArmory();
@@ -80,18 +92,19 @@ void URootQuickSlotWidget::Refresh()
 		return;
 	}
 
+	const int32 ActiveSlot = Armory->IsPutAway() ? INDEX_NONE : Armory->GetActiveSlot();
 	for (int32 Index = 0; Index < Tiles.Num(); ++Index)
 	{
 		FRootItemStack Stack;
 		Stack.Item = Armory->GetSlotWeapon(Index);
 		Stack.Count = Stack.Item ? 1 : 0;
 		Tiles[Index]->SetStack(Stack);
-		Tiles[Index]->SetHighlighted(Index == Armory->GetActiveSlot());
+		Tiles[Index]->SetHighlighted(Index == ActiveSlot);
 	}
 
-	if (ShownSlot != INDEX_NONE && ShownSlot != Armory->GetActiveSlot() && Tiles.IsValidIndex(Armory->GetActiveSlot()))
+	if (ShownSlot.IsSet() && *ShownSlot != ActiveSlot && Tiles.IsValidIndex(ActiveSlot))
 	{
-		URootUIMotion::Play(*Tiles[Armory->GetActiveSlot()], ERootMotion::Pop);
+		URootUIMotion::Play(*Tiles[ActiveSlot], ERootMotion::Pop);
 	}
-	ShownSlot = Armory->GetActiveSlot();
+	ShownSlot = ActiveSlot;
 }

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "RootCollectionData.generated.h"
 
 class UTexture2D;
@@ -54,7 +54,7 @@ struct FRootCollectionPage
 
 // 도감에 나오는 모든 것
 UCLASS(BlueprintType)
-class ROOT_API URootCollectionData : public UPrimaryDataAsset
+class ROOT_API URootCollectionData : public URootDataAsset
 {
 	GENERATED_BODY()
 

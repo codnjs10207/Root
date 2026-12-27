@@ -18,6 +18,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Player/RootPlayerController.h"
 #include "Quest/RootGuideComponent.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -27,10 +28,10 @@ namespace
 {
 	constexpr float RootGuideArrowSize = 26.0f;
 
-	// 조작 목록은 왼쪽 위의 펫 이름과 왼쪽 아래의 씨앗 사이에 들어가도록 줄 간격을 좁힘
+	// 조작 목록은 줄이 많으므로 줄 간격을 좁힘
 	constexpr float RootStepRowGap = 5.0f;
 	constexpr float RootControlRowGap = 3.0f;
-	const FVector2D RootControlOffset(20.0, -92.0);
+	const FVector2D RootControlOffset(426.0, -92.0);
 
 	// 이보다 먼 곳은 걸어서 갈 수 없는 다른 장소(집 안, 던전)이므로 화살표를 숨김
 	constexpr double RootGuideMaxDistance = 30000.0;
@@ -110,7 +111,7 @@ void URootGuideWidget::NativeOnInitialized()
 	TargetSlot->SetVerticalAlignment(VAlign_Center);
 
 	UVerticalBox* Column = nullptr;
-	// 오른쪽에는 미니맵과 퀘스트가 있으므로 왼쪽 아래에 놓음
+	// 왼쪽 아래의 미니맵과 그 위에 뜨는 도전과제 알림의 오른쪽에 놓음
 	ControlPlate = AddPlate(FAnchors(0.0f, 1.0f), FVector2D(0.0, 1.0), RootControlOffset, Column);
 	ControlColumn = Column;
 	FillControls();
@@ -140,7 +141,8 @@ void URootGuideWidget::FillControls()
 		{ INVTEXT("{Build}"), LOCTEXT("Build", "건축과 재배치") },
 		{ INVTEXT("{CallPet}"), LOCTEXT("Pet", "펫 부르기") },
 		{ INVTEXT("{Skill} {Journal} {Map}"), LOCTEXT("Windows", "스킬, 일지, 지도") },
-		{ INVTEXT("{Bonds}"), LOCTEXT("Bonds", "호감도") },
+		{ INVTEXT("{View}"), LOCTEXT("View", "1인칭과 3인칭") },
+		{ INVTEXT("{Bonds} {Photo}"), LOCTEXT("BondsAndPhoto", "호감도, 사진 모드") },
 		{ INVTEXT("{Minimap}"), LOCTEXT("Minimap", "미니맵 켜고 끄기") },
 		{ INVTEXT("ESC"), LOCTEXT("Menu", "메뉴와 설정") }
 	};
@@ -164,7 +166,8 @@ void URootGuideWidget::NativeConstruct()
 
 	const URootGuideComponent* Guide = GetGuide();
 	bFarmControls = Guide && Guide->IsInChapter(ERootGuideChapter::Farm);
-	ControlPlate->SetVisibility(bFarmControls ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	bShowControls = bFarmControls;
+	ControlPlate->SetVisibility(ESlateVisibility::Collapsed);
 	StepPlate->SetVisibility(ESlateVisibility::Collapsed);
 	CurrentStep = nullptr;
 }
@@ -175,7 +178,7 @@ void URootGuideWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 
 	// 왼쪽 아래는 대화 창의 자리이므로 창이 열린 동안은 목록을 비추지 않음
 	const ARootPlayerController* PlayerController = GetOwningPlayer<ARootPlayerController>();
-	ControlPlate->SetRenderOpacity(PlayerController && PlayerController->IsModalOpen() ? 0.0f : 1.0f);
+	URootUIMotion::Show(*ControlPlate, bShowControls && !(PlayerController && PlayerController->IsModalOpen()));
 
 	const URootGuideComponent* Guide = GetGuide();
 	if (!Guide)
@@ -195,7 +198,7 @@ void URootGuideWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 	if (bFarmControls && !Guide->IsInChapter(ERootGuideChapter::Farm))
 	{
 		bFarmControls = false;
-		ControlPlate->SetVisibility(ESlateVisibility::Collapsed);
+		bShowControls = false;
 	}
 }
 
@@ -210,7 +213,7 @@ void URootGuideWidget::ShowStep(const URootGuideComponent& Guide, const FRootGui
 	CurrentStep = NewStep;
 	if (!CurrentStep)
 	{
-		StepPlate->SetVisibility(ESlateVisibility::Collapsed);
+		URootUIMotion::Show(*StepPlate, false);
 		return;
 	}
 
@@ -221,7 +224,11 @@ void URootGuideWidget::ShowStep(const URootGuideComponent& Guide, const FRootGui
 		URootGuideComponent::GetChapterName(CurrentStep->Chapter), FText::AsNumber(Number), FText::AsNumber(Count)));
 	StepKey->SetText(FRootKeys::Describe(CurrentStep->Key));
 	StepText->SetText(CurrentStep->Text);
-	StepPlate->SetVisibility(ESlateVisibility::HitTestInvisible);
+	if (!URootUIMotion::Show(*StepPlate, true))
+	{
+		// 할 일이 바뀌면 판은 두고 글만 새로 나타남
+		URootUIMotion::Play(*StepText, ERootMotion::Fade);
+	}
 }
 
 void URootGuideWidget::UpdateTarget(const URootGuideComponent& Guide)
@@ -230,7 +237,7 @@ void URootGuideWidget::UpdateTarget(const URootGuideComponent& Guide)
 	const APawn* Pawn = GetOwningPlayerPawn();
 	const FVector ToTarget = Target && Pawn ? Target->GetActorLocation() - Pawn->GetActorLocation() : FVector::ZeroVector;
 	const bool bVisible = Target && Pawn && ToTarget.Size() < RootGuideMaxDistance;
-	TargetRow->SetVisibility(bVisible ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+	URootUIMotion::Show(*TargetRow, bVisible);
 	if (!bVisible)
 	{
 		return;
@@ -245,12 +252,7 @@ void URootGuideWidget::UpdateTarget(const URootGuideComponent& Guide)
 
 void URootGuideWidget::ToggleControls()
 {
-	ControlPlate->SetVisibility(IsShowingControls() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
-}
-
-bool URootGuideWidget::IsShowingControls() const
-{
-	return ControlPlate->GetVisibility() != ESlateVisibility::Collapsed;
+	bShowControls = !bShowControls;
 }
 
 #undef LOCTEXT_NAMESPACE

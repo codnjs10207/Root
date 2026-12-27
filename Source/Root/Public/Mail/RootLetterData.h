@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "Festival/RootFestival.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "RootLetterData.generated.h"
@@ -23,7 +23,7 @@ enum class ERootLetterTrigger : uint8
 
 // 우체통으로 오는 편지 한 통
 UCLASS(BlueprintType)
-class ROOT_API URootLetterData : public UDataAsset
+class ROOT_API URootLetterData : public URootDataAsset
 {
 	GENERATED_BODY()
 

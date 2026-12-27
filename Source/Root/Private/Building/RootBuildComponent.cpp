@@ -237,7 +237,7 @@ void URootBuildComponent::AddFurnitureEntries(URootMenuWidget& Menu)
 					WeakThis->ApplySurface(Surface, nullptr);
 				}
 			},
-			Data->Description, Data->Icon);
+			FRootKeys::Describe(Data->Description), Data->GetIcon());
 	}
 	for (const TPair<TObjectPtr<URootBuildableData>, int32>& Owned : RootPlayerState->GetFurniture())
 	{
@@ -257,7 +257,7 @@ void URootBuildComponent::AddFurnitureEntries(URootMenuWidget& Menu)
 						WeakThis->ApplySurface(Data->Surface, Data);
 					}
 				},
-				Data->Description, Data->Icon);
+				FRootKeys::Describe(Data->Description), Data->GetIcon());
 			continue;
 		}
 
@@ -284,7 +284,7 @@ void URootBuildComponent::AddFurnitureEntries(URootMenuWidget& Menu)
 					WeakThis->StartPlacing(Data);
 				}
 			},
-			Data->Description, Data->Icon);
+			FRootKeys::Describe(Data->Description), Data->GetIcon());
 	}
 }
 
@@ -380,7 +380,7 @@ void URootBuildComponent::StartPlacing(URootBuildableData* Data)
 
 	if (Data->IsFurniture() && Data->Mesh)
 	{
-		CastChecked<UStaticMeshComponent>(PreviewMeshes.Last())->SetStaticMesh(Data->Mesh);
+		CastChecked<UStaticMeshComponent>(PreviewMeshes.Last())->SetStaticMesh(Data->GetMesh());
 		for (int32 Index = 0; Index < PreviewMeshes.Last()->GetNumMaterials(); ++Index)
 		{
 			PreviewMeshes.Last()->SetMaterial(Index, PreviewMaterial);

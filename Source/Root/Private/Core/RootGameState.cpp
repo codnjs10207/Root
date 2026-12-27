@@ -60,6 +60,10 @@ void ARootGameState::SetMinuteOfDay(float NewMinute)
 	if (IsNight() != bWasNight)
 	{
 		OnNightChanged.Broadcast(IsNight());
+		if (IsNight())
+		{
+			OnNightFell.Broadcast();
+		}
 	}
 }
 

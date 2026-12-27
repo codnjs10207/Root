@@ -48,6 +48,7 @@ enum class ERootSound : uint8
 	SlotSelect,
 	Heart,
 	FootstepWood,
+	Shutter,
 	Count
 };
 
@@ -93,6 +94,9 @@ public:
 
 	// 지금 곡을 줄이면서 새 곡으로 넘어감. 같은 곡이면 그대로 둠
 	void SetMusic(ERootMusic NewMusic);
+
+	// 맵을 다시 열거나 게임을 끝내기 전에 음악을 짧게 줄여 끊기지 않게 함
+	void StopMusic();
 
 	// 주크박스에서 고른 곡. 농장 음악이 나올 곳에서 대신 나옴. None이면 다시 농장 음악
 	void SetJukeboxMusic(ERootMusic NewMusic);

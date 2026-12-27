@@ -6,15 +6,17 @@
 
 enum class ERootBanner : uint8;
 enum class ERootSkyPlace : uint8;
+class ARootPet;
 class UInputAction;
 class UInputMappingContext;
 class URootEndingWidget;
 class URootGuideWidget;
 class URootHudWidget;
+class URootPhotoModeWidget;
+class URootPhotoNoticeWidget;
 class URootQuickSlotWidget;
 class URootMinimapWidget;
 class URootMenuWidget;
-class URootPrologueWidget;
 class URootSleepComponent;
 class UUserWidget;
 struct FInputActionInstance;
@@ -50,9 +52,6 @@ public:
 
 	URootSleepComponent* GetSleepComponent() const { return SleepComponent; }
 
-	// 게임을 시작하기 전에는 nullptr
-	const URootGuideWidget* GetGuideWidget() const { return GuideWidget; }
-
 	void OpenBag();
 	void OpenMap();
 
@@ -72,18 +71,29 @@ public:
 	void OpenSystemMenu();
 	void OpenSettings();
 
+	// 펫의 이름을 짓는 창. 열려 있던 창은 닫음
+	void OpenPetName(ARootPet& Pet);
+
+	// 게임을 멈추고 카메라만 움직여 사진을 찍는 화면을 엶. 조작이 막힌 때에는 열지 않음
+	void OpenPhotoMode();
+
+	// 지금 화면을 찍어 앨범에 넣음. bWithInterface면 창과 HUD까지 보이는 그대로 찍음
+	void TakePhoto(bool bWithInterface);
+
 	void ShowTitle();
 
 	// 타이틀에서 고른 대로 시작. 타이틀 뒤에 불러 둔 세이브가 아니면 맵을 다시 엶
 	void StartNewGame(const FString& FarmName);
 	void ContinueGame(const FRootSaveSummary& Save);
 	void ShowGuide();
-	void ShowPrologue();
 
-	// 프롤로그 창을 다 넘기면 비행선에서 뛰어내리는 장면을 보여 줌
-	void PlayLanding();
-	void FinishLanding();
+	// 새로 시작할 때 거신들의 이야기부터 농장에 내려서기까지를 보여 줌
+	void ShowIntro();
+	void FinishIntro();
 	void ShowEnding();
+
+	// 화면이 어두워진 뒤에 게임을 끝냄
+	void LeaveGame();
 
 	// 마우스로 조작하는 창. 하나만 열 수 있고, 열린 동안 캐릭터 조작을 멈춤
 	// ToggleAction이 없는 창(프롤로그, 엔딩)은 키로 닫히지 않고 창 안의 버튼으로만 닫힘
@@ -205,9 +215,6 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "UI", meta = (ClampMin = "0.1"))
 	float EndingViewTime = 8.0f;
 
-	UPROPERTY(EditDefaultsOnly, Category = "UI")
-	TSubclassOf<URootPrologueWidget> PrologueWidgetClass;
-
 private:
 	void CreateWidgets();
 
@@ -215,14 +222,23 @@ private:
 	void ApplyKeys();
 	void BindDirectKeys();
 	void FinishPassage();
+
+	// 창과 HUD까지 모두 어두워진 동안 Change를 부르고 BrightenTime 동안 다시 밝아짐
+	void ChangeInDark(TFunction<void()> Change, float BrightenTime = 0.5f);
+	void ShowVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice);
 	void FinishVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice);
 
 	// 축제를 준비하는 동안 광장에 있으면 농장으로 돌려보냄. 돌려보내기 시작했으면 true
 	bool LeaveClosedPlaza();
+	void StartIntro();
+	void StartEnding();
 	void OpenEndingWidget();
 
 	void LeaveTitle();
 	void ReopenLevel(const FString& Options = FString());
+
+	// 맵을 다시 열거나 게임을 끝내기 전에 음악을 줄임
+	void QuietMusic();
 
 	// HUD를 숨기고 카메라가 달린 액터의 눈으로 봄
 	void WatchScene(AActor& CameraActor);
@@ -239,6 +255,14 @@ private:
 	void ToggleMinimap();
 	void ToggleBonds();
 	void SelectQuickSlot(int32 SlotIndex);
+
+	void ToggleView();
+	void TogglePhotoMode();
+	void TakeScreenshot() { TakePhoto(true); }
+
+	// 멈춘 게임과 시점, HUD를 되돌림. 창은 CloseModal이 치움
+	void LeavePhotoMode(URootPhotoModeWidget& PhotoMode);
+	void ShowHud(bool bShown);
 
 	// 창이 열린 동안에는 캐릭터의 입력이 꺼지므로 닫는 키는 컨트롤러가 받음
 	void HandleToggleAction(const FInputActionInstance& Instance);
@@ -272,6 +296,9 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UUserWidget> ModalWidget;
 
+	UPROPERTY(Transient)
+	TObjectPtr<URootPhotoNoticeWidget> PhotoNotice;
+
 	FTimerHandle EndingTimer;
 	FTimerHandle SurroundingsTimer;
 	FTimerHandle PassageTimer;
@@ -279,6 +306,9 @@ private:
 	// 화면이 다 어두워지면 할 일. 비어 있으면 지나가는 중이 아님
 	TFunction<void()> PassageMove;
 	bool bWatchingScene = false;
+
+	// 인트로는 장면에 맞춘 음악을 따로 틀어 줌
+	bool bWatchingIntro = false;
 	bool bWasInDungeon = false;
 	bool bWasInHeartRoom = false;
 	bool bWasIndoors = false;

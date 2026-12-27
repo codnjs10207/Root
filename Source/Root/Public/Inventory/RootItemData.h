@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "RootItemData.generated.h"
 
 class URootBuildableData;
@@ -47,7 +47,7 @@ enum class ERootRelicRank : uint8
 
 // 아이템 종류 하나의 고정 정보. 에디터에서 종류마다 데이터 에셋(DA_)으로 생성
 UCLASS(BlueprintType)
-class ROOT_API URootItemData : public UPrimaryDataAsset
+class ROOT_API URootItemData : public URootDataAsset
 {
 	GENERATED_BODY()
 

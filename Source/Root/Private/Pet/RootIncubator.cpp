@@ -208,6 +208,7 @@ void ARootIncubator::Hatch(const APawn& User)
 			? LOCTEXT("Hatched", "{0}이(가) 태어나 따라옵니다")
 			: LOCTEXT("HatchedStay", "{0}이(가) 태어났습니다. 이미 세 마리가 따라다녀 여기서 기다립니다"),
 		Pet->GetPetName()));
+	Pet->AskNameSoon();
 
 	Egg = nullptr;
 	DaysPassed = 0;

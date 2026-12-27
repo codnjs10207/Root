@@ -103,9 +103,6 @@ public:
 	// WrapInPlate로 감싼 판을 반환. 감싸지 않았으면 위젯 자신을 반환
 	static UWidget& GetPlate(UWidget& Content);
 
-	// 캔버스의 다른 위젯 뒤에 작은 판을 놓음
-	static void AddPlateBehind(UWidgetTree& WidgetTree, UCanvasPanel& Canvas, const FVector2D& Position, const FVector2D& Size);
-
 	// 화면 전체를 덮는 이야기 화면의 가운데에 창을 놓음. 캔버스의 첫 위젯은 어두운 배경이어야 함
 	static void AddStoryWindow(UWidgetTree& WidgetTree, UCanvasPanel& Canvas);
 
@@ -119,9 +116,6 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UTexture2D> WindowTexture;
-
-	UPROPERTY()
-	TObjectPtr<UTexture2D> PlateTexture;
 
 	// 글 한두 줄을 감싸는 판. 작은 크기에서 복잡해 보이지 않게 모서리 장식이 없음
 	UPROPERTY()

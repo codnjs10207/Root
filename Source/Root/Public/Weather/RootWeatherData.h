@@ -1,13 +1,14 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "Templates/SubclassOf.h"
 #include "RootWeatherData.generated.h"
 
 class AActor;
 class URootCropData;
 class URootItemData;
+class UTexture2D;
 
 // 날씨가 특정 작물 하나에 주는 영향
 USTRUCT(BlueprintType)
@@ -37,7 +38,7 @@ struct FRootWeatherCropEffect
 
 // 날씨 종류 하나의 고정 정보. 맑은 날은 데이터 없이 nullptr로 표현
 UCLASS(BlueprintType)
-class ROOT_API URootWeatherData : public UPrimaryDataAsset
+class ROOT_API URootWeatherData : public URootDataAsset
 {
 	GENERATED_BODY()
 
@@ -47,6 +48,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
 	FText DisplayName;
+
+	// 화면 왼쪽 위의 날씨 이름 앞에 붙는 그림. 비워 두면 맑은 날의 그림
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather")
+	TObjectPtr<UTexture2D> Icon;
 
 	// 일지에 보여 줄 설명
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Weather", meta = (MultiLine = "true"))

@@ -19,12 +19,13 @@
 #include "Engine/Texture2D.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
-#include "Kismet/KismetSystemLibrary.h"
+#include "Player/RootPlayerController.h"
 #include "Player/RootPortraitStudio.h"
 #include "Save/RootSaveSlots.h"
 #include "UI/RootButton.h"
 #include "UI/RootSavesWidget.h"
 #include "UI/RootSettingsWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -35,6 +36,7 @@ namespace
 	const FVector2D RootLogoSize(864.0, 344.0);
 	const FVector2D RootLogoPosition(33.0, -455.0);
 	constexpr int32 RootTitleWindowZOrder = 30;
+	constexpr int32 RootTitleLeavingZOrder = 29;
 
 	// 로고 그림에서 태엽의 가운데와 태엽 그림의 크기. 로고 그림은 1456x580
 	const FVector2D RootLogoGearCenter = RootLogoPosition + FVector2D(954.0, 259.0) * (RootLogoSize.X / 1456.0);
@@ -341,7 +343,10 @@ void URootTitleWidget::ShowMainMenu()
 	});
 	AddMenuButton(LOCTEXT("Quit", "종료"), [this]()
 	{
-		UKismetSystemLibrary::QuitGame(this, GetOwningPlayer(), EQuitPreference::Quit, false);
+		if (ARootPlayerController* PlayerController = Cast<ARootPlayerController>(GetOwningPlayer()))
+		{
+			PlayerController->LeaveGame();
+		}
 	});
 }
 
@@ -400,11 +405,13 @@ void URootTitleWidget::OpenSettings()
 	URootSettingsWidget* Settings = CreateWidget<URootSettingsWidget>(GetOwningPlayer(), URootSettingsWidget::StaticClass());
 	Settings->SetOnClosed([this, Settings]()
 	{
-		Settings->RemoveFromParent();
-		SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		URootUIMotion::CloseWidget(*Settings, RootTitleLeavingZOrder);
+		URootUIMotion::Show(*this, true, ESlateVisibility::SelfHitTestInvisible);
 	});
-	SetVisibility(ESlateVisibility::Collapsed);
+	URootUIMotion::Show(*this, false);
 	Settings->AddToViewport(RootTitleWindowZOrder);
+	URootUIMotion::OpenWindows(*Settings);
+	URootUIMotion::Play(*Settings, ERootMotion::Fade);
 }
 
 void URootTitleWidget::OpenSaves(bool bNewGame)
@@ -414,12 +421,13 @@ void URootTitleWidget::OpenSaves(bool bNewGame)
 	Saves->SetOnClosed([this, Saves]()
 	{
 		// 세이브를 모두 지웠으면 이어 하기도 없앰
-		Saves->RemoveFromParent();
-		SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		URootUIMotion::CloseWidget(*Saves, RootTitleLeavingZOrder);
+		URootUIMotion::Show(*this, true, ESlateVisibility::SelfHitTestInvisible);
 		ShowMainMenu();
 	});
-	SetVisibility(ESlateVisibility::Collapsed);
+	URootUIMotion::Show(*this, false);
 	Saves->AddToViewport(RootTitleWindowZOrder);
+	URootUIMotion::Play(*Saves, ERootMotion::Fade);
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -98,7 +98,7 @@ void URootSleepComponent::TickComponent(float DeltaTime, ELevelTick TickType, FA
 		const float Opacity = ElapsedTime < FadeInStartTime
 			? ElapsedTime / FadeDuration
 			: 1.0f - (ElapsedTime - FadeInStartTime) / FadeDuration;
-		SleepWidget->UpdateTransition(FMath::Clamp(Opacity, 0.0f, 1.0f), ElapsedTime);
+		SleepWidget->UpdateTransition(FMath::SmoothStep(0.0f, 1.0f, Opacity), ElapsedTime);
 	}
 
 	if (ElapsedTime >= FadeInStartTime + FadeDuration)

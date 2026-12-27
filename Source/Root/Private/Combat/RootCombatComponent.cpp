@@ -12,11 +12,13 @@
 #include "Combat/RootEnemy.h"
 #include "Combat/RootHealthComponent.h"
 #include "Combat/RootRivetProjectile.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Core/RootPlayerState.h"
 #include "DayCycle/RootBatteryComponent.h"
 #include "Effect/RootCameraShake.h"
 #include "Effect/RootEffect.h"
+#include "Engine/HitResult.h"
 #include "Engine/OverlapResult.h"
 #include "Engine/World.h"
 #include "GameFramework/Character.h"
@@ -26,6 +28,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootViewComponent.h"
 #include "Skill/RootSkillComponent.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
@@ -53,6 +56,16 @@ namespace
 
 	// 바닥에 거의 묻힌 광석도 리벳이 바닥보다 먼저 닿도록 겨누는 가장 낮은 높이
 	constexpr float RootLowAimHeight = 14.0f;
+
+	// 1인칭에서 휘두르는 높이. 캐릭터 중심에서 잼
+	constexpr double RootViewSwingHeight = 20.0;
+
+	// 1인칭에서 리벳이 나오는 자리와 총구의 불꽃. 눈에서 보는 쪽, 오른쪽, 위로 떨어진 거리
+	// 벽에 붙어 서도 총알이 벽 너머에서 나오지 않도록 몸 안에서 쏨
+	const FVector RootViewMuzzle(18.0, 12.0, -12.0);
+	const FVector RootViewMuzzleFlash(110.0, 78.0, 8.0);
+	constexpr float RootViewAimRadius = 12.0f;
+	constexpr double RootViewMinAimDistance = 40.0;
 
 	// ABP_Unarmed에서 온몸을 바꾸는 슬롯
 	const FName RootFullBodySlot(TEXT("DefaultSlot"));
@@ -204,7 +217,7 @@ void URootCombatComponent::PlayAnimation(UAnimSequenceBase* Animation, FName Slo
 void URootCombatComponent::EndSwing()
 {
 	ACharacter* Character = GetCharacter();
-	Character->GetCharacterMovement()->bOrientRotationToMovement = true;
+	Character->GetCharacterMovement()->bOrientRotationToMovement = !FindFirstPersonView();
 	if (ARootCharacter* RootCharacter = Cast<ARootCharacter>(Character))
 	{
 		RootCharacter->ClearSpeedModifier(RootCharacter);
@@ -254,7 +267,12 @@ void URootCombatComponent::ApplyAttackHit()
 	}
 
 	ACharacter* Character = GetCharacter();
-	const FVector Center = Character->GetActorLocation() + Character->GetActorForwardVector() * (Weapon ? Weapon->AttackReach : AttackReach);
+	const URootViewComponent* View = FindFirstPersonView();
+
+	// 1인칭에서는 올려다보거나 내려다보는 곳을 때림
+	const FVector Forward = View ? View->GetEyeDirection() : Character->GetActorForwardVector();
+	const FVector Start = Character->GetActorLocation() + FVector(0.0, 0.0, View ? RootViewSwingHeight : 0.0);
+	const FVector Center = Start + Forward * (Weapon ? Weapon->AttackReach : AttackReach);
 
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
@@ -280,6 +298,14 @@ void URootCombatComponent::ApplyAttackHit()
 void URootCombatComponent::Shoot(const URootWeaponData& Weapon)
 {
 	ACharacter* Character = GetCharacter();
+	if (const URootViewComponent* View = FindFirstPersonView())
+	{
+		const FVector Muzzle = View->GetPointFromEye(RootViewMuzzle);
+		const FVector Direction = FindViewShotDirection(*View, Muzzle, Weapon.ShotRange);
+		ARootRivetProjectile::Launch(*this, Muzzle, Direction, Weapon, GetAttackDamage());
+		ARootEffect::Spawn(this, ERootEffect::Hit, View->GetPointFromEye(RootViewMuzzleFlash), Direction.Rotation());
+		return;
+	}
 
 	// 벽에 붙어 서도 총알이 벽 너머에서 나오지 않도록 몸 안에서 쏨
 	const FVector Start = Character->GetActorLocation() + FVector(0.0f, 0.0f, RootMuzzleHeight);
@@ -333,6 +359,52 @@ FVector URootCombatComponent::FindShotDirection(const FVector& Start, float Rang
 		}
 	}
 	return Direction;
+}
+
+const URootViewComponent* URootCombatComponent::FindFirstPersonView() const
+{
+	const ARootCharacter* RootCharacter = Cast<ARootCharacter>(GetOwner());
+	return RootCharacter && RootCharacter->IsFirstPerson() ? RootCharacter->GetView() : nullptr;
+}
+
+FVector URootCombatComponent::FindViewShotDirection(const URootViewComponent& View, const FVector& Muzzle, float Range) const
+{
+	const FVector Eye = View.GetEyeLocation();
+	const FVector Forward = View.GetEyeDirection();
+	const FVector End = Eye + Forward * Range;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootViewAim), false, GetOwner());
+
+	// 화면 가운데의 점이 닿는 벽이나 바닥. 줍는 아이템처럼 몸을 막지 않는 것은 지나감 (ARootRivetProjectile::Tick과 같음)
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, Eye, End, ObjectParams, QueryParams);
+	const FHitResult* Wall = Hits.FindByPredicate([](const FHitResult& Hit)
+	{
+		return Hit.GetComponent() && Hit.GetComponent()->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
+	});
+	FVector AimPoint = Wall ? FVector(Wall->ImpactPoint) : End;
+	const double WallDistance = FVector::Dist(Eye, AimPoint);
+
+	// 점에서 조금 벗어난 적도 맞게 함
+	FCollisionObjectQueryParams TargetParams;
+	TargetParams.AddObjectTypesToQuery(ECC_Pawn);
+	TargetParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	TArray<FHitResult> TargetHits;
+	GetWorld()->SweepMultiByObjectType(TargetHits, Eye, End, FQuat::Identity, TargetParams,
+		FCollisionShape::MakeSphere(RootViewAimRadius), QueryParams);
+	const FHitResult* Target = TargetHits.FindByPredicate([WallDistance](const FHitResult& Hit)
+	{
+		return !Hit.bStartPenetrating && Hit.Distance <= WallDistance && IsAttackTarget(Hit.GetActor());
+	});
+	if (Target)
+	{
+		AimPoint = Target->ImpactPoint;
+	}
+
+	// 코앞을 보고 쏘면 총구가 옆을 향하므로 보는 쪽으로 그대로 쏨
+	return FVector::DotProduct(AimPoint - Muzzle, Forward) > RootViewMinAimDistance ? (AimPoint - Muzzle).GetSafeNormal() : Forward;
 }
 
 void URootCombatComponent::HitTargets(const TArray<AActor*>& Targets, const FVector& HitOrigin, const URootWeaponData* Weapon,
@@ -481,7 +553,10 @@ void URootCombatComponent::TryDash()
 	EndSwing();
 	UCharacterMovementComponent* Movement = Character->GetCharacterMovement();
 	Movement->bOrientRotationToMovement = false;
-	Character->SetActorRotation(Direction.Rotation());
+	if (!FindFirstPersonView())
+	{
+		Character->SetActorRotation(Direction.Rotation());
+	}
 
 	// 바닥의 마찰과 관계없이 정한 시간 동안 정한 거리를 감. 낭떠러지에서는 평소처럼 떨어짐
 	const TSharedPtr<FRootMotionSource_ConstantForce> DashMotion = MakeShared<FRootMotionSource_ConstantForce>();
@@ -504,7 +579,7 @@ void URootCombatComponent::TryDash()
 
 void URootCombatComponent::EndDash()
 {
-	GetCharacter()->GetCharacterMovement()->bOrientRotationToMovement = true;
+	GetCharacter()->GetCharacterMovement()->bOrientRotationToMovement = !FindFirstPersonView();
 
 	// 대시가 방패 자세를 밀어내므로, 아직 방어 중이면 다시 들게 함
 	if (bGuarding)

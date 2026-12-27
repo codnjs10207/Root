@@ -12,6 +12,7 @@ class UMaterialInterface;
 class USceneComponent;
 class USkeletalMeshComponent;
 class USpotLightComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 enum class ERootFace : uint8;
 
@@ -43,6 +44,12 @@ public:
 	void StartTalk();
 	void SetTalkFace(ERootFace NewFace);
 	void EndTalk();
+
+	// 인트로에 나오는 다른 거신들. 농장 대신 빈 바닥과 테두리만 머리에 얹음
+	void AddDeck();
+
+	// 눈빛의 밝기. 0이면 꺼진 눈
+	void SetEyeLight(float Glow);
 
 protected:
 	virtual void BeginPlay() override;
@@ -159,6 +166,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<USkeletalMeshComponent> GreeterBody;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMesh>> DeckMeshes;
 
 	UPROPERTY()
 	TObjectPtr<UAnimSequenceBase> GreeterRunAnimation;

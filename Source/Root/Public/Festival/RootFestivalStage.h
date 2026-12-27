@@ -4,6 +4,8 @@
 #include "GameFramework/Actor.h"
 #include "RootFestivalStage.generated.h"
 
+class UMaterialInterface;
+
 enum class ERootFestival : uint8;
 
 // 광장을 축제의 모습으로 바꿈. 같은 맵에서 축제 태그가 붙은 액터를 날짜에 맞춰 보이거나 숨김
@@ -30,8 +32,20 @@ private:
 
 	void Refresh(int32 Day);
 
+	// 글이 새겨진 포스터를 지금 언어의 그림으로 바꿈
+	void RefreshPosters();
+
 	UFUNCTION()
 	void HandleDayChanged(int32 NewDay);
 
 	TArray<FProp> Props;
+
+	// 순서는 ERootFestival의 Lantern, Race, Harvest, Ball
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInterface>> Posters;
+
+	UPROPERTY()
+	TArray<TObjectPtr<UMaterialInterface>> EnglishPosters;
+
+	FDelegateHandle LanguageHandle;
 };

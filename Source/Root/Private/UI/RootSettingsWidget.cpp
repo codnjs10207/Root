@@ -23,12 +23,14 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Components/WidgetSwitcher.h"
+#include "Core/RootLanguage.h"
 #include "Core/RootUserSettings.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Styling/SlateTypes.h"
 #include "UI/RootButton.h"
 #include "UI/RootHelpWidget.h"
+#include "UI/RootUIMotion.h"
 #include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -288,7 +290,11 @@ UVerticalBox* URootSettingsWidget::AddTab(UVerticalBox& TabColumn, const FText& 
 void URootSettingsWidget::ShowTab(int32 TabIndex)
 {
 	CancelKeyChange();
-	Pages->SetActiveWidgetIndex(TabIndex);
+	if (Pages->GetActiveWidgetIndex() != TabIndex)
+	{
+		Pages->SetActiveWidgetIndex(TabIndex);
+		URootUIMotion::Play(*Pages, ERootMotion::Fade);
+	}
 	ResetButton->SetVisibility(TabIndex < RootHelpTab ? ESlateVisibility::Visible : ESlateVisibility::Hidden);
 	for (int32 Index = 0; Index < TabButtons.Num(); ++Index)
 	{
@@ -456,8 +462,17 @@ void URootSettingsWidget::CreateControlTab(UVerticalBox& Column)
 void URootSettingsWidget::CreateGameTab(UVerticalBox& Column)
 {
 	URootUserSettings& Settings = URootUserSettings::Get();
+	AddHeader(Column, LOCTEXT("LanguageHeader", "언어"));
+	// 다른 언어로 켜져 있어도 알아볼 수 있게 두 이름은 번역하지 않음
+	AddChoices(Column, LOCTEXT("Language", "게임 언어"), LOCTEXT("LanguageDetail", "메뉴와 대사의 언어를 바로 바꿉니다"),
+		{ INVTEXT("한국어"), INVTEXT("English") },
+		[]() { return FRootLanguage::IsEnglish() ? 1 : 0; },
+		[](int32 Index) { FRootLanguage::SetEnglish(Index == 1); });
+
 	AddHeader(Column, LOCTEXT("DisplayHeader", "화면에 보이는 것"));
-	AddSwitch(Column, LOCTEXT("Minimap", "미니맵"), LOCTEXT("MinimapDetail", "오른쪽 아래에 작은 지도를 보여 줍니다"), Settings.bShowMinimap);
+	AddSwitch(Column, LOCTEXT("Minimap", "미니맵"), LOCTEXT("MinimapDetail", "왼쪽 아래에 작은 지도를 보여 줍니다"), Settings.bShowMinimap);
+	AddSwitch(Column, LOCTEXT("FirstPerson", "1인칭 시점"), FRootKeys::Describe(LOCTEXT("FirstPersonDetail", "주인공의 눈으로 봅니다. {View} 키로도 바꿀 수 있습니다")),
+		Settings.bFirstPerson);
 }
 
 void URootSettingsWidget::NativeConstruct()
@@ -908,11 +923,14 @@ void URootSettingsWidget::RefreshVideo()
 	const URootUserSettings& Settings = URootUserSettings::Get();
 	const bool bChecking = IsCheckingVideo();
 	const bool bBorderless = SelectedWindowMode == EWindowMode::WindowedFullscreen;
-	const FIntPoint ShownResolution = bBorderless ? Settings.GetDesktopResolution() : SelectedResolution;
+	const FIntPoint ShownResolution = bBorderless ? Settings.GetMonitorResolution() : SelectedResolution;
 	const bool bChanged = SelectedWindowMode != Settings.GetFullscreenMode()
 		|| (!bBorderless && SelectedResolution != Settings.GetScreenResolution());
 
-	ResolutionText->SetText(FText::FromString(FString::Printf(TEXT("%d x %d"), ShownResolution.X, ShownResolution.Y)));
+	// 모니터와 같은 해상도가 가장 또렷하게 보임
+	const FText SizeText = FText::FromString(FString::Printf(TEXT("%d x %d"), ShownResolution.X, ShownResolution.Y));
+	const bool bRecommended = ShownResolution == Settings.GetMonitorResolution();
+	ResolutionText->SetText(bRecommended ? FText::Format(LOCTEXT("Recommended", "{0} (권장)"), SizeText) : SizeText);
 	SmallerButton->SetIsEnabled(!bBorderless && !bChecking);
 	LargerButton->SetIsEnabled(!bBorderless && !bChecking);
 	ApplyVideoButton->SetVisibility(bChecking ? ESlateVisibility::Collapsed : ESlateVisibility::Visible);

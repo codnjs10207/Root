@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "RootChestData.generated.h"
 
 class URootBuildableData;
@@ -65,7 +65,7 @@ struct FRootChestGrade
 
 // 보물 상자의 등급별 확률과 내용물
 UCLASS(BlueprintType)
-class ROOT_API URootChestData : public UPrimaryDataAsset
+class ROOT_API URootChestData : public URootDataAsset
 {
 	GENERATED_BODY()
 

@@ -21,6 +21,7 @@
 #include "Effect/RootEmitterComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "Farming/RootFarmTile.h"
@@ -50,6 +51,9 @@ namespace
 	// 진화할 때 몸이 빛나는 시간과, 그 사이에 모습이 바뀌는 순간(초)
 	constexpr float RootEvolveFlashTime = 1.3f;
 	constexpr float RootEvolveChangeTime = 1.1f;
+
+	// 태어난 모습을 먼저 보고 나서 이름을 묻도록 기다리는 시간(초)
+	constexpr float RootPetNameDelay = 1.2f;
 
 	constexpr float RootPetFollowInterval = 0.3f;
 	constexpr float RootPetFollowDistance = 220.0f;
@@ -129,6 +133,9 @@ ARootPet::ARootPet()
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> LaserFinder(
 		TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
 	LaserMaterial = LaserFinder.Object;
+
+	static ConstructorHelpers::FObjectFinder<UTexture2D> PlainIconFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Pet_Robot"));
+	PlainIcon = PlainIconFinder.Object;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PuffMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	Smoke = CreateDefaultSubobject<URootEmitterComponent>(TEXT("Smoke"));
@@ -211,6 +218,39 @@ ARootPet* ARootPet::SpawnHatched(UWorld* World, URootPetElementData* HatchElemen
 		Pet->ApplyElement();
 	}
 	return Pet;
+}
+
+void ARootPet::GiveName(const FString& NewName)
+{
+	if (NewName.IsEmpty() || NewName == PetName.ToString())
+	{
+		return;
+	}
+
+	PetName = FText::FromString(NewName);
+	URootAudioSubsystem::PlayAt(this, ERootSound::Pet, GetActorLocation());
+	ARootPlayerController::ShowMessageTo(GetPlayerPawn(), FText::Format(LOCTEXT("Named", "새 이름: {0}"), PetName));
+}
+
+void ARootPet::AskNameSoon()
+{
+	GetWorldTimerManager().SetTimer(NameTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	{
+		// 안내 창을 읽거나 자는 동안에는 끝날 때까지 기다림
+		const APawn* PlayerPawn = GetPlayerPawn();
+		ARootPlayerController* PlayerController = PlayerPawn ? Cast<ARootPlayerController>(PlayerPawn->GetController()) : nullptr;
+		if (PlayerController && PlayerPawn->InputEnabled() && !PlayerController->IsModalOpen())
+		{
+			// 타이머를 지우면 이 함수가 담고 있던 것도 사라지므로 맨 끝에 지움
+			PlayerController->OpenPetName(*this);
+			GetWorldTimerManager().ClearTimer(NameTimerHandle);
+		}
+	}), RootPetNameDelay, true);
+}
+
+UTexture2D* ARootPet::GetIcon() const
+{
+	return Element && Element->Icon ? Element->Icon : PlainIcon;
 }
 
 TArray<ARootPet*> ARootPet::GetFollowing(const UWorld* World)
@@ -343,6 +383,17 @@ void ARootPet::BuildMenu(URootMenuWidget& Menu, const APawn* Interactor)
 			{
 				ARootPlayerController::ShowMessageTo(WeakOwner.Get(), FText::Format(
 					LOCTEXT("TooMany", "펫은 {0}마리까지 데리고 다닐 수 있습니다"), FText::AsNumber(MaxFollowing)));
+			}
+		});
+
+	Menu.AddEntry(LOCTEXT("GiveName", "이름 짓기"), PetName, true,
+		[WeakThis = TWeakObjectPtr<ARootPet>(this), WeakOwner = TWeakObjectPtr<const APawn>(Interactor)]()
+		{
+			ARootPlayerController* PlayerController =
+				WeakOwner.IsValid() ? Cast<ARootPlayerController>(WeakOwner->GetController()) : nullptr;
+			if (WeakThis.IsValid() && PlayerController)
+			{
+				PlayerController->OpenPetName(*WeakThis);
 			}
 		});
 

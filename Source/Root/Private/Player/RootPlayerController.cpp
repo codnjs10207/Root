@@ -28,11 +28,14 @@
 #include "InputAction.h"
 #include "InputCoreTypes.h"
 #include "InputMappingContext.h"
+#include "Interaction/RootInteractionComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Map/RootMapArea.h"
+#include "Photo/RootPhotoLibrary.h"
 #include "Player/RootCharacter.h"
-#include "Prologue/RootLandingScene.h"
+#include "Player/RootViewComponent.h"
+#include "Prologue/RootIntroScene.h"
 #include "Quest/RootGuideComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "Save/RootSaveSlots.h"
@@ -48,14 +51,19 @@
 #include "UI/RootMapWidget.h"
 #include "UI/RootMenuWidget.h"
 #include "UI/RootMinimapWidget.h"
-#include "UI/RootPrologueWidget.h"
+#include "UI/RootPetNameWidget.h"
+#include "UI/RootPhotoModeWidget.h"
+#include "UI/RootPhotoNoticeWidget.h"
 #include "UI/RootPromptWidget.h"
 #include "UI/RootQuickSlotWidget.h"
+#include "UI/RootScreenTransition.h"
 #include "UI/RootSettingsWidget.h"
 #include "UI/RootTitleWidget.h"
 #include "UI/RootTravelWidget.h"
 #include "UI/RootUIMotion.h"
+#include "UI/RootUIStyle.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/StrongObjectPtr.h"
 #include "Weather/RootWeatherData.h"
 #include "Weather/RootWeatherSky.h"
 
@@ -67,16 +75,24 @@ namespace
 	constexpr int32 RootHudZOrder = 0;
 	constexpr int32 RootLeavingZOrder = 19;
 	constexpr int32 RootModalZOrder = 20;
+	constexpr int32 RootPhotoNoticeZOrder = 40;
 
 	constexpr float RootQuickSlotBottom = 40.0f;
 	const FVector2D RootMinimapWidgetSize(280.0, 316.0);
-	const FVector2D RootMinimapOffset(-36.0, -36.0);
+	// 1인칭에서 오른쪽 아래의 무기를 가리지 않도록 왼쪽 아래, 씨앗 글의 바로 위에 놓음
+	const FVector2D RootMinimapOffset(36.0, -92.0);
+	// 타이틀이나 엔딩처럼 먼 곳을 비추는 장면에서 밝아지는 시간
 	constexpr float RootViewFadeTime = 1.2f;
+
+	// 톱니 틀 창이 없이 화면을 다 덮는 창이 나타나는 시간
+	constexpr float RootFullScreenFadeTime = 0.6f;
 
 	// 문이나 출입구를 지날 때 어두워지고, 어두운 채로 있고, 밝아지는 시간
 	constexpr float RootPassageFadeOutTime = 0.22f;
 	constexpr float RootPassageDarkTime = 0.08f;
 	constexpr float RootPassageFadeInTime = 0.45f;
+	// 사진 모드에서 나올 때 시점이 캐릭터로 돌아가는 시간
+	constexpr float RootPhotoReturnTime = 0.35f;
 	const FName RootPlazaLevelName = TEXT("L_SkyPlaza");
 	constexpr float RootSurroundingsInterval = 0.5f;
 }
@@ -165,6 +181,9 @@ void ARootPlayerController::BindDirectKeys()
 	InputComponent->BindKey(FRootKeys::Get(ERootKey::Controls), IE_Pressed, this, &ARootPlayerController::ToggleControls);
 	InputComponent->BindKey(FRootKeys::Get(ERootKey::Minimap), IE_Pressed, this, &ARootPlayerController::ToggleMinimap);
 	InputComponent->BindKey(FRootKeys::Get(ERootKey::Bonds), IE_Pressed, this, &ARootPlayerController::ToggleBonds);
+	InputComponent->BindKey(FRootKeys::Get(ERootKey::Photo), IE_Pressed, this, &ARootPlayerController::TogglePhotoMode);
+	InputComponent->BindKey(FRootKeys::Get(ERootKey::Shot), IE_Pressed, this, &ARootPlayerController::TakeScreenshot);
+	InputComponent->BindKey(FRootKeys::Get(ERootKey::View), IE_Pressed, this, &ARootPlayerController::ToggleView);
 
 	// 점프와 같은 키이므로 대화 창이 없을 때 점프를 막지 않게 함
 	const FKey SkipKey = FRootKeys::Get(ERootKey::Jump);
@@ -284,10 +303,10 @@ void ARootPlayerController::CreateWidgets()
 	QuickSlotWidget->AddToViewport(RootHudZOrder);
 
 	MinimapWidget = CreateWidget<URootMinimapWidget>(this, URootMinimapWidget::StaticClass());
-	MinimapWidget->SetAlignmentInViewport(FVector2D(1.0, 1.0));
+	MinimapWidget->SetAlignmentInViewport(FVector2D(0.0, 1.0));
 	MinimapWidget->SetPositionInViewport(RootMinimapOffset, false);
 	MinimapWidget->SetDesiredSizeInViewport(RootMinimapWidgetSize);
-	MinimapWidget->SetAnchorsInViewport(FAnchors(1.0f, 1.0f));
+	MinimapWidget->SetAnchorsInViewport(FAnchors(0.0f, 1.0f));
 	MinimapWidget->AddToViewport(RootHudZOrder);
 }
 
@@ -302,12 +321,10 @@ void ARootPlayerController::SelectQuickSlot(int32 SlotIndex)
 	ARootPlayerState* RootPlayerState = GetPlayerState<ARootPlayerState>();
 	if (RootPlayerState && ControlledPawn && ControlledPawn->InputEnabled())
 	{
-		URootArmoryComponent* Armory = RootPlayerState->GetArmory();
-		if (Armory->GetActiveSlot() != SlotIndex)
+		if (RootPlayerState->GetArmory()->SelectSlot(SlotIndex))
 		{
 			URootAudioSubsystem::Play(this, ERootSound::SlotSelect, 0.8f, 0.04f);
 		}
-		Armory->SelectSlot(SlotIndex);
 	}
 }
 
@@ -369,7 +386,27 @@ void ARootPlayerController::FinishPassage()
 	}));
 }
 
+void ARootPlayerController::ChangeInDark(TFunction<void()> Change, float BrightenTime)
+{
+	URootScreenTransition::Play(*this, [WeakThis = TWeakObjectPtr<ARootPlayerController>(this), Change = MoveTemp(Change)]()
+	{
+		if (WeakThis.IsValid())
+		{
+			Change();
+
+			// 하늘과 음악, 미니맵이 밝아진 뒤에 바뀌지 않도록 어두울 때 맞춤
+			WeakThis->UpdateSurroundings();
+		}
+	}, BrightenTime);
+}
+
 void ARootPlayerController::StartVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice)
+{
+	CloseModal();
+	ChangeInDark([this, Destination, ArrivalNotice]() { ShowVoyage(Destination, ArrivalNotice); });
+}
+
+void ARootPlayerController::ShowVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice)
 {
 	CloseModal();
 
@@ -390,7 +427,10 @@ void ARootPlayerController::StartVoyage(ERootSkyPlace Destination, const FText& 
 		},
 		[WeakThis = TWeakObjectPtr<ARootPlayerController>(this), Destination, ArrivalNotice]()
 		{
-			WeakThis->FinishVoyage(Destination, ArrivalNotice);
+			WeakThis->ChangeInDark([WeakThis, Destination, ArrivalNotice]()
+			{
+				WeakThis->FinishVoyage(Destination, ArrivalNotice);
+			}, RootViewFadeTime);
 		});
 	OpenModal(Travel);
 }
@@ -398,7 +438,6 @@ void ARootPlayerController::StartVoyage(ERootSkyPlace Destination, const FText& 
 void ARootPlayerController::FinishVoyage(ERootSkyPlace Destination, const FText& ArrivalNotice)
 {
 	CloseModal();
-	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
 
 	const ARootSkyDock* Dock = ARootSkyDock::Find(GetWorld(), Destination);
 	APawn* ControlledPawn = GetPawn();
@@ -433,6 +472,7 @@ bool ARootPlayerController::LeaveClosedPlaza()
 {
 	const ULevelStreaming* PlazaLevel = UGameplayStatics::GetStreamingLevel(this, RootPlazaLevelName);
 	if (!PlazaLevel || !PlazaLevel->IsLevelVisible() || IsModalOpen() || bWatchingScene || SleepComponent->IsSleeping()
+		|| URootScreenTransition::IsBusy(*this)
 		|| !RootFestival::IsPreparing(GetWorld()))
 	{
 		return false;
@@ -468,6 +508,7 @@ void ARootPlayerController::OpenSystemMenu()
 				"{Interact} 상호작용, {QuickSwitch} 씨앗 바꾸기, {Slot1} {Slot2} {Slot3} {Slot4} 무기 고르기\n"
 				"{Attack} 공격, {Guard} 방패, {Dash} 대시, {UseItem} 소모품\n"
 				"{Bag} 가방, {Skill} 스킬, {Build} 건축, {CallPet} 펫 부르기, {Journal} 일지, {Map} 지도, {Minimap} 미니맵, {Controls} 조작 표시\n"
+				"{View} 1인칭과 3인칭 바꾸기, {Photo} 사진 모드, {Shot} 화면 그대로 찍기\n"
 				"창은 ESC나 창을 연 키를 다시 누르면 닫힘\n"
 				"열린 창이 없을 때 ESC를 누르면 이 메뉴가 열림")));
 
@@ -476,6 +517,12 @@ void ARootPlayerController::OpenSystemMenu()
 				[WeakThis]()
 				{
 					WeakThis->OpenSettings();
+				});
+			Menu.AddEntry(LOCTEXT("Photo", "사진 찍기"), LOCTEXT("PhotoDetail", "카메라를 움직이거나 위에서 내려다보며 찍기"), true,
+				[WeakThis]()
+				{
+					WeakThis->CloseModal();
+					WeakThis->OpenPhotoMode();
 				});
 			const ARootGameState* RootGameState = WeakThis->GetWorld()->GetGameState<ARootGameState>();
 			if (RootGameState && !RootGameState->GetGuide()->IsFinished())
@@ -494,7 +541,7 @@ void ARootPlayerController::OpenSystemMenu()
 			Menu.AddEntry(LOCTEXT("Quit", "게임 종료"), LOCTEXT("QuitDetail", "마지막 저장(잠이나 자정) 뒤의 진행은 사라짐"), true,
 				[WeakThis]()
 				{
-					UKismetSystemLibrary::QuitGame(WeakThis.Get(), WeakThis.Get(), EQuitPreference::Quit, false);
+					WeakThis->LeaveGame();
 				});
 		});
 }
@@ -511,6 +558,124 @@ void ARootPlayerController::OpenSettings()
 	OpenModal(Settings, InteractAction);
 }
 
+void ARootPlayerController::ToggleView()
+{
+	const ARootCharacter* RootCharacter = GetPawn<ARootCharacter>();
+	if (RootCharacter && RootCharacter->InputEnabled() && !IsModalOpen() && !bWatchingScene && !PassageMove
+		&& !SleepComponent->IsSleeping() && !URootScreenTransition::IsBusy(*this))
+	{
+		RootCharacter->GetView()->Toggle();
+	}
+}
+
+void ARootPlayerController::OpenPetName(ARootPet& Pet)
+{
+	CloseModal();
+
+	URootPetNameWidget* PetName = CreateWidget<URootPetNameWidget>(this, URootPetNameWidget::StaticClass());
+	PetName->SetPet(Pet);
+	OpenModal(PetName, InteractAction);
+}
+
+void ARootPlayerController::TogglePhotoMode()
+{
+	if (Cast<URootPhotoModeWidget>(ModalWidget))
+	{
+		CloseModal();
+	}
+	else
+	{
+		OpenPhotoMode();
+	}
+}
+
+void ARootPlayerController::OpenPhotoMode()
+{
+	const ARootCharacter* RootCharacter = GetPawn<ARootCharacter>();
+	if (!RootCharacter || !RootCharacter->InputEnabled() || RootCharacter->GetBuild()->IsBuilding() || IsModalOpen() || bWatchingScene
+		|| PassageMove || SleepComponent->IsSleeping() || URootScreenTransition::IsBusy(*this))
+	{
+		return;
+	}
+
+	URootPhotoModeWidget* PhotoMode = CreateWidget<URootPhotoModeWidget>(this, URootPhotoModeWidget::StaticClass());
+	if (!PhotoMode->Start(!bWasIndoors && !bWasInDungeon && !bWasInHeartRoom))
+	{
+		return;
+	}
+
+	ShowHud(false);
+	RootCharacter->GetInteraction()->SetSuspended(true);
+	OpenModal(PhotoMode);
+	UGameplayStatics::SetGamePaused(this, true);
+
+	// 멈춘 동안에는 렌더러가 지난 화면의 시점을 새로 기억하지 않아, 카메라를 옮기면 화면이 계속 번짐
+	GetWorld()->bIsCameraMoveableWhenPaused = true;
+}
+
+void ARootPlayerController::LeavePhotoMode(URootPhotoModeWidget& PhotoMode)
+{
+	// 고른 하늘과 불빛이 멈춘 동안 바로 돌아오게 함
+	PhotoMode.Finish();
+	UGameplayStatics::SetGamePaused(this, false);
+	GetWorld()->bIsCameraMoveableWhenPaused = false;
+	if (APawn* ControlledPawn = GetPawn())
+	{
+		// 멀리서 돌아올 때는 건물 속을 지나오지 않고, 하늘을 바꿨을 때는 갑자기 달라 보이지 않도록 밝아지며 바로 바뀜
+		if (PhotoMode.IsFarAway() || PhotoMode.IsSkyChanged())
+		{
+			SetViewTarget(ControlledPawn);
+			PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootPassageFadeInTime, FLinearColor::Black);
+		}
+		else
+		{
+			URootViewComponent::ChangeView(*this, *ControlledPawn, RootPhotoReturnTime);
+		}
+		if (const ARootCharacter* RootCharacter = Cast<ARootCharacter>(ControlledPawn))
+		{
+			RootCharacter->GetInteraction()->SetSuspended(false);
+		}
+	}
+	ShowHud(true);
+}
+
+void ARootPlayerController::ShowHud(bool bShown)
+{
+	const TArray<UUserWidget*> Windows = { HudWidget, GuideWidget, QuickSlotWidget };
+	for (UUserWidget* Window : Windows)
+	{
+		if (Window)
+		{
+			URootUIMotion::Show(*Window, bShown, ESlateVisibility::SelfHitTestInvisible);
+		}
+	}
+
+	// 미니맵은 설정에서 꺼 두었을 수 있음
+	if (MinimapWidget)
+	{
+		URootUIMotion::Show(*MinimapWidget, bShown && URootUserSettings::Get().bShowMinimap);
+	}
+}
+
+void ARootPlayerController::TakePhoto(bool bWithInterface)
+{
+	if (!PhotoNotice)
+	{
+		PhotoNotice = CreateWidget<URootPhotoNoticeWidget>(this, URootPhotoNoticeWidget::StaticClass());
+		PhotoNotice->AddToViewport(RootPhotoNoticeZOrder);
+	}
+
+	PhotoNotice->HideNow();
+	URootPhotoLibrary::Get(*this).TakePhoto(bWithInterface, [WeakThis = TWeakObjectPtr<ARootPlayerController>(this)](UTexture2D& Photo)
+	{
+		if (WeakThis.IsValid())
+		{
+			URootAudioSubsystem::Play(WeakThis.Get(), ERootSound::Shutter, 0.8f, 0.03f);
+			WeakThis->PhotoNotice->ShowPhoto(Photo);
+		}
+	});
+}
+
 void ARootPlayerController::ShowTitle()
 {
 	if (!IsLocalController())
@@ -518,6 +683,7 @@ void ARootPlayerController::ShowTitle()
 		return;
 	}
 
+	URootScreenTransition::StartDark(*this, RootViewFadeTime);
 	if (TActorIterator<ARootTitan> Titan(GetWorld()); Titan)
 	{
 		Titan->StartTitleShot();
@@ -537,7 +703,7 @@ void ARootPlayerController::StartNewGame(const FString& FarmName)
 	}
 
 	LeaveTitle();
-	ShowPrologue();
+	ShowIntro();
 }
 
 void ARootPlayerController::ContinueGame(const FRootSaveSummary& Save)
@@ -567,8 +733,37 @@ void ARootPlayerController::LeaveTitle()
 
 void ARootPlayerController::ReopenLevel(const FString& Options)
 {
-	// RestartLevel은 처음에 연 옵션을 그대로 다시 쓰므로 맵 이름으로 새로 엶
-	UGameplayStatics::OpenLevel(this, FName(UGameplayStatics::GetCurrentLevelName(this, true)), true, Options);
+	QuietMusic();
+	URootScreenTransition::Play(*this, [WeakThis = TWeakObjectPtr<ARootPlayerController>(this), Options]()
+	{
+		if (WeakThis.IsValid())
+		{
+			// RestartLevel은 처음에 연 옵션을 그대로 다시 쓰므로 맵 이름으로 새로 엶
+			URootScreenTransition::WaitForLevel(*WeakThis);
+			UGameplayStatics::OpenLevel(WeakThis.Get(), FName(UGameplayStatics::GetCurrentLevelName(WeakThis.Get(), true)), true, Options);
+		}
+	});
+}
+
+void ARootPlayerController::LeaveGame()
+{
+	QuietMusic();
+	URootScreenTransition::Play(*this, [WeakThis = TWeakObjectPtr<ARootPlayerController>(this)]()
+	{
+		if (WeakThis.IsValid())
+		{
+			// 꺼지기 전에 다시 밝아지지 않게 함
+			URootScreenTransition::WaitForLevel(*WeakThis);
+			UKismetSystemLibrary::QuitGame(WeakThis.Get(), WeakThis.Get(), EQuitPreference::Quit, false);
+		}
+	});
+}
+
+void ARootPlayerController::QuietMusic()
+{
+	// 지금 있는 곳의 음악이 다시 켜지지 않도록 확인도 함께 멈춤
+	GetWorldTimerManager().ClearTimer(SurroundingsTimer);
+	GetWorld()->GetSubsystem<URootAudioSubsystem>()->StopMusic();
 }
 
 void ARootPlayerController::ShowGuide()
@@ -606,8 +801,9 @@ void ARootPlayerController::UpdateSurroundings()
 	// 설정 창에서 끄고 켠 것도 여기서 반영
 	if (MinimapWidget)
 	{
-		const bool bShowMinimap = URootUserSettings::Get().bShowMinimap && !bWatchingScene;
-		MinimapWidget->SetVisibility(bShowMinimap ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);
+		// 사진 모드를 연 프레임에도 타이머가 한 번 더 불릴 수 있음
+		const bool bShowMinimap = URootUserSettings::Get().bShowMinimap && !bWatchingScene && !Cast<URootPhotoModeWidget>(ModalWidget);
+		URootUIMotion::Show(*MinimapWidget, bShowMinimap);
 	}
 
 	const APawn* ControlledPawn = GetPawn();
@@ -706,7 +902,7 @@ void ARootPlayerController::UpdateSurroundings()
 			break;
 		}
 	}
-	if (SleepComponent->IsSleeping())
+	if (SleepComponent->IsSleeping() || bWatchingIntro)
 	{
 		Music = ERootMusic::None;
 	}
@@ -752,32 +948,33 @@ void ARootPlayerController::UpdateAchievements()
 	}
 }
 
-void ARootPlayerController::ShowPrologue()
+void ARootPlayerController::ShowIntro()
 {
-	if (PrologueWidgetClass && IsLocalController())
+	if (IsLocalController())
 	{
-		OpenModal(CreateWidget<URootPrologueWidget>(this, PrologueWidgetClass));
+		ChangeInDark([this]() { StartIntro(); });
 	}
 }
 
-void ARootPlayerController::PlayLanding()
+void ARootPlayerController::StartIntro()
 {
-	CloseModal();
 	if (!GetPawn<ACharacter>())
 	{
 		ShowGuide();
 		return;
 	}
 
-	if (ARootLandingScene* Scene = GetWorld()->SpawnActor<ARootLandingScene>())
+	if (ARootIntroScene* Scene = GetWorld()->SpawnActor<ARootIntroScene>())
 	{
+		bWatchingIntro = true;
 		WatchScene(*Scene);
 		Scene->Start(*this);
 	}
 }
 
-void ARootPlayerController::FinishLanding()
+void ARootPlayerController::FinishIntro()
 {
+	bWatchingIntro = false;
 	if (APawn* ControlledPawn = GetPawn())
 	{
 		ControlledPawn->EnableInput(this);
@@ -793,6 +990,17 @@ void ARootPlayerController::ShowEnding()
 		return;
 	}
 
+	CloseModal();
+	ChangeInDark([this]() { StartEnding(); }, RootViewFadeTime);
+}
+
+void ARootPlayerController::StartEnding()
+{
+	// 어두워지는 동안 한 번 더 부탁받았을 수 있음
+	if (GetWorldTimerManager().IsTimerActive(EndingTimer))
+	{
+		return;
+	}
 	CloseModal();
 
 	TActorIterator<ARootTitan> Titan(GetWorld());
@@ -830,7 +1038,7 @@ void ARootPlayerController::WatchScene(AActor& CameraActor)
 	}
 
 	SetViewTarget(&CameraActor);
-	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
+	PlayerCameraManager->StopCameraFade();
 }
 
 void ARootPlayerController::ReturnViewToPawn()
@@ -843,7 +1051,7 @@ void ARootPlayerController::ReturnViewToPawn()
 
 	bWatchingScene = false;
 	SetViewTarget(ControlledPawn);
-	PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
+	PlayerCameraManager->StopCameraFade();
 	const TArray<UUserWidget*> Windows = { HudWidget, GuideWidget, QuickSlotWidget };
 	for (UUserWidget* Window : Windows)
 	{
@@ -873,6 +1081,13 @@ void ARootPlayerController::OpenModal(UUserWidget* Widget, const UInputAction* T
 	else
 	{
 		URootUIMotion::OpenWindows(*ModalWidget);
+		const bool bFullScreen = URootUIStyle::FindWindows(*ModalWidget).IsEmpty();
+
+		// 어두운 동안 연 타이틀이나 프롤로그는 화면이 밝아질 때 뒤의 게임이 비치지 않게 처음부터 다 보임
+		if (!bFullScreen || !URootScreenTransition::IsBusy(*this))
+		{
+			URootUIMotion::Play(*ModalWidget, ERootMotion::Fade, bFullScreen ? RootFullScreenFadeTime : 0.0f);
+		}
 	}
 	URootAudioSubsystem::Play(this, ERootSound::Window, 0.7f);
 
@@ -886,11 +1101,15 @@ void ARootPlayerController::OpenModal(UUserWidget* Widget, const UInputAction* T
 
 void ARootPlayerController::OpenScene(UUserWidget& Widget, AActor& CameraActor)
 {
-	if (!IsModalOpen())
+	// 어두워지는 동안 창이 지워지지 않게 붙잡아 둠
+	ChangeInDark([this, KeptWidget = TStrongObjectPtr<UUserWidget>(&Widget), WeakCamera = TWeakObjectPtr<AActor>(&CameraActor)]()
 	{
-		WatchScene(CameraActor);
-		OpenModal(&Widget, InteractAction);
-	}
+		if (!IsModalOpen() && WeakCamera.IsValid())
+		{
+			WatchScene(*WeakCamera);
+			OpenModal(KeptWidget.Get(), InteractAction);
+		}
+	}, RootViewFadeTime);
 }
 
 void ARootPlayerController::CloseModal()
@@ -899,11 +1118,11 @@ void ARootPlayerController::CloseModal()
 	{
 		return;
 	}
-
-	if (!ModalWidget->IsA<URootDialogueWidget>())
+	if (URootPhotoModeWidget* PhotoMode = Cast<URootPhotoModeWidget>(ModalWidget))
 	{
-		URootUIMotion::CloseWindows(*ModalWidget, RootLeavingZOrder);
+		LeavePhotoMode(*PhotoMode);
 	}
+
 	// 마지막 말을 넘겨서 끝난 장면은 소리 없이 닫음
 	const URootDialogueWidget* Dialogue = Cast<URootDialogueWidget>(ModalWidget);
 	if (ModalToggleAction && !(Dialogue && Dialogue->IsSceneOver()))
@@ -917,7 +1136,7 @@ void ARootPlayerController::CloseModal()
 			}
 		}));
 	}
-	ModalWidget->RemoveFromParent();
+	UUserWidget* ClosedWidget = ModalWidget;
 	ModalWidget = nullptr;
 	ModalToggleAction = nullptr;
 
@@ -927,7 +1146,19 @@ void ARootPlayerController::CloseModal()
 	{
 		ControlledPawn->EnableInput(this);
 	}
-	ReturnViewToPawn();
+	if (bWatchingScene)
+	{
+		// 어두운 배경이 먼저 걷혀 번쩍이지 않도록 장면과 함께 어두워진 뒤에 창을 치움
+		ChangeInDark([this, KeptWidget = TStrongObjectPtr<UUserWidget>(ClosedWidget)]()
+		{
+			KeptWidget->RemoveFromParent();
+			ReturnViewToPawn();
+		}, RootViewFadeTime);
+	}
+	else
+	{
+		URootUIMotion::CloseWidget(*ClosedWidget, RootLeavingZOrder);
+	}
 }
 
 void ARootPlayerController::ShowNotice(const FText& Title, const FText& Text)

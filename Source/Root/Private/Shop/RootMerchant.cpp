@@ -21,6 +21,7 @@
 #include "Pet/RootPet.h"
 #include "Player/RootPlayerBody.h"
 #include "Player/RootPlayerController.h"
+#include "Player/RootViewComponent.h"
 #include "Quest/RootQuestComponent.h"
 #include "ReferenceSkeleton.h"
 #include "Shop/RootAirship.h"
@@ -281,7 +282,7 @@ void ARootMerchant::StartTalk(APlayerController* Customer)
 	}
 
 	ShopLight->SetVisibility(true);
-	Customer->SetViewTargetWithBlend(this, RootShopViewBlendTime);
+	URootViewComponent::ChangeView(*Customer, *this, RootShopViewBlendTime);
 }
 
 void ARootMerchant::EndTalk(APlayerController* Customer)
@@ -299,7 +300,7 @@ void ARootMerchant::EndTalk(APlayerController* Customer)
 	}
 	if (Customer->GetPawn())
 	{
-		Customer->SetViewTargetWithBlend(Customer->GetPawn(), RootShopViewBlendTime);
+		URootViewComponent::ChangeView(*Customer, *Customer->GetPawn(), RootShopViewBlendTime);
 	}
 }
 

@@ -65,6 +65,10 @@ namespace
 
 	// 물음표로 끝나는 말은 마지막 몇 글자를 올려서 말함
 	constexpr int32 RootQuestionLetters = 3;
+
+	// 영어는 같은 말도 글자가 두 배쯤 많아서 그만큼 빨리 찍어야 말하는 시간이 비슷해짐
+	constexpr float RootLatinSpeed = 2.0f;
+	constexpr int32 RootLatinQuestionLetters = 8;
 	constexpr float RootQuestionRise = 3.0f;
 
 	constexpr TCHAR RootHangulFirst = 0xAC00;
@@ -75,9 +79,38 @@ namespace
 		return Letter >= RootHangulFirst && Letter <= RootHangulLast;
 	}
 
+	bool HasHangul(const FString& Text)
+	{
+		for (const TCHAR Letter : Text)
+		{
+			if (IsHangul(Letter))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	bool IsLatinVowel(TCHAR Letter)
+	{
+		return Letter != 0 && FCString::Strchr(TEXT("aeiouyAEIOUY"), Letter) != nullptr;
+	}
+
+	// 소리를 내기 시작할 자리. 한글은 모든 글자, 영어는 이어진 모음의 첫 글자
+	bool StartsSyllable(const FString& Text, int32 Index)
+	{
+		return IsHangul(Text[Index]) || (IsLatinVowel(Text[Index]) && (Index == 0 || !IsLatinVowel(Text[Index - 1])));
+	}
+
 	// 글자의 모음에 맞는 입 모양. 0은 아, 1은 오, 2는 이
 	int32 GetMouthShape(TCHAR Letter)
 	{
+		if (!IsHangul(Letter))
+		{
+			const TCHAR Vowel = FChar::ToLower(Letter);
+			return Vowel == TEXT('a') ? 0 : Vowel == TEXT('o') || Vowel == TEXT('u') ? 1 : 2;
+		}
+
 		constexpr int32 FinalCount = 28;
 		constexpr int32 VowelCount = 21;
 		constexpr int32 Shapes[VowelCount] = { 0, 2, 0, 2, 0, 2, 0, 2, 1, 0, 2, 2, 1, 1, 0, 2, 2, 1, 1, 2, 2 };
@@ -379,6 +412,7 @@ void URootDialogueWidget::StartTyping(const FText& Text, bool bVoice)
 	TypedCount = 0;
 	TypingDelay = 0.0f;
 	SyllableCount = 0;
+	bTypingHangul = HasHangul(TypingLine);
 	bTypingVoice = bVoice;
 	LineText->SetText(FText::GetEmpty());
 	NextText->SetRenderOpacity(IsTyping() ? 0.0f : 1.0f);
@@ -399,21 +433,22 @@ void URootDialogueWidget::UpdateTyping(float DeltaTime)
 	}
 
 	const URootResidentData* Data = GetData();
-	const float LetterTime = 1.0f / (bTypingVoice && Data ? FMath::Max(Data->TalkSpeed, 1.0f) : RootNarrationSpeed);
+	const float LetterSpeed = bTypingVoice && Data ? FMath::Max(Data->TalkSpeed, 1.0f) : RootNarrationSpeed;
+	const float LetterTime = 1.0f / (bTypingHangul ? LetterSpeed : LetterSpeed * RootLatinSpeed);
 	int32 NewCount = TypedCount;
-	TCHAR SpokenLetter = 0;
+	int32 SpokenIndex = INDEX_NONE;
 	TypingDelay -= DeltaTime;
 	while (TypingDelay <= 0.0f && NewCount < TypingLine.Len())
 	{
-		// 낱말의 첫 글자부터 한 글자 걸러 소리를 내면 낱말이 또박또박 끊어져 들림
+		// 낱말의 첫소리부터 하나 걸러 소리를 내면 낱말이 또박또박 끊어져 들림
 		const TCHAR Letter = TypingLine[NewCount];
-		if (!IsHangul(Letter))
+		if (!IsHangul(Letter) && !FChar::IsAlpha(Letter) && Letter != TEXT('\''))
 		{
 			SyllableCount = 0;
 		}
-		else if (SyllableCount++ % 2 == 0)
+		else if (StartsSyllable(TypingLine, NewCount) && SyllableCount++ % 2 == 0)
 		{
-			SpokenLetter = Letter;
+			SpokenIndex = NewCount;
 		}
 		TypingDelay += LetterTime + GetPause(TypingLine, NewCount);
 		++NewCount;
@@ -424,9 +459,9 @@ void URootDialogueWidget::UpdateTyping(float DeltaTime)
 		TypedCount = NewCount;
 		LineText->SetText(FText::FromString(TypingLine.Left(TypedCount)));
 	}
-	if (SpokenLetter && bTypingVoice)
+	if (SpokenIndex != INDEX_NONE && bTypingVoice)
 	{
-		Speak(SpokenLetter);
+		Speak(SpokenIndex);
 	}
 	if (!IsTyping())
 	{
@@ -434,7 +469,7 @@ void URootDialogueWidget::UpdateTyping(float DeltaTime)
 	}
 }
 
-void URootDialogueWidget::Speak(TCHAR Letter)
+void URootDialogueWidget::Speak(int32 LetterIndex)
 {
 	const URootResidentData* Data = GetData();
 	if (!Data || Data->VoiceSounds.IsEmpty())
@@ -442,8 +477,12 @@ void URootDialogueWidget::Speak(TCHAR Letter)
 		return;
 	}
 
-	float Semitones = RootVoiceSteps[(Letter - RootHangulFirst) * 7 % UE_ARRAY_COUNT(RootVoiceSteps)] * Data->VoiceMelody;
-	if (TypedCount > TypingLine.Len() - RootQuestionLetters && TypingLine.EndsWith(TEXT("?")))
+	// 영어는 모음이 몇 개뿐이라 바로 앞 글자까지 더해야 높낮이가 고루 바뀜
+	const TCHAR Letter = TypingLine[LetterIndex];
+	const int32 Pitch = IsHangul(Letter) ? Letter - RootHangulFirst : Letter + (LetterIndex > 0 ? TypingLine[LetterIndex - 1] : 0);
+	float Semitones = RootVoiceSteps[Pitch * 7 % UE_ARRAY_COUNT(RootVoiceSteps)] * Data->VoiceMelody;
+	const int32 QuestionLetters = bTypingHangul ? RootQuestionLetters : RootLatinQuestionLetters;
+	if (TypedCount > TypingLine.Len() - QuestionLetters && TypingLine.EndsWith(TEXT("?")))
 	{
 		Semitones += RootQuestionRise;
 	}
@@ -510,10 +549,20 @@ void URootDialogueWidget::UpdateHearts(float DeltaTime)
 
 void URootDialogueWidget::SetMode(EMode NewMode)
 {
+	const bool bWasGift = Mode == EMode::Gift;
 	Mode = NewMode;
 	const bool bGift = Mode == EMode::Gift;
-	SpeechPanel->SetVisibility(bGift ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
-	GiftPanel->SetVisibility(bGift ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	if (bGift != bWasGift)
+	{
+		// 앞의 판이 사라지는 동안 다음 판이 겹쳐서 나타남
+		URootUIMotion::Show(*SpeechPanel, !bGift, ESlateVisibility::SelfHitTestInvisible);
+		URootUIMotion::Show(*GiftPanel, bGift, ESlateVisibility::Visible);
+	}
+	else
+	{
+		SpeechPanel->SetVisibility(bGift ? ESlateVisibility::Collapsed : ESlateVisibility::SelfHitTestInvisible);
+		GiftPanel->SetVisibility(bGift ? ESlateVisibility::Visible : ESlateVisibility::Collapsed);
+	}
 	MenuRow->SetVisibility(Mode == EMode::Menu ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	ChoiceRow->SetVisibility(IsChoosing() ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Collapsed);
 	NextText->SetVisibility(Mode == EMode::Lines && !IsChoosing() ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Collapsed);

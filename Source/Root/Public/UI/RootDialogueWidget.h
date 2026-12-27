@@ -87,7 +87,7 @@ private:
 	// 글자를 하나씩 찍음. bVoice면 말소리를 함께 냄
 	void StartTyping(const FText& Text, bool bVoice);
 	void FinishTyping();
-	void Speak(TCHAR Letter);
+	void Speak(int32 LetterIndex);
 
 	// 울리던 말소리를 바로 멈춤
 	void StopVoice();
@@ -176,8 +176,9 @@ private:
 	// 다음 글자를 찍을 때까지 남은 시간
 	float TypingDelay = 0.0f;
 
-	// 지금 낱말에서 찍은 한글의 수
+	// 지금 낱말에서 찍은 음절의 수
 	int32 SyllableCount = 0;
+	bool bTypingHangul = true;
 	bool bTypingVoice = false;
 
 	// 아직 울리고 있을 수 있는 말소리

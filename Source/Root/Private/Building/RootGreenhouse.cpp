@@ -303,10 +303,26 @@ void ARootGreenhouse::Upgrade(const ARootPlayerState& User)
 	}
 
 	++Stage;
+	APawn* Pawn = User.GetPawn();
+	const TFunction<void()> Widen = [WeakThis = TWeakObjectPtr<ARootGreenhouse>(this), WeakPawn = TWeakObjectPtr<APawn>(Pawn)]()
+	{
+		if (WeakThis.IsValid())
+		{
+			WeakThis->Widen(WeakPawn.Get());
+		}
+	};
+	if (!Pawn || !ARootPlayerController::PassThroughDark(*Pawn, Widen))
+	{
+		Widen();
+	}
+}
+
+void ARootGreenhouse::Widen(APawn* Pawn)
+{
 	ApplyStage();
 
 	// 넓어진 벽에 끼지 않게 문 앞으로 옮김
-	if (APawn* Pawn = User.GetPawn())
+	if (Pawn)
 	{
 		const double DoorX = Stages[Stage].SizeInTiles.X * GridSize * 0.5 + RootGreenhouseDoorReach * 0.5;
 		FVector Front = GetActorTransform().TransformPosition(FVector(DoorX, 0.0, 0.0));

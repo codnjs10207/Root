@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Engine/DataAsset.h"
+#include "Core/RootDataAsset.h"
 #include "Inventory/RootInventoryComponent.h"
 #include "Templates/SubclassOf.h"
 #include "RootBuildableData.generated.h"
@@ -50,7 +50,7 @@ enum class ERootFurnitureReaction : uint8
 
 // 건축 메뉴에 나오는 건물이나 상점에서 사는 가구 하나의 고정 정보
 UCLASS(BlueprintType)
-class ROOT_API URootBuildableData : public UPrimaryDataAsset
+class ROOT_API URootBuildableData : public URootDataAsset
 {
 	GENERATED_BODY()
 
@@ -96,6 +96,17 @@ public:
 	// BuildingClass가 RootFurniture일 때의 모습
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture")
 	TObjectPtr<UStaticMesh> Mesh;
+
+	// 글자가 새겨진 가구만 채움. 영어로 플레이할 때 Mesh와 Icon 대신 씀. 크기와 충돌은 Mesh와 같아야 함
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "English")
+	TObjectPtr<UStaticMesh> EnglishMesh;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "English")
+	TObjectPtr<UTexture2D> EnglishIcon;
+
+	// 액자(RootPhotoFrame)에 거는 사진의 가로세로. 비율이 다른 사진은 가운데만 보임
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Photo Frame", meta = (Units = "cm"))
+	FVector2D PictureSize = FVector2D::ZeroVector;
 
 	// 0보다 크면 이 색의 불을 켬 (예: 스탠드, 모닥불)
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Furniture", meta = (ClampMin = "0"))
@@ -152,6 +163,10 @@ public:
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Surface", meta = (ClampMin = "0", ClampMax = "1", EditCondition = "Surface != ERootRoomSurface::None"))
 	float SurfaceRoughness = 0.8f;
+
+	// 지금 언어에 맞는 모습과 아이콘
+	UStaticMesh* GetMesh() const;
+	UTexture2D* GetIcon() const;
 
 	bool IsFurniture() const { return BuyPrice > 0 || bGift; }
 	bool HasOwnFootprint() const { return FootprintSize.X > 0.0 && FootprintSize.Y > 0.0; }
