@@ -11,10 +11,12 @@
 #include "Components/StaticMeshComponent.h"
 #include "ContentStreaming.h"
 #include "Core/RootUserSettings.h"
+#include "DayCycle/RootBed.h"
 #include "Dungeon/RootTitan.h"
 #include "Effect/RootCameraShake.h"
 #include "Effect/RootEffect.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -136,6 +138,9 @@ namespace
 
 	const FName RootEyeColorParameter(TEXT("EyeColor"));
 	const FName RootEyeTintParameter(TEXT("EyeTint"));
+
+	// 충전 침대 밑에 깔린 나무 널판
+	const FName RootBedDeckMesh(TEXT("SM_WoodDeck"));
 
 	double SmoothRamp(double From, double To, double Value)
 	{
@@ -434,6 +439,7 @@ void ARootIntroScene::BeginCut(ECut NewCut)
 	Airship->SetPresent(Cut >= ECut::Arrive && Cut != ECut::Fall);
 	Clouds->SetActorHiddenInGame(bIndoors || Cut >= ECut::Edge);
 	Clouds->SetCloudHeight(RootCuts[static_cast<int32>(Cut)].CloudHeight);
+	ShowBeds(Cut != ECut::Land);
 
 	const bool bCrowd = Cut == ECut::Walk || Cut == ECut::Darken;
 	const bool bAlone = Cut == ECut::Face || Cut == ECut::LastEyes || Cut == ECut::Years || Cut == ECut::Arrive;
@@ -869,6 +875,24 @@ void ARootIntroScene::ShowPets(bool bShow)
 	}
 }
 
+void ARootIntroScene::ShowBeds(bool bShow)
+{
+	for (ARootBed* Bed : TActorRange<ARootBed>(GetWorld()))
+	{
+		Bed->SetActorHiddenInGame(!bShow);
+
+		for (AStaticMeshActor* Deck : TActorRange<AStaticMeshActor>(GetWorld()))
+		{
+			const UStaticMesh* DeckMesh = Deck->GetStaticMeshComponent()->GetStaticMesh();
+			if (DeckMesh && DeckMesh->GetFName() == RootBedDeckMesh
+				&& Deck->GetComponentsBoundingBox().IsInsideXY(Bed->GetActorLocation()))
+			{
+				Deck->SetActorHiddenInGame(!bShow);
+			}
+		}
+	}
+}
+
 void ARootIntroScene::PlaceAirship(const FVector& Location, const FRotator& Rotation)
 {
 	Airship->SetActorLocationAndRotation(Location, Rotation);
@@ -921,6 +945,7 @@ void ARootIntroScene::Finish()
 	SetHeroEyes(1.0f);
 	RootPlayerBody::ShowHeldItems(HeldItems);
 	ShowPets(true);
+	ShowBeds(true);
 	Character->SetActorHiddenInGame(false);
 	Character->TeleportTo(LandingTransform.GetLocation(), LandingTransform.Rotator(), false, true);
 	Character->GetCharacterMovement()->StopMovementImmediately();

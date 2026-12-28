@@ -11,6 +11,7 @@
 #include "Combat/RootChainBolt.h"
 #include "Combat/RootEnemy.h"
 #include "Combat/RootHealthComponent.h"
+#include "Combat/RootHitReaction.h"
 #include "Combat/RootRivetProjectile.h"
 #include "Components/PrimitiveComponent.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -26,6 +27,7 @@
 #include "GameFramework/RootMotionSource.h"
 #include "Inventory/RootItemData.h"
 #include "Kismet/GameplayStatics.h"
+#include "Misc/App.h"
 #include "Player/RootCharacter.h"
 #include "Player/RootPlayerController.h"
 #include "Player/RootViewComponent.h"
@@ -42,8 +44,20 @@ namespace
 	constexpr float RootPoseBlendOut = 0.25f;
 
 	// 맞는 순간의 게임 속도
-	constexpr float RootHitStopSpeed = 0.05f;
-	constexpr float RootHitFlashTime = 0.09f;
+	constexpr float RootHitStopSpeed = 0.02f;
+	constexpr float RootChainFlashTime = 0.09f;
+
+	// 맞은 것의 가장자리가 달아오르는 색
+	const FLinearColor RootRimColor(1.0f, 0.5f, 0.2f);
+
+	// 몸이 무거운 적이 밀리는 정도와, 적을 쓰러뜨릴 때 화면이 더 크게 밀리는 정도
+	constexpr float RootHeavyReaction = 0.35f;
+	constexpr float RootCriticalReaction = 1.35f;
+	constexpr float RootFinishKick = 2.1f;
+
+	// 겉으로 보이는 몸이 콜리전보다 커서 그만큼 앞에서 터짐. 높이는 휘두르는 손에 맞춤
+	constexpr double RootHitSurfaceGap = 18.0;
+	constexpr double RootHitHeight = 15.0;
 
 	const FLinearColor RootCriticalColor(1.0f, 0.5f, 0.05f);
 
@@ -73,7 +87,8 @@ namespace
 
 URootCombatComponent::URootCombatComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false;
 
 	static ConstructorHelpers::FObjectFinder<UAnimSequenceBase> AttackFinder(
 		TEXT("/Game/Characters/Mannequins/Anims/Unarmed/Attack/MM_Attack_01.MM_Attack_01"));
@@ -303,7 +318,7 @@ void URootCombatComponent::Shoot(const URootWeaponData& Weapon)
 		const FVector Muzzle = View->GetPointFromEye(RootViewMuzzle);
 		const FVector Direction = FindViewShotDirection(*View, Muzzle, Weapon.ShotRange);
 		ARootRivetProjectile::Launch(*this, Muzzle, Direction, Weapon, GetAttackDamage());
-		ARootEffect::Spawn(this, ERootEffect::Hit, View->GetPointFromEye(RootViewMuzzleFlash), Direction.Rotation());
+		ARootEffect::Spawn(this, ERootEffect::Muzzle, View->GetPointFromEye(RootViewMuzzleFlash), Direction.Rotation());
 		return;
 	}
 
@@ -311,7 +326,7 @@ void URootCombatComponent::Shoot(const URootWeaponData& Weapon)
 	const FVector Start = Character->GetActorLocation() + FVector(0.0f, 0.0f, RootMuzzleHeight);
 	const FVector Direction = FindShotDirection(Start, Weapon.ShotRange);
 	ARootRivetProjectile::Launch(*this, Start, Direction, Weapon, GetAttackDamage());
-	ARootEffect::Spawn(this, ERootEffect::Hit, Start + Character->GetActorForwardVector() * RootMuzzleForward, Direction.Rotation());
+	ARootEffect::Spawn(this, ERootEffect::Muzzle, Start + Character->GetActorForwardVector() * RootMuzzleForward, Direction.Rotation());
 }
 
 FVector URootCombatComponent::FindShotDirection(const FVector& Start, float Range) const
@@ -420,11 +435,13 @@ void URootCombatComponent::HitTargets(const TArray<AActor*>& Targets, const FVec
 	{
 		ChainLightning(*Targets[0], Targets, *Weapon, Damage * Weapon->ChainDamageScale);
 	}
+	const FVector HitDirection = Targets[0]->GetActorLocation() - GetOwner()->GetActorLocation();
+	bool bFinished = false;
 	for (AActor* Target : Targets)
 	{
 		if (IsValid(Target))
 		{
-			HitTarget(*Target, FMath::Lerp(Target->GetActorLocation(), HitOrigin, 0.5f), Weapon, Damage);
+			bFinished |= HitTarget(*Target, FindHitLocation(*Target, HitOrigin), Weapon, Damage);
 		}
 	}
 
@@ -432,11 +449,26 @@ void URootCombatComponent::HitTargets(const TArray<AActor*>& Targets, const FVec
 	{
 		GetWorld()->GetSubsystem<URootAudioSubsystem>()->PlaySoundAt(Weapon->HitSound, HitOrigin);
 	}
-	URootCameraShake::Shake(this, Weapon && Weapon->Knockback > 0.0f ? 0.55f : 0.32f);
-	StartHitStop();
+	const bool bStrong = Weapon && Weapon->Knockback > 0.0f;
+	URootCameraShake::Shake(this, bFinished ? 0.55f : bStrong ? 0.4f : 0.2f);
+	URootCameraShake::Kick(this, HitDirection, bFinished ? RootFinishKick : 1.0f);
+	StartHitStop(bFinished ? FinishHitStopScale : 1.0f);
 }
 
-void URootCombatComponent::HitTarget(AActor& Target, const FVector& HitLocation, const URootWeaponData* Weapon, float Damage)
+FVector URootCombatComponent::FindHitLocation(const AActor& Target, const FVector& HitOrigin) const
+{
+	// 몸속에서 터지면 섬광과 불티가 몸에 가려짐
+	const FVector Start = GetOwner()->GetActorLocation() + FVector(0.0, 0.0, RootHitHeight);
+	FVector Surface;
+	const double Distance = Target.ActorGetDistanceToCollision(Start, ECC_Pawn, Surface);
+	if (Distance <= 0.0)
+	{
+		return FMath::Lerp(Target.GetActorLocation(), HitOrigin, 0.5);
+	}
+	return Surface + (Start - Surface) / Distance * FMath::Min(RootHitSurfaceGap, Distance * 0.5);
+}
+
+bool URootCombatComponent::HitTarget(AActor& Target, const FVector& HitLocation, const URootWeaponData* Weapon, float Damage)
 {
 	ACharacter* Character = GetCharacter();
 	const bool bCritical = Weapon && FMath::FRand() < Weapon->CriticalChance;
@@ -448,9 +480,16 @@ void URootCombatComponent::HitTarget(AActor& Target, const FVector& HitLocation,
 		ARootEffect::Spawn(this, ERootEffect::Hit, HitLocation + FVector(0.0f, 0.0f, 25.0f), FRotator(60.0f, Character->GetActorRotation().Yaw, 0.0f));
 	}
 
-	// 느려진 동안 덮이는 색이 지워지지 않도록 번쩍임을 먼저 보여 줌
-	ARootEffect::Flash(Target, bCritical ? RootCriticalColor : FLinearColor::White, 0.85f, RootHitFlashTime);
-	if (ARootEnemy* Enemy = Weapon ? Cast<ARootEnemy>(&Target) : nullptr)
+	// 느려진 동안 덮이는 색이 지워지지 않도록 달아오르는 빛을 먼저 보여 줌
+	ARootEnemy* Enemy = Cast<ARootEnemy>(&Target);
+	const float Reaction = (Enemy && Enemy->IsHeavy() ? RootHeavyReaction : 1.0f) * (bCritical ? RootCriticalReaction : 1.0f);
+	URootHitReaction::Play(Target, Target.GetActorLocation() - Character->GetActorLocation(),
+		bCritical ? RootCriticalColor : RootRimColor, Reaction);
+	if (Weapon && Weapon->SlowTime > 0.0f)
+	{
+		ARootEffect::Spawn(this, ERootEffect::Frost, HitLocation, Character->GetActorRotation());
+	}
+	if (Enemy && Weapon)
 	{
 		if (Weapon->SlowTime > 0.0f)
 		{
@@ -462,7 +501,10 @@ void URootCombatComponent::HitTarget(AActor& Target, const FVector& HitLocation,
 		}
 	}
 
+	// 쓰러진 적은 바로 사라지므로 내구도를 먼저 찾아 둠
+	const URootHealthComponent* Health = Target.FindComponentByClass<URootHealthComponent>();
 	UGameplayStatics::ApplyDamage(&Target, bCritical ? Damage * Weapon->CriticalScale : Damage, Character->GetController(), Character, nullptr);
+	return Enemy && Health && Health->IsDepleted();
 }
 
 void URootCombatComponent::ChainLightning(const AActor& Source, const TArray<AActor*>& AlreadyHit, const URootWeaponData& Weapon,
@@ -497,25 +539,46 @@ void URootCombatComponent::ChainLightning(const AActor& Source, const TArray<AAc
 		AActor& Target = *Candidates[Index];
 		const FVector To = Target.GetActorLocation();
 		ARootChainBolt::Spawn(this, From, To, Weapon.EffectColor);
-		ARootEffect::Flash(Target, Weapon.EffectColor, 0.85f, RootHitFlashTime);
+		ARootEffect::Flash(Target, Weapon.EffectColor, 0.85f, RootChainFlashTime);
 		UGameplayStatics::ApplyDamage(&Target, Damage, GetCharacter()->GetController(), GetOwner(), nullptr);
 		From = To;
 	}
 }
 
-void URootCombatComponent::StartHitStop()
+void URootCombatComponent::StartHitStop(float Scale)
 {
 	if (HitStopTime <= 0.0f)
 	{
 		return;
 	}
-
-	// 타이머도 함께 느려지므로 느려진 만큼 짧게 맞춤
+	HitStopElapsed = 0.0f;
+	HitStopScale = Scale;
 	UGameplayStatics::SetGlobalTimeDilation(this, RootHitStopSpeed);
-	GetWorld()->GetTimerManager().SetTimer(HitStopTimerHandle, FTimerDelegate::CreateWeakLambda(this, [this]()
+	SetComponentTickEnabled(true);
+}
+
+void URootCombatComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	// 게임이 느려진 동안이므로 실제 시간으로 잼
+	HitStopElapsed += FMath::Min(static_cast<float>(FApp::GetDeltaTime()), 0.05f);
+	const float Release = FMath::Clamp((HitStopElapsed - HitStopTime * HitStopScale) / (HitStopRelease * HitStopScale), 0.0f, 1.0f);
+	UGameplayStatics::SetGlobalTimeDilation(this, FMath::Lerp(RootHitStopSpeed, 1.0f, FMath::Square(Release)));
+	if (Release >= 1.0f)
+	{
+		SetComponentTickEnabled(false);
+	}
+}
+
+void URootCombatComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 멈춘 순간에 사라지면 게임이 느려진 채로 남음
+	if (IsComponentTickEnabled())
 	{
 		UGameplayStatics::SetGlobalTimeDilation(this, 1.0f);
-	}), HitStopTime * RootHitStopSpeed, false);
+	}
+	Super::EndPlay(EndPlayReason);
 }
 
 void URootCombatComponent::TryDash()

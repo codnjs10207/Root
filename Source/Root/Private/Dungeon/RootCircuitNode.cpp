@@ -23,7 +23,6 @@ ARootCircuitNode::ARootCircuitNode()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BaseMesh(TEXT("/Game/Root/Art/Dungeon/SM_Device_CircuitBase.SM_Device_CircuitBase"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> DialMesh(TEXT("/Game/Root/Art/Dungeon/SM_Device_CircuitDial.SM_Device_CircuitDial"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BodyMaterial(TEXT("/Game/Root/Art/Dungeon/M_Device.M_Device"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowMaterial(TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
 
 	Base = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Base"));
@@ -36,8 +35,8 @@ ARootCircuitNode::ARootCircuitNode()
 	Wire->SetStaticMesh(DialMesh.Object);
 	Wire->SetCollisionProfileName(TEXT("BlockAllDynamic"));
 
-	RootDeviceGlow::ApplyMaterials(Base, BodyMaterial.Object, GlowMaterial.Object);
-	RootDeviceGlow::ApplyMaterials(Wire, BodyMaterial.Object, GlowMaterial.Object);
+	RootDeviceGlow::ApplyGlow(Base, GlowMaterial.Object);
+	RootDeviceGlow::ApplyGlow(Wire, GlowMaterial.Object);
 }
 
 void ARootCircuitNode::OnConstruction(const FTransform& Transform)

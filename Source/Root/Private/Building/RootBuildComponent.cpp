@@ -5,6 +5,7 @@
 #include "Building/RootBuilding.h"
 #include "Building/RootBuildZone.h"
 #include "Building/RootCabinInterior.h"
+#include "Building/RootRangePreviewComponent.h"
 #include "Building/RootRelocation.h"
 #include "CollisionQueryParams.h"
 #include "CollisionShape.h"
@@ -20,6 +21,7 @@
 #include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "Farming/RootFarmGrid.h"
 #include "Farming/RootFarmTile.h"
 #include "GameFramework/Character.h"
@@ -54,6 +56,9 @@ namespace
 	constexpr float RootBuildFloorClearance = 10.0f;
 	constexpr float RootBuildSideClearance = 5.0f;
 	constexpr float RootBuildCheckHeight = 100.0f;
+
+	// 한 칸을 함께 쓰는 두 건물의 중심이 이보다 어긋나면 겹친 것으로 봄
+	constexpr double RootSharedTileTolerance = 5.0;
 
 	// 칸에 맞추지 않는 장식을 놓는 간격과 한 번에 돌리는 각도
 	constexpr double RootFreeSnapSize = 10.0;
@@ -374,9 +379,16 @@ void URootBuildComponent::StartPlacing(URootBuildableData* Data)
 	Footprint.Height = RootBuildCheckHeight;
 
 	// 실제 건물과 같은 메시를 초록이나 빨강으로 칠해 미리 보여 줌
-	const UStaticMeshComponent* SourceMesh = Data->BuildingClass->GetDefaultObject<ARootBuilding>()->GetMesh();
+	const ARootBuilding* DefaultBuilding = Data->BuildingClass->GetDefaultObject<ARootBuilding>();
+	const UStaticMeshComponent* SourceMesh = DefaultBuilding->GetMesh();
 	AddPreview(*SourceMesh, FTransform::Identity);
 	PreviewOffsets.Last() = SourceMesh->GetRelativeTransform();
+	if (const UStaticMeshComponent* MovingMesh = DefaultBuilding->GetMovingMesh())
+	{
+		AddPreview(*MovingMesh, FTransform::Identity);
+		PreviewOffsets.Last() = MovingMesh->GetRelativeTransform() * SourceMesh->GetRelativeTransform();
+	}
+	AddRangePreview(*DefaultBuilding);
 
 	if (Data->IsFurniture() && Data->Mesh)
 	{
@@ -428,6 +440,10 @@ void URootBuildComponent::StartRelocating()
 	for (const UMeshComponent* Source : GetVisibleMeshes(*Held))
 	{
 		AddPreview(*Source, Origin);
+	}
+	if (const ARootBuilding* Building = Cast<ARootBuilding>(Held))
+	{
+		AddRangePreview(*Building);
 	}
 	UpdatePreview();
 }
@@ -613,8 +629,21 @@ bool URootBuildComponent::TraceView(FHitResult& OutHit) const
 
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuild), false, GetOwner());
 	IgnoreHeldActors(QueryParams);
-	return GetWorld()->LineTraceSingleByChannel(OutHit, ViewLocation, ViewLocation + ViewDirection * BuildDistance,
-		ECC_Camera, QueryParams);
+	const FVector End = ViewLocation + ViewDirection * BuildDistance;
+	const bool bHit = GetWorld()->LineTraceSingleByChannel(OutHit, ViewLocation, End, ECC_Camera, QueryParams);
+
+	// 살수기는 카메라가 지나쳐 가므로, 한 칸을 함께 쓸 건물은 따로 찾음
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, ViewLocation, bHit ? OutHit.ImpactPoint : End, GetBuildObjectTypes(), QueryParams);
+	for (const FHitResult& Hit : Hits)
+	{
+		if (CanShareTileWith(Hit.GetActor()))
+		{
+			OutHit = Hit;
+			return true;
+		}
+	}
+	return bHit;
 }
 
 void URootBuildComponent::DropToFloorIndoors(FHitResult& InOutHit) const
@@ -850,8 +879,44 @@ void URootBuildComponent::AddPreview(const UMeshComponent& Source, const FTransf
 	PreviewOffsets.Add(Source.GetComponentTransform().GetRelativeTransform(Origin));
 }
 
+void URootBuildComponent::AddRangePreview(const ARootBuilding& Building)
+{
+	if (Building.GetRangeHalfSize() <= 0.0f)
+	{
+		return;
+	}
+
+	RangePreview = NewObject<URootRangePreviewComponent>(GetOwner());
+	RangePreview->SetMobility(EComponentMobility::Movable);
+	RangePreview->SetVisibility(false);
+	RangePreview->RegisterComponent();
+	RangePreview->SetBuilding(Building);
+}
+
+void URootBuildComponent::UpdateRangePreview(bool bVisible)
+{
+	if (!RangePreview)
+	{
+		return;
+	}
+
+	RangePreview->SetVisibility(bVisible);
+	if (bVisible)
+	{
+		FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootBuildRange), false, GetOwner());
+		IgnoreHeldActors(QueryParams);
+		RangePreview->ShowAt(PlacementTransform.GetLocation(), QueryParams);
+	}
+}
+
 void URootBuildComponent::ClearPreview()
 {
+	if (RangePreview)
+	{
+		RangePreview->DestroyComponent();
+		RangePreview = nullptr;
+	}
+
 	for (UMeshComponent* Preview : PreviewMeshes)
 	{
 		if (Preview)
@@ -967,6 +1032,7 @@ void URootBuildComponent::UpdatePreview()
 	SetPreviewVisible(bHit);
 	if (!bHit)
 	{
+		UpdateRangePreview(false);
 		bCanPlace = false;
 		return;
 	}
@@ -974,11 +1040,26 @@ void URootBuildComponent::UpdatePreview()
 	DropToFloorIndoors(Hit);
 
 	const FQuat Turn(FVector::UpVector, FMath::DegreesToRadians(PlacementYaw - SourceTransform.Rotator().Yaw));
-	const FVector Location = SnapToGrid(Hit.ImpactPoint) + FVector(0.0, 0.0, HeightOffset);
+
+	// 한 칸을 함께 쓸 수 있는 건물을 바라보면 옆면이나 윗면에 걸리지 않고 그 건물의 자리에 맞춤
+	const bool bSharing = CanShareTileWith(Hit.GetActor());
+	FVector Location = bSharing ? Hit.GetActor()->GetActorLocation() : SnapToGrid(Hit.ImpactPoint);
+
+	// 작물 위에 놓는 것은 온실의 밭처럼 격자에서 벗어난 칸에도 가운데를 맞춤
+	const ARootBuilding* Held = GetHeldBuilding();
+	if (Held && Held->LeavesRoomForCrop(FVector::ZeroVector) && Hit.GetActor() && Hit.GetActor()->IsA<ARootFarmTile>())
+	{
+		Location = FVector(FVector2D(Hit.GetActor()->GetActorLocation()), Hit.ImpactPoint.Z);
+	}
+	Location.Z += HeightOffset;
+	const bool bOnFloor = bSharing || Hit.ImpactNormal.Z >= RootMinFloorNormalZ;
 	PlacementTransform = FTransform(Turn * SourceTransform.GetRotation(), Location, SourceTransform.GetScale3D());
-	bCanPlace = Hit.ImpactNormal.Z >= RootMinFloorNormalZ && CanPlaceAt(PlacementTransform)
+	bCanPlace = bOnFloor && CanPlaceAt(PlacementTransform)
 		&& CanArriveAt(PlacementTransform);
 	ShowPreviewAtPlacement();
+
+	// 벽의 옆면이나 집 안처럼 시설을 놓을 수 없는 곳에서는 범위를 보여 주지 않음
+	UpdateRangePreview(bOnFloor && IsPlacementAllowedAt(Location));
 }
 
 void URootBuildComponent::ShowPreviewAtPlacement()
@@ -1053,6 +1134,12 @@ double URootBuildComponent::GetHeightAboveFloor(const AActor& Actor) const
 		return 0.0;
 	}
 
+	// 살수기 밑의 수확기처럼 같은 자리에 다른 것이 서 있으면 둘 다 바닥에 있는 것
+	if (Hit.bStartPenetrating)
+	{
+		return 0.0;
+	}
+
 	// 얇은 발판 위에 놓인 것은 맨바닥에 놓인 것과 같게 봄
 	const double Height = Location.Z - Hit.ImpactPoint.Z;
 	return FMath::Abs(Height) <= RootBuildFloorClearance ? 0.0 : Height;
@@ -1107,6 +1194,10 @@ bool URootBuildComponent::CanPlaceAt(const FTransform& Transform) const
 	{
 		return true;
 	}
+	if (CoversCrop(Transform))
+	{
+		return false;
+	}
 
 	const FVector HalfExtent(
 		FMath::Max(Footprint.HalfSize.X - RootBuildSideClearance, 1.0),
@@ -1126,13 +1217,67 @@ bool URootBuildComponent::CanPlaceAt(const FTransform& Transform) const
 	for (const FOverlapResult& Overlap : Overlaps)
 	{
 		const bool bIgnored = Footprint.bIgnorePawns && Overlap.GetActor() && Overlap.GetActor()->IsA<APawn>();
-		if (!bIgnored && TakesSpace(Overlap))
+		const bool bShared = CanShareTileWith(Overlap.GetActor())
+			&& FVector::Dist2D(Overlap.GetActor()->GetActorLocation(), Transform.GetLocation()) < RootSharedTileTolerance;
+		if (!bIgnored && !bShared && TakesSpace(Overlap))
 		{
 			return false;
 		}
 	}
 
 	return true;
+}
+
+const ARootBuilding* URootBuildComponent::GetHeldBuilding() const
+{
+	if (Mode == EMode::Relocate)
+	{
+		return Cast<ARootBuilding>(Target.Get());
+	}
+	return SelectedData && SelectedData->BuildingClass ? SelectedData->BuildingClass->GetDefaultObject<ARootBuilding>() : nullptr;
+}
+
+bool URootBuildComponent::CanShareTileWith(const AActor* Other) const
+{
+	const ARootBuilding* Building = Cast<ARootBuilding>(Other);
+	const ARootBuilding* Held = GetHeldBuilding();
+	return Building && Held && Held->CanShareTile(*Building);
+}
+
+bool URootBuildComponent::CoversCrop(const FTransform& Transform) const
+{
+	// 펫은 밭을 밟고 다니므로 작물 옆에도 내려놓을 수 있음
+	const AActor* Held = Mode == EMode::Relocate ? Target.Get() : nullptr;
+	if (Held && Held->IsA<APawn>())
+	{
+		return false;
+	}
+
+	const ARootBuilding* HeldBuilding = GetHeldBuilding();
+	const FTransform Origin(Transform.GetRotation(), Transform.GetLocation());
+	for (const ARootFarmTile* Tile : TActorRange<ARootFarmTile>(GetWorld()))
+	{
+		// 옮기는 농장이나 온실에 딸린 밭은 함께 움직임
+		if (!Tile->HasCrop() || (Held && Tile->GetOwner() == Held))
+		{
+			continue;
+		}
+
+		// 살수기는 작물 위에 놓을 수 있음
+		if (HeldBuilding && HeldBuilding->LeavesRoomForCrop(Tile->GetActorLocation() - Transform.GetLocation()))
+		{
+			continue;
+		}
+
+		const FVector Offset = Origin.InverseTransformPosition(Tile->GetActorLocation()) - FVector(Footprint.Center, 0.0);
+		if (FMath::Abs(Offset.X) < Footprint.HalfSize.X + ARootFarmTile::CropRadius
+			&& FMath::Abs(Offset.Y) < Footprint.HalfSize.Y + ARootFarmTile::CropRadius
+			&& FMath::Abs(Offset.Z + HeightOffset) < Footprint.Height)
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 bool URootBuildComponent::CanArriveAt(const FTransform& TargetTransform) const

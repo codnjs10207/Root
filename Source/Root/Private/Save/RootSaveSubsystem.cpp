@@ -193,7 +193,7 @@ bool URootSaveSubsystem::LoadProgress()
 	{
 		if (const FVector* Location = SaveGame->ChestLocations.Find(Spawner->GetFName()))
 		{
-			Spawner->PlaceChest(*Location);
+			Spawner->RestoreChest(*Location);
 		}
 	}
 

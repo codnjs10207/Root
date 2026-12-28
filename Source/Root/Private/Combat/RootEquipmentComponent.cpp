@@ -2,6 +2,7 @@
 
 #include "Combat/RootCombatComponent.h"
 #include "Combat/RootWeaponData.h"
+#include "Combat/RootWeaponTrail.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
@@ -10,7 +11,9 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ReferenceSkeleton.h"
+#include "Player/RootCharacter.h"
 #include "Player/RootPlayerBody.h"
+#include "Player/RootViewComponent.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
@@ -18,11 +21,18 @@ namespace
 	constexpr float RootFieldOpenSpeed = 7.0f;
 	// 막의 무늬와 테두리는 면이 겹쳐 있어 바탕보다 진하게 보임
 	constexpr float RootFieldOpacity = 0.16f;
-	constexpr float RootArcOpacity = 0.9f;
+	constexpr float RootArcOpacity = 0.4f;
 	constexpr float RootEffectGlow = 1.6f;
 
 	// 맞기 조금 전, 팔이 앞으로 나오는 순간부터 궤적을 보여 줌
 	constexpr float RootArcLead = 0.12f;
+
+	// 날의 궤적은 맞은 뒤 이만큼 더 그림
+	constexpr float RootBladeFollow = 0.10f;
+
+	// 1인칭에서는 궤적이 눈앞을 덮으므로 옅게 함
+	constexpr float RootViewTrailScale = 0.35f;
+	constexpr float RootBladeGlow = 2.6f;
 
 	constexpr float RootHoldBlendInSpeed = 12.0f;
 	constexpr float RootHoldBlendOutSpeed = 5.0f;
@@ -63,6 +73,9 @@ void URootEquipmentComponent::BeginPlay()
 
 	Arc = CreateEffect(ArcMesh, ArcMaterial);
 	Field = CreateEffect(FieldMesh, FieldMaterial);
+	Trail = NewObject<URootWeaponTrail>(GetOwner());
+	Trail->SetupAttachment(GetOwner()->GetRootComponent());
+	Trail->RegisterComponent();
 	Field->SetRelativeLocation(FVector(70.0f, 0.0f, 0.0f));
 
 	if (URootCombatComponent* Combat = GetOwner()->FindComponentByClass<URootCombatComponent>())
@@ -243,7 +256,21 @@ void URootEquipmentComponent::HandleAttackStarted(const FRootAttackMotion& Motio
 {
 	SwingTimeLeft = Motion.SwingTime;
 	ArcTimeLeft = ArcDuration + FMath::Max(Motion.HitDelay - RootArcLead, 0.0f);
+	StartTrail(Motion);
 	SetComponentTickEnabled(true);
+}
+
+void URootEquipmentComponent::StartTrail(const FRootAttackMotion& Motion)
+{
+	if (!Held || !Weapon || !Weapon->bHeldInHand || Weapon->ShotRange > 0.0f || Weapon->ArcScale <= 0.0f)
+	{
+		return;
+	}
+
+	const ARootCharacter* Character = Cast<ARootCharacter>(GetOwner());
+	const UStaticMeshComponent* Copy = Character && Character->IsFirstPerson() ? Character->GetView()->FindHandCopy(*Held) : nullptr;
+	const float Delay = FMath::Max(Motion.HitDelay - RootArcLead, 0.0f);
+	Trail->Follow(Copy ? *Copy : *Held, Weapon->EffectColor * (Copy ? RootBladeGlow * RootViewTrailScale : RootBladeGlow), Delay, Motion.HitDelay + RootBladeFollow - Delay);
 }
 
 void URootEquipmentComponent::HandleGuardChanged(bool bGuarding)
@@ -291,7 +318,8 @@ void URootEquipmentComponent::UpdateArc(float DeltaTime)
 	const float Scale = Weapon ? Weapon->ArcScale : 1.0f;
 	ArcTimeLeft = FMath::Max(ArcTimeLeft - DeltaTime, 0.0f);
 	const float Progress = FMath::Max(1.0f - ArcTimeLeft / ArcDuration, 0.0f);
-	Arc->SetVisibility(Scale > 0.0f && ArcTimeLeft > 0.0f && ArcTimeLeft <= ArcDuration);
+	const bool bOnArm = !Weapon || !Weapon->bHeldInHand;
+	Arc->SetVisibility(bOnArm && Scale > 0.0f && ArcTimeLeft > 0.0f && ArcTimeLeft <= ArcDuration);
 	Arc->SetRelativeRotation(FRotator(0.0f, FMath::Lerp(55.0f, -55.0f, Progress), Weapon ? Weapon->ArcTilt : -18.0f));
 	Arc->SetRelativeScale3D(FVector(FMath::Max(Scale, 0.01f)));
 	if (ArcMaterial)

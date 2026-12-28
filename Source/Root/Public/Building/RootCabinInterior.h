@@ -12,6 +12,7 @@ class ARootDoor;
 class ARootMirror;
 class ARootPlayerState;
 class UInstancedStaticMeshComponent;
+class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPointLightComponent;
 class UStaticMesh;
@@ -129,7 +130,7 @@ private:
 	FVector2D GetHalfSize() const;
 	FTransform GetDefaultMirrorPlacement() const;
 
-	// 창밖이 어두워지면 창으로 드는 빛을 줄임
+	// 창밖이 어두워지면 창으로 드는 빛과 창밖 하늘의 밝기를 줄임
 	UFUNCTION()
 	void HandleNightChanged(bool bNewNight);
 
@@ -158,6 +159,9 @@ private:
 
 	UPROPERTY(VisibleAnywhere, Category = "Cabin")
 	TObjectPtr<UPointLightComponent> WindowLight;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WindowSky;
 
 	UPROPERTY(Transient)
 	TObjectPtr<ARootDoor> Door;

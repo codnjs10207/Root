@@ -20,6 +20,9 @@ public:
 	bool GetChestLocation(FVector& OutLocation) const;
 	void PlaceChest(const FVector& Location);
 
+	// 저장된 자리에 다시 놓음. 그 자리가 막혔으면 다른 빈자리로 옮김
+	void RestoreChest(const FVector& SavedLocation);
+
 protected:
 	virtual void BeginPlay() override;
 

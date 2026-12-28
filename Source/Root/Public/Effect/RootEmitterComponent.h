@@ -50,6 +50,10 @@ struct FRootEmitterSettings
 	UPROPERTY(EditAnywhere, Category = "Emitter")
 	FVector AlignAxis = FVector::ZeroVector;
 
+	// 0보다 크면 같은 노즐에서 이 시간 안에 앞서 나온 입자까지 이어진 줄기가 됨. AlignAxis가 위(Z)이고 높이 100cm인 메시에만 씀
+	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (ClampMin = "0", Units = "s"))
+	float StretchTime = 0.0f;
+
 	// 1초에 도는 각도. AlignAxis가 0일 때 입자마다 다른 축으로 돎
 	UPROPERTY(EditAnywhere, Category = "Emitter", meta = (Units = "deg"))
 	float SpinSpeed = 0.0f;
@@ -93,10 +97,20 @@ public:
 	// 최대 개수만큼 한꺼번에 뿜음
 	void Burst();
 
+	// 정해 둔 노즐 대신 Location에서 하나를 뿜음. 남은 자리가 없으면 무시함
+	void EmitAt(const FVector& Location);
+
+	// bStopAtFloor인 입자가 바닥에 닿아 사라질 때마다 그 자리를 알림
+	TFunction<void(const FVector&)> OnLanded;
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 	UPROPERTY(EditAnywhere, Category = "Emitter")
 	FRootEmitterSettings Settings;
+
+	// 입자가 나오는 곳. 비우면 자신. 빠르게 움직이는 것에 이 컴포넌트를 붙이면 떠 있는 입자까지 함께 번져 보이므로 따로 둠
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> Source;
 
 protected:
 	virtual void BeginPlay() override;
@@ -112,11 +126,15 @@ private:
 		// 지금까지 돈 각도와 1초에 도는 각도
 		float SpinAngle = 0.0f;
 		float SpinSpeed = 0.0f;
+
+		// 같은 노즐에서 바로 앞에 나온 입자
+		int32 Leader = INDEX_NONE;
 		bool bAlive = false;
 		bool bResting = false;
 	};
 
-	void SpawnParticle(FParticle& Particle) const;
+	FTransform GetSourceTransform() const;
+	void SpawnParticle(FParticle& Particle, const FTransform& Origin);
 	void BounceParticle(FParticle& Particle, float FloorHeight) const;
 	FTransform GetParticleTransform(const FParticle& Particle) const;
 
@@ -125,6 +143,15 @@ private:
 
 	TArray<FParticle> Particles;
 	TArray<FTransform> Transforms;
+
+	// 노즐마다 마지막으로 나온 입자
+	TArray<int32> LastFromNozzle;
+
+	// 앞 프레임에 입자가 나오던 자리
+	FTransform LastSourceTransform;
+
+	// 다음 입자가 나올 노즐. 여러 노즐에서 고르게 나오도록 차례로 씀
+	int32 NextNozzle = 0;
 
 	// 아직 만들지 못하고 쌓인 입자의 수
 	float PendingSpawns = 0.0f;

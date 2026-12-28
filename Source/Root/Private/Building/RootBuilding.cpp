@@ -56,6 +56,11 @@ ARootBuilding* ARootBuilding::Spawn(UWorld* World, URootBuildableData* BuildingD
 	return Building;
 }
 
+bool ARootBuilding::IsInRange(const FVector& Center, const FVector& Location, float HalfSize)
+{
+	return FMath::Abs(Location.X - Center.X) <= HalfSize && FMath::Abs(Location.Y - Center.Y) <= HalfSize;
+}
+
 TArray<FRootItemStack> ARootBuilding::GetRefund() const
 {
 	return Data ? Data->Cost : TArray<FRootItemStack>();

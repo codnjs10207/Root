@@ -45,6 +45,8 @@ ARootSnowEffect::ARootSnowEffect()
 	Flake.Color = FLinearColor(0.16f, 0.62f, 1.0f);
 	Flake.Glow = 1.8f;
 	Flake.Extent = FVector(1100.0f, 1100.0f, 550.0f);
+	Flake.ThinDistance = 320.0f;
+	Flake.HideDistance = 110.0f;
 	Flake.Opacity = 0.95f;
 
 	// 눈꽃 사이에서 반짝이는 전자기 알갱이

@@ -9,12 +9,12 @@ namespace RootDeviceGlow
 	// FBX에 저장된 불빛 칸의 이름
 	const FName GlowSlotName(TEXT("M_DeviceGlow"));
 
-	void ApplyMaterials(UStaticMeshComponent* Mesh, UMaterialInterface* BodyMaterial, UMaterialInterface* GlowMaterial)
+	void ApplyGlow(UStaticMeshComponent* Mesh, UMaterialInterface* GlowMaterial)
 	{
 		const int32 GlowSlot = Mesh->GetMaterialIndex(GlowSlotName);
-		for (int32 Slot = 0; Slot < Mesh->GetNumMaterials(); ++Slot)
+		if (GlowSlot != INDEX_NONE)
 		{
-			Mesh->SetMaterial(Slot, Slot == GlowSlot ? GlowMaterial : BodyMaterial);
+			Mesh->SetMaterial(GlowSlot, GlowMaterial);
 		}
 	}
 

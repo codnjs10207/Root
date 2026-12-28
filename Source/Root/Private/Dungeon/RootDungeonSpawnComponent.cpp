@@ -33,12 +33,14 @@ namespace
 		const double Bottom = Mineral.GetComponentsBoundingBox(true).Min.Z;
 		Mineral.AddActorWorldOffset(FVector(0.0, 0.0, FloorZ - Bottom - RootMineralSink));
 	}
-	constexpr float RootEnemyRadius = 75.0f;
+	constexpr float RootEnemyRadius = 90.0f;
 	// 적의 캡슐 가운데 높이
 	constexpr float RootEnemySpawnHeight = 60.0f;
 	constexpr int32 RootSpawnAttempts = 80;
 	// 떨어져 있는 기억 조각 둘레에 비워 두는 거리
 	constexpr float RootFragmentClearance = 80.0f;
+	// 저장된 자리가 바닥 위인지 볼 때 허용하는 높이 차이
+	constexpr double RootFloorTolerance = 60.0;
 }
 
 URootDungeonSpawnComponent::URootDungeonSpawnComponent()
@@ -46,11 +48,16 @@ URootDungeonSpawnComponent::URootDungeonSpawnComponent()
 	PrimaryComponentTick.bCanEverTick = false;
 }
 
-void URootDungeonSpawnComponent::SetLayout(const FVector2D& NewHalfSize, TConstArrayView<float> NewDividers)
+void URootDungeonSpawnComponent::SetLayout(const FVector2D& NewHalfSize, TConstArrayView<float> NewDividers,
+	TConstArrayView<FRootDungeonFloor> NewFloors, TConstArrayView<FBox2D> NewHoles)
 {
 	HalfSize = NewHalfSize;
 	Dividers.Reset();
 	Dividers.Append(NewDividers);
+	Floors.Reset();
+	Floors.Append(NewFloors);
+	Holes.Reset();
+	Holes.Append(NewHoles);
 }
 
 void URootDungeonSpawnComponent::BeginPlay()
@@ -246,19 +253,57 @@ bool URootDungeonSpawnComponent::FindFreeSpot(float Radius, bool bReachableOnly,
 	const double MaxY = HalfSize.Y - RootSpawnEdgeMargin;
 	for (int32 Attempt = 0; Attempt < RootSpawnAttempts; ++Attempt)
 	{
-		const FVector Local(FMath::FRandRange(MinX, MaxX), FMath::FRandRange(-MaxY, MaxY), 0.0);
+		FVector Local(FMath::FRandRange(MinX, MaxX), FMath::FRandRange(-MaxY, MaxY), 0.0);
 		const bool bNearDivider = Dividers.ContainsByPredicate([&Local](float DividerX)
 		{
 			return FMath::Abs(Local.X - DividerX) < RootSpawnDividerMargin;
 		});
+		const bool bHasFloor = PickFloorHeight(FVector2D(Local), Radius, Local.Z);
 		const FVector Location = GetOwner()->GetActorTransform().TransformPosition(Local);
-		if (!bNearDivider && IsSpotAllowed(Location, Radius))
+		if (!bNearDivider && bHasFloor && IsSpotAllowed(Location, Radius))
 		{
 			OutLocation = Location;
 			return true;
 		}
 	}
 	return false;
+}
+
+bool URootDungeonSpawnComponent::IsSpotFree(const FVector& Location, float Radius) const
+{
+	const FVector Local = GetOwner()->GetActorTransform().InverseTransformPosition(Location);
+	const FVector2D Spot(Local);
+	const bool bOnGround = FMath::Abs(Local.Z) < RootFloorTolerance
+		&& !Holes.ContainsByPredicate([&Spot](const FBox2D& Hole) { return Hole.IsInside(Spot); });
+	const bool bOnFloor = bOnGround || Floors.ContainsByPredicate([&Spot, &Local](const FRootDungeonFloor& Floor)
+	{
+		return Floor.Area.IsInside(Spot) && FMath::Abs(Local.Z - Floor.Height) < RootFloorTolerance;
+	});
+	return bOnFloor && IsSpotAllowed(Location, Radius);
+}
+
+bool URootDungeonSpawnComponent::PickFloorHeight(const FVector2D& Spot, float Radius, double& OutHeight) const
+{
+	TArray<double, TInlineAllocator<4>> Heights;
+	if (!Holes.ContainsByPredicate([&Spot, Radius](const FBox2D& Hole) { return Hole.ExpandBy(Radius).IsInside(Spot); }))
+	{
+		Heights.Add(0.0);
+	}
+	for (const FRootDungeonFloor& Floor : Floors)
+	{
+		// 가장자리에 걸치지 않도록 반지름만큼 안쪽만 씀
+		if (Floor.Area.ExpandBy(-Radius).IsInside(Spot))
+		{
+			Heights.Add(Floor.Height);
+		}
+	}
+	if (Heights.IsEmpty())
+	{
+		return false;
+	}
+
+	OutHeight = Heights[FMath::RandHelper(Heights.Num())];
+	return true;
 }
 
 bool URootDungeonSpawnComponent::IsSpotAllowed(const FVector& Location, float Radius) const
@@ -297,8 +342,10 @@ bool URootDungeonSpawnComponent::IsSpotAllowed(const FVector& Location, float Ra
 	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
 	constexpr float HalfHeight = 60.0f;
 	TArray<FOverlapResult> Overlaps;
+	// 기본값은 삼각형으로 검사해서 큰 상자의 속을 빈 곳으로 보므로, 속이 찬 단순 충돌로 검사
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootDungeonSpot), false);
 	GetWorld()->OverlapMultiByObjectType(Overlaps, Location + FVector(0.0, 0.0, HalfHeight + 10.0), FQuat::Identity,
-		ObjectParams, FCollisionShape::MakeBox(FVector(Radius, Radius, HalfHeight)));
+		ObjectParams, FCollisionShape::MakeBox(FVector(Radius, Radius, HalfHeight)), QueryParams);
 	return !Overlaps.ContainsByPredicate([](const FOverlapResult& Overlap)
 	{
 		// 던전 전체를 덮는 후처리 상자처럼 막지 않는 영역은 무시

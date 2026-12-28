@@ -82,8 +82,11 @@ public:
 	// 눈에서 보는 쪽(X), 오른쪽(Y), 위(Z)로 떨어진 자리
 	FVector GetPointFromEye(const FVector& Offset) const;
 
+	// 몸에 붙은 물건을 1인칭 손에 똑같이 들려 준 것. 아직 없으면 nullptr
+	const UStaticMeshComponent* FindHandCopy(const UStaticMeshComponent& Source) const;
+
 	// 사진 모드를 1인칭에서 열 때, 주인공이 보이게 뒤로 물러난 자리
-	FVector FindOutsideLocation() const;
+	FVector FindOutsideLocation(const FRotator& Rotation) const;
 
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
@@ -112,7 +115,7 @@ private:
 
 	// 카메라가 머리에 닿을 만큼 가까우면 원래 몸을 숨기고 1인칭 손을 보여 줌
 	void ShowHands(bool bShow);
-	void HideBody(bool bHide) const;
+	void HideBody(bool bHide);
 	FVector FindEyeOffset() const;
 
 	void UpdateHands(float DeltaTime);
@@ -158,6 +161,7 @@ private:
 	bool bFirstPerson = false;
 	bool bWholeBody = false;
 	bool bHandsShown = false;
+	bool bBodyHidden = false;
 	bool bStarted = false;
 
 	// 0이면 3인칭, 1이면 1인칭

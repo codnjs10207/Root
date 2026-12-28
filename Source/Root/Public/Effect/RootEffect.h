@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Effect/RootSpriteComponent.h"
 #include "GameFramework/Actor.h"
 #include "RootEffect.generated.h"
 
@@ -13,13 +14,19 @@ class UStaticMeshComponent;
 
 enum class ERootEffect : uint8
 {
-	// 공격이 맞은 자리의 불꽃
+	// 공격이 맞은 자리의 불꽃. 회전의 앞쪽으로 불티가 튐
 	Hit,
 
-	// 적이 부서지며 튀는 톱니바퀴
+	// 얼리거나 느리게 하는 무기가 맞을 때 더해지는 찬 안개와 얼음 조각
+	Frost,
+
+	// 총구에서 앞으로 뿜는 짧은 불과 연기
+	Muzzle,
+
+	// 적이 부서지며 터지는 불과 연기, 튀는 톱니바퀴
 	Break,
 
-	// 윤활유가 떨어져 튀는 방울과 금빛 고리
+	// 윤활유가 떨어져 튀는 방울과 천천히 떠오르는 금빛 가루
 	Water,
 	Harvest,
 
@@ -52,6 +59,9 @@ public:
 
 	static void Spawn(const UObject* Source, ERootEffect Effect, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
 
+	// 타격으로 게임이 멈춘 동안에도 천천히 움직여 보이도록 게임 시간에 곱하는 값. 평소에는 1
+	static float GetVisualSpeed(const AActor& Actor);
+
 	// 액터의 겉면을 잠깐 한 가지 색으로 빛나게 함
 	static void Flash(AActor& Actor, const FLinearColor& Color, float Opacity, float Duration);
 
@@ -63,18 +73,21 @@ protected:
 private:
 	// 종류에 맞춰 입자의 모양과 개수를 정함. BeginPlay보다 먼저 호출
 	void Configure(ERootEffect Effect);
-	void ConfigureDust(int32 Count, float Speed, float Life, float StartSize, float EndSize, float Opacity);
+	FRootSpriteLayer& AddLayer(ERootSprite Sprite, int32 Count);
+
+	// 바닥을 따라 퍼지거나 Direction 쪽으로 날리는 먼지
+	FRootSpriteLayer& AddDust(int32 Count, float Speed, float Life, float Size, float Opacity);
+	void AddFlash(const FVector& Location, float Size, float Brightness, float Life);
+	float FindFloorHeight() const;
 	void UpdateRing(float Progress);
 	void UpdateSpiral(float Progress);
 
 	UPROPERTY()
-	TObjectPtr<URootEmitterComponent> Sparks;
-
-	UPROPERTY()
 	TObjectPtr<URootEmitterComponent> Pieces;
 
+	// 윤활유 방울
 	UPROPERTY()
-	TObjectPtr<URootEmitterComponent> Puffs;
+	TObjectPtr<URootEmitterComponent> Drops;
 
 	// 바닥에서 퍼지는 고리
 	UPROPERTY()
@@ -92,16 +105,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OverlayMaterial;
 
-	// 가장자리가 흐려지고 주변 빛을 받는 먼지
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> DustMaterial;
-
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OilMaterial;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> RingMaterial;
 
+	TArray<FRootSpriteLayer> Layers;
 	TArray<FTransform> SpiralTransforms;
 	FLinearColor Color = FLinearColor::White;
 	float Duration = 0.6f;

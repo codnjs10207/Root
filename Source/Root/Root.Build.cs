@@ -13,6 +13,7 @@ public class Root : ModuleRules
 			"Engine",
 			"InputCore",
 			"EnhancedInput",
+			"ProceduralMeshComponent",
 			"UMG"
 		});
 

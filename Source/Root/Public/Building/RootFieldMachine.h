@@ -16,6 +16,9 @@ class ROOT_API ARootFieldMachine : public ARootBuilding
 public:
 	ARootFieldMachine();
 
+	virtual float GetRangeHalfSize() const override { return WorkHalfSize; }
+	virtual bool WorksOnFarmTiles() const override { return true; }
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -24,8 +27,9 @@ protected:
 
 	virtual void WorkOnTile(ARootFarmTile& Tile) PURE_VIRTUAL(ARootFieldMachine::WorkOnTile, );
 
+	// 일하는 네모의 절반 크기. 250이면 시설을 가운데 둔 5x5칸
 	UPROPERTY(EditDefaultsOnly, Category = "Machine", meta = (ClampMin = "0", Units = "cm"))
-	float WorkRadius = 250.0f;
+	float WorkHalfSize = 250.0f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Machine", meta = (ClampMin = "0.5", Units = "s"))
 	float WorkInterval = 5.0f;

@@ -1,9 +1,11 @@
 #include "Effect/RootEffect.h"
 
+#include "CollisionQueryParams.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Effect/RootEmitterComponent.h"
+#include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
@@ -29,6 +31,26 @@ namespace
 
 	// 1인칭에서는 눈에서 이보다 가까운 빛을 약하게 함. 벽에 붙어 쏘면 화면이 하얗게 뜸
 	constexpr double RootFullLightDistance = 350.0;
+
+	// 타격으로 게임이 멈춘 동안에도 이펙트는 이 속도로 움직임
+	constexpr float RootFrozenGameSpeed = 0.4f;
+	constexpr float RootFrozenEffectSpeed = 0.42f;
+
+	// 튀는 조각이 닿을 바닥을 찾는 거리
+	constexpr double RootFloorSearchDistance = 400.0;
+	constexpr float RootDefaultFloorDepth = 60.0f;
+
+	// 충격파가 다 퍼졌을 때의 반지름(cm)과, 고리 그림 안에서 고리가 있는 자리
+	constexpr float RootShockwaveRadius = 520.0f;
+	constexpr float RootShockSpriteRadius = 0.78f;
+
+	const FLinearColor RootFlashColor(1.0f, 0.60f, 0.26f);
+	const FLinearColor RootFrostColor(0.30f, 0.75f, 1.0f);
+	const FLinearColor RootDustColor(0.42f, 0.37f, 0.31f);
+	// 폭발의 그을음. 햇빛을 받아도 하얗게 뜨지 않도록 어두움
+	const FLinearColor RootSootColor(0.03f, 0.027f, 0.025f);
+	const FLinearColor RootSootDustColor(0.17f, 0.145f, 0.12f);
+	const FLinearColor RootSmokeColor(0.21f, 0.19f, 0.18f);
 }
 
 ARootEffect::ARootEffect()
@@ -36,16 +58,13 @@ ARootEffect::ARootEffect()
 	PrimaryActorTick.bCanEverTick = true;
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> RingMesh(TEXT("/Game/Root/Art/Effect/SM_Fx_Ring.SM_Fx_Ring"));
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> SparkMesh(TEXT("/Game/Root/Art/Effect/SM_Fx_Spark.SM_Fx_Spark"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> GearMesh(TEXT("/Game/Root/Art/Effect/SM_Fx_Gear.SM_Fx_Gear"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowFinder(TEXT("/Game/Root/Art/Weather/M_WeatherParticle.M_WeatherParticle"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MetalFinder(TEXT("/Game/Root/Art/Effect/M_Fx_Metal.M_Fx_Metal"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OverlayFinder(TEXT("/Game/Root/Art/Materials/M_BuildOverlay.M_BuildOverlay"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DustFinder(TEXT("/Game/Root/Art/Effect/M_Fx_Dust.M_Fx_Dust"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OilFinder(TEXT("/Game/Root/Art/Effect/M_Oil.M_Oil"));
 	GlowMaterial = GlowFinder.Object;
-	DustMaterial = DustFinder.Object;
 	OilMaterial = OilFinder.Object;
 	OverlayMaterial = OverlayFinder.Object;
 
@@ -59,12 +78,11 @@ ARootEffect::ARootEffect()
 		Emitter->Settings.Count = 0;
 		return Emitter;
 	};
-	Sparks = CreateEmitter(TEXT("Sparks"), SparkMesh.Object);
-	Sparks->Settings.AlignAxis = FVector::ForwardVector;
 	Pieces = CreateEmitter(TEXT("Pieces"), GearMesh.Object);
 	Pieces->Settings.Material = MetalFinder.Object;
 	Pieces->Settings.SpinSpeed = 540.0f;
-	Puffs = CreateEmitter(TEXT("Puffs"), SphereMesh.Object);
+	Drops = CreateEmitter(TEXT("Drops"), SphereMesh.Object);
+	Drops->Settings.Material = OilMaterial;
 
 	Ring = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ring"));
 	Ring->SetupAttachment(RootComponent);
@@ -86,6 +104,9 @@ ARootEffect::ARootEffect()
 	Light->SetRelativeLocation(FVector(0.0f, 0.0f, 40.0f));
 	Light->SetIntensityUnits(ELightUnits::Candelas);
 	Light->SetAttenuationRadius(600.0f);
+
+	// 매끈한 바닥에 비친 빛이 하얀 얼룩으로 뜨지 않게 함
+	Light->SetSpecularScale(0.1f);
 	Light->SetCastShadows(false);
 	Light->SetVisibility(false);
 }
@@ -105,6 +126,14 @@ void ARootEffect::Spawn(const UObject* Source, ERootEffect Effect, const FVector
 		EffectActor->Configure(Effect);
 		EffectActor->FinishSpawning(Transform);
 	}
+}
+
+float ARootEffect::GetVisualSpeed(const AActor& Actor)
+{
+	// 속도를 바꾼 프레임의 시간은 아직 예전 속도이므로, 정해 둔 배율이 아니라 이번 프레임에 실제로 흐른 비율을 씀
+	const UWorld* World = Actor.GetWorld();
+	const float GameSpeed = World->GetDeltaSeconds() / FMath::Max(World->DeltaRealTimeSeconds, UE_SMALL_NUMBER);
+	return GameSpeed < RootFrozenGameSpeed ? RootFrozenEffectSpeed / FMath::Max(GameSpeed, UE_KINDA_SMALL_NUMBER) : 1.0f;
 }
 
 void ARootEffect::Flash(AActor& Actor, const FLinearColor& FlashColor, float Opacity, float FlashDuration)
@@ -143,212 +172,500 @@ void ARootEffect::Flash(AActor& Actor, const FLinearColor& FlashColor, float Opa
 	}), FlashDuration, false);
 }
 
-void ARootEffect::ConfigureDust(int32 Count, float Speed, float Life, float StartSize, float EndSize, float Opacity)
+FRootSpriteLayer& ARootEffect::AddLayer(ERootSprite Sprite, int32 Count)
 {
-	FRootEmitterSettings& Puff = Puffs->Settings;
-	Puff.Material = DustMaterial;
-	Puff.Count = Count;
-	Puff.MinSpeed = Speed * 0.35f;
-	Puff.MaxSpeed = Speed;
-	Puff.Gravity = -20.0f;
-	Puff.Life = Life;
-	Puff.StartScale = FVector(StartSize);
-	Puff.EndScale = FVector(EndSize);
-	Puff.Color = FLinearColor(0.42f, 0.37f, 0.31f);
-	Puff.Opacity = Opacity;
+	FRootSpriteLayer& Layer = Layers.AddDefaulted_GetRef();
+	Layer.Sprite = Sprite;
+	Layer.Count = Count;
+	return Layer;
+}
+
+FRootSpriteLayer& ARootEffect::AddDust(int32 Count, float Speed, float Life, float Size, float Opacity)
+{
+	FRootSpriteLayer& Dust = AddLayer(ERootSprite::Dust, Count);
+	Dust.Color = RootDustColor;
+	Dust.Speed = FVector2f(Speed * 0.35f, Speed);
+	Dust.Life = FVector2f(Life * 0.7f, Life);
+	Dust.Size = FVector2f(Size * 0.65f, Size);
+	Dust.Grow = FVector2f(0.6f, 1.4f);
+	Dust.Drag = 3.2f;
+	Dust.Gravity = -10.0f;
+	Dust.Strength = Opacity;
+	Dust.FadePower = 0.8f;
+	return Dust;
+}
+
+void ARootEffect::AddFlash(const FVector& Location, float Size, float Brightness, float Life)
+{
+	FRootSpriteLayer& Flash = AddLayer(ERootSprite::Flash, 1);
+	Flash.Origin = Location;
+	Flash.Color = RootFlashColor;
+	Flash.Size = FVector2f(Size);
+	Flash.Grow = FVector2f(0.75f, 1.5f);
+	Flash.Life = FVector2f(Life);
+	Flash.Strength = Brightness;
+	Flash.FadePower = 1.6f;
+
+	FRootSpriteLayer& Glow = AddLayer(ERootSprite::Glow, 1);
+	Glow.Origin = Location;
+	Glow.Color = RootFlashColor;
+	Glow.Size = FVector2f(Size * 0.8f);
+	Glow.Grow = FVector2f(1.0f, 2.0f);
+	Glow.Life = FVector2f(Life);
+	Glow.Strength = Brightness * 0.12f;
+	Glow.FadePower = 2.0f;
 }
 
 void ARootEffect::Configure(ERootEffect Effect)
 {
-	FRootEmitterSettings& Spark = Sparks->Settings;
 	FRootEmitterSettings& Piece = Pieces->Settings;
-	FRootEmitterSettings& Puff = Puffs->Settings;
+	Piece.Color = FLinearColor(0.50f, 0.32f, 0.10f);
 
 	switch (Effect)
 	{
 	case ERootEffect::Hit:
-		Color = FLinearColor(1.0f, 0.62f, 0.25f);
-		Duration = 0.35f;
-		LightIntensity = 60.0f;
-		Spark.Count = 26;
-		Spark.MinSpeed = 220.0f;
-		Spark.MaxSpeed = 620.0f;
-		Spark.YawSpread = 180.0f;
-		Spark.PitchSpread = 80.0f;
-		Spark.Gravity = 500.0f;
-		Spark.Life = 0.28f;
-		Spark.StartScale = FVector(0.34f, 0.5f, 0.5f);
-		Spark.EndScale = FVector(0.12f, 0.25f, 0.25f);
-		Spark.Glow = 6.0f;
-		Piece.Count = 3;
-		Piece.MinSpeed = 180.0f;
-		Piece.MaxSpeed = 320.0f;
-		Piece.YawSpread = 180.0f;
-		Piece.PitchSpread = 60.0f;
-		Piece.Life = 0.6f;
-		Piece.StartScale = Piece.EndScale = FVector(0.10f);
+	{
+		Color = RootFlashColor;
+		Duration = 0.18f;
+		LightIntensity = 3.0f;
+		AddFlash(FVector::ZeroVector, 54.0f, 1.2f, 0.10f);
+
+		// 때린 쪽으로 쏟아지는 불티와, 사방으로 튀는 짧은 불티
+		FRootSpriteLayer& Main = AddLayer(ERootSprite::Spark, 58);
+		Main.Direction = FVector(0.6, 0.0, 0.8);
+		Main.Cone = 50.0f;
+		Main.Speed = FVector2f(250.0f, 950.0f);
+		Main.Life = FVector2f(0.12f, 0.50f);
+		Main.Size = FVector2f(0.45f, 0.95f);
+		Main.Grow = FVector2f(1.0f, 0.45f);
+		Main.Drag = 5.0f;
+		Main.Gravity = 700.0f;
+		Main.StretchTime = 0.026f;
+		Main.Strength = 5.0f;
+		Main.FadePower = 0.9f;
+		Main.Heat = 0.55f;
+		Main.Cooling = 0.9f;
+		Main.bBounce = true;
+
+		FRootSpriteLayer& Wide = AddLayer(ERootSprite::Spark, 26);
+		Wide.Cone = 100.0f;
+		Wide.Speed = FVector2f(100.0f, 500.0f);
+		Wide.Life = FVector2f(0.10f, 0.32f);
+		Wide.Size = FVector2f(0.3f, 0.5f);
+		Wide.Grow = FVector2f(1.0f, 0.45f);
+		Wide.Drag = 6.0f;
+		Wide.Gravity = 600.0f;
+		Wide.StretchTime = 0.018f;
+		Wide.Strength = 5.0f;
+		Wide.Heat = 0.55f;
+		Wide.bBounce = true;
+
+		FRootSpriteLayer& Embers = AddLayer(ERootSprite::Spark, 16);
+		Embers.Direction = FVector(1.0, 0.0, 0.6);
+		Embers.Cone = 70.0f;
+		Embers.Speed = FVector2f(50.0f, 220.0f);
+		Embers.Life = FVector2f(0.5f, 1.05f);
+		Embers.Size = FVector2f(0.3f, 0.5f);
+		Embers.Drag = 2.5f;
+		Embers.Gravity = 60.0f;
+		Embers.StretchTime = 0.012f;
+		Embers.Drift = 5.0f;
+		Embers.Strength = 3.0f;
+		Embers.Heat = 0.67f;
+		Embers.bTwinkle = true;
+
+		FRootSpriteLayer& Haze = AddLayer(ERootSprite::Smoke, 6);
+		Haze.Direction = FVector::ForwardVector;
+		Haze.Cone = 55.0f;
+		Haze.Scatter = 8.0f;
+		Haze.Color = RootSmokeColor;
+		Haze.Speed = FVector2f(40.0f, 150.0f);
+		Haze.Life = FVector2f(0.40f, 0.70f);
+		Haze.Size = FVector2f(30.0f, 56.0f);
+		Haze.Grow = FVector2f(0.6f, 1.3f);
+		Haze.Drag = 4.0f;
+		Haze.Gravity = -20.0f;
+		Haze.Strength = 0.12f;
+		Haze.FadePower = 0.7f;
 		break;
+	}
+
+	case ERootEffect::Frost:
+	{
+		Color = RootFrostColor;
+		Duration = 0.4f;
+		LightIntensity = 8.0f;
+
+		FRootSpriteLayer& Mist = AddLayer(ERootSprite::Smoke, 7);
+		Mist.Direction = FVector::ForwardVector;
+		Mist.Cone = 60.0f;
+		Mist.Scatter = 8.0f;
+		Mist.Color = FLinearColor(0.42f, 0.58f, 0.68f);
+		Mist.Speed = FVector2f(40.0f, 150.0f);
+		Mist.Life = FVector2f(0.45f, 0.80f);
+		Mist.Size = FVector2f(34.0f, 62.0f);
+		Mist.Grow = FVector2f(0.6f, 1.3f);
+		Mist.Drag = 4.0f;
+		Mist.Gravity = -20.0f;
+		Mist.Strength = 0.30f;
+		Mist.FadePower = 0.7f;
+
+		// 짧고 굵은 얼음 조각이 무겁게 떨어짐
+		FRootSpriteLayer& Shards = AddLayer(ERootSprite::Glow, 14);
+		Shards.Direction = FVector::ForwardVector;
+		Shards.Cone = 60.0f;
+		Shards.Color = FLinearColor(0.55f, 0.85f, 1.0f);
+		Shards.Speed = FVector2f(150.0f, 450.0f);
+		Shards.Life = FVector2f(0.35f, 0.70f);
+		Shards.Size = FVector2f(1.2f, 2.6f);
+		Shards.Drag = 1.5f;
+		Shards.Gravity = 980.0f;
+		Shards.StretchTime = 0.012f;
+		Shards.Strength = 2.2f;
+		Shards.bBounce = true;
+		Shards.bTwinkle = true;
+		break;
+	}
+
+	case ERootEffect::Muzzle:
+	{
+		Color = RootFlashColor;
+		Duration = 0.10f;
+		LightIntensity = 14.0f;
+		AddFlash(FVector(3.0, 0.0, 0.0), 36.0f, 6.0f, 0.075f);
+
+		FRootSpriteLayer& Tongue = AddLayer(ERootSprite::Fire, 4);
+		Tongue.Direction = FVector::ForwardVector;
+		Tongue.Cone = 10.0f;
+		Tongue.Color = RootSmokeColor;
+		Tongue.Speed = FVector2f(120.0f, 360.0f);
+		Tongue.Life = FVector2f(0.07f, 0.11f);
+		Tongue.Size = FVector2f(16.0f, 26.0f);
+		Tongue.Grow = FVector2f(0.7f, 1.3f);
+		Tongue.Drag = 9.0f;
+		Tongue.Heat = 1.0f;
+		Tongue.Cooling = 0.7f;
+		Tongue.FadePower = 0.6f;
+
+		FRootSpriteLayer& Sparks = AddLayer(ERootSprite::Spark, 30);
+		Sparks.Direction = FVector::ForwardVector;
+		Sparks.Cone = 24.0f;
+		Sparks.Speed = FVector2f(300.0f, 1200.0f);
+		Sparks.Life = FVector2f(0.08f, 0.26f);
+		Sparks.Size = FVector2f(0.14f, 0.28f);
+		Sparks.Grow = FVector2f(1.0f, 0.5f);
+		Sparks.Drag = 7.0f;
+		Sparks.Gravity = 300.0f;
+		Sparks.StretchTime = 0.014f;
+		Sparks.Strength = 9.0f;
+		Sparks.Heat = 1.0f;
+
+		FRootSpriteLayer& Smoke = AddLayer(ERootSprite::Smoke, 8);
+		Smoke.Direction = FVector::ForwardVector;
+		Smoke.Cone = 30.0f;
+		Smoke.Scatter = 2.0f;
+		Smoke.Color = FLinearColor(0.40f, 0.38f, 0.36f);
+		Smoke.Speed = FVector2f(50.0f, 170.0f);
+		Smoke.Life = FVector2f(0.45f, 0.95f);
+		Smoke.Size = FVector2f(9.0f, 20.0f);
+		Smoke.Grow = FVector2f(0.5f, 1.4f);
+		Smoke.Drag = 4.5f;
+		Smoke.Gravity = -35.0f;
+		Smoke.Strength = 0.34f;
+		Smoke.FadePower = 0.9f;
+		break;
+	}
 
 	case ERootEffect::Break:
-		Color = FLinearColor(1.0f, 0.55f, 0.2f);
-		Duration = 0.6f;
-		LightIntensity = 140.0f;
-		RingRadius = 130.0f;
-		Spark.Count = 40;
-		Spark.MinSpeed = 260.0f;
-		Spark.MaxSpeed = 760.0f;
-		Spark.YawSpread = 180.0f;
-		Spark.PitchSpread = 85.0f;
-		Spark.Gravity = 700.0f;
-		Spark.Life = 0.45f;
-		Spark.StartScale = FVector(0.4f, 0.6f, 0.6f);
-		Spark.EndScale = FVector(0.15f, 0.3f, 0.3f);
-		Spark.Glow = 6.0f;
-		Piece.Count = 12;
+	{
+		Color = FLinearColor(1.0f, 0.50f, 0.18f);
+		Duration = 0.45f;
+		LightIntensity = 8.0f;
+		AddFlash(FVector::ZeroVector, 130.0f, 0.5f, 0.10f);
+
+		FRootSpriteLayer& Pressure = AddLayer(ERootSprite::Warp, 1);
+		Pressure.Size = FVector2f(50.0f);
+		Pressure.Grow = FVector2f(1.0f, 8.5f);
+		Pressure.Life = FVector2f(0.22f);
+		Pressure.FadePower = 1.3f;
+
+		FRootSpriteLayer& Ground = AddDust(22, 690.0f, 1.0f, 70.0f, 0.26f);
+		Ground.Color = RootSootDustColor;
+		Ground.bOutward = true;
+		Ground.Origin = FVector(0.0, 0.0, -30.0);
+		Ground.Speed = FVector2f(420.0f, 690.0f);
+		Ground.Drag = 6.0f;
+
+		FRootSpriteLayer& Smoke = AddLayer(ERootSprite::Smoke, 13);
+		Smoke.Cone = 80.0f;
+		Smoke.Scatter = 25.0f;
+		Smoke.Color = RootSootColor;
+		Smoke.Speed = FVector2f(50.0f, 260.0f);
+		Smoke.Life = FVector2f(0.8f, 1.5f);
+		Smoke.Size = FVector2f(90.0f, 170.0f);
+		Smoke.Grow = FVector2f(0.55f, 1.3f);
+		Smoke.Drag = 2.6f;
+		Smoke.Gravity = -70.0f;
+		Smoke.Strength = 0.72f;
+		Smoke.FadePower = 0.75f;
+
+		FRootSpriteLayer& Fire = AddLayer(ERootSprite::Fire, 18);
+		Fire.Cone = 95.0f;
+		Fire.Scatter = 26.0f;
+		Fire.Color = RootSootColor;
+		Fire.Speed = FVector2f(40.0f, 170.0f);
+		Fire.Life = FVector2f(0.40f, 0.75f);
+		Fire.Size = FVector2f(45.0f, 115.0f);
+		Fire.Grow = FVector2f(0.6f, 1.3f);
+		Fire.Drag = 4.0f;
+		Fire.Gravity = -60.0f;
+		Fire.FadePower = 0.5f;
+		Fire.Heat = 0.8f;
+		Fire.Cooling = 0.9f;
+
+		FRootSpriteLayer& Sparks = AddLayer(ERootSprite::Spark, 130);
+		Sparks.Cone = 105.0f;
+		Sparks.Scatter = 10.0f;
+		Sparks.Speed = FVector2f(200.0f, 1050.0f);
+		Sparks.Life = FVector2f(0.25f, 1.0f);
+		Sparks.Size = FVector2f(0.4f, 0.8f);
+		Sparks.Grow = FVector2f(1.0f, 0.5f);
+		Sparks.Drag = 3.2f;
+		Sparks.Gravity = 980.0f;
+		Sparks.StretchTime = 0.026f;
+		Sparks.Strength = 5.0f;
+		Sparks.Heat = 0.6f;
+		Sparks.Cooling = 0.8f;
+		Sparks.bBounce = true;
+
+		FRootSpriteLayer& Embers = AddLayer(ERootSprite::Spark, 46);
+		Embers.Cone = 80.0f;
+		Embers.Scatter = 20.0f;
+		Embers.Speed = FVector2f(60.0f, 320.0f);
+		Embers.Life = FVector2f(0.7f, 1.6f);
+		Embers.Size = FVector2f(0.3f, 0.55f);
+		Embers.Drag = 2.2f;
+		Embers.Gravity = -35.0f;
+		Embers.StretchTime = 0.012f;
+		Embers.Drift = 9.0f;
+		Embers.Strength = 3.0f;
+		Embers.Heat = 0.7f;
+		Embers.bTwinkle = true;
+
+		Piece.Count = 17;
 		Piece.Nozzles = { FTransform(RootUpward) };
-		Piece.MinSpeed = 260.0f;
-		Piece.MaxSpeed = 520.0f;
-		Piece.YawSpread = 50.0f;
-		Piece.PitchSpread = 50.0f;
-		Piece.Life = 0.95f;
-		Piece.StartScale = FVector(0.2f);
-		Piece.EndScale = FVector(0.16f);
-		Puff.Count = 14;
-		Puff.MinSpeed = 40.0f;
-		Puff.MaxSpeed = 130.0f;
-		Puff.YawSpread = 180.0f;
-		Puff.PitchSpread = 60.0f;
-		Puff.Gravity = -60.0f;
-		Puff.Life = 0.8f;
-		Puff.StartScale = FVector(0.2f);
-		Puff.EndScale = FVector(0.55f);
-		Puff.Color = FLinearColor(0.10f, 0.09f, 0.08f);
-		Puff.Opacity = 0.2f;
+		Piece.MinSpeed = 180.0f;
+		Piece.MaxSpeed = 460.0f;
+		Piece.YawSpread = 70.0f;
+		Piece.PitchSpread = 70.0f;
+		Piece.Life = 1.5f;
+		Piece.Bounciness = 0.38f;
+		Piece.StartScale = Piece.EndScale = FVector(0.13f);
 		break;
+	}
 
 	case ERootEffect::Water:
-		Color = FLinearColor(1.0f, 0.55f, 0.1f);
-		Duration = 0.7f;
-		RingRadius = 52.0f;
-		Puff.Material = OilMaterial;
-		Puff.Count = 16;
-		Puff.Nozzles = { FTransform(RootUpward, FVector(0.0f, 0.0f, 5.0f)) };
-		Puff.MinSpeed = 70.0f;
-		Puff.MaxSpeed = 150.0f;
-		Puff.YawSpread = 38.0f;
-		Puff.PitchSpread = 38.0f;
-		Puff.Gravity = 900.0f;
-		Puff.Life = 0.4f;
-		Puff.StartScale = FVector(0.036f);
-		Puff.EndScale = FVector(0.02f);
-		Puff.bStopAtFloor = true;
-		Spark.Count = 10;
-		Spark.MinSpeed = 40.0f;
-		Spark.MaxSpeed = 90.0f;
-		Spark.YawSpread = 10.0f;
-		Spark.PitchSpread = 10.0f;
-		Spark.Gravity = 0.0f;
-		Spark.Life = 0.7f;
-		Spark.StartScale = FVector(0.06f, 0.2f, 0.2f);
-		Spark.EndScale = FVector(0.03f, 0.1f, 0.1f);
-		Spark.Glow = 3.0f;
-		for (int32 Index = 0; Index < 8; ++Index)
-		{
-			const FVector Offset = FRotator(0.0f, Index * 45.0f, 0.0f).RotateVector(FVector(22.0f, 0.0f, 4.0f));
-			Spark.Nozzles.Add(FTransform(RootUpward, Offset));
-		}
+	{
+		Duration = 1.2f;
+
+		// 줄기가 닿은 자리의 방울은 URootWorkMotionComponent가 따로 튀김
+		FRootEmitterSettings& Drop = Drops->Settings;
+		Drop.Count = 12;
+		Drop.Nozzles = { FTransform(RootUpward, FVector(0.0f, 0.0f, 5.0f)) };
+		Drop.MinSpeed = 60.0f;
+		Drop.MaxSpeed = 130.0f;
+		Drop.YawSpread = 34.0f;
+		Drop.PitchSpread = 34.0f;
+		Drop.Life = 0.3f;
+		Drop.StartScale = FVector(0.007f);
+		Drop.EndScale = FVector(0.004f);
+		Drop.bStopAtFloor = true;
+
+		FRootSpriteLayer& Motes = AddLayer(ERootSprite::Glow, 22);
+		Motes.Origin = FVector(0.0, 0.0, 5.0);
+		Motes.Cone = 40.0f;
+		Motes.Scatter = 20.0f;
+		Motes.Color = FLinearColor(1.0f, 0.58f, 0.18f);
+		Motes.Speed = FVector2f(10.0f, 42.0f);
+		Motes.Life = FVector2f(0.8f, 1.5f);
+		Motes.Size = FVector2f(1.5f, 2.9f);
+		Motes.Drag = 1.0f;
+		Motes.Gravity = -22.0f;
+		Motes.Drift = 4.0f;
+		Motes.Strength = 2.6f;
+		Motes.bTwinkle = true;
+		Motes.Delay = 0.25f;
 		break;
+	}
 
 	case ERootEffect::Harvest:
-		Color = FLinearColor(1.0f, 0.72f, 0.28f);
-		Duration = 0.8f;
-		LightIntensity = 25.0f;
-		RingRadius = 78.0f;
-		Spark.Count = 16;
-		Spark.MinSpeed = 120.0f;
-		Spark.MaxSpeed = 300.0f;
-		Spark.YawSpread = 12.0f;
-		Spark.PitchSpread = 12.0f;
-		Spark.Gravity = 60.0f;
-		Spark.Life = 0.75f;
-		Spark.StartScale = FVector(0.14f, 0.35f, 0.35f);
-		Spark.EndScale = FVector(0.06f, 0.2f, 0.2f);
-		Spark.Glow = 4.0f;
-		for (int32 Index = 0; Index < 10; ++Index)
-		{
-			const FVector Offset = FRotator(0.0f, Index * 36.0f, 0.0f).RotateVector(FVector(38.0f, 0.0f, 10.0f));
-			Spark.Nozzles.Add(FTransform(RootUpward, Offset));
-		}
-		Piece.Count = 5;
-		Piece.Nozzles = { FTransform(RootUpward, FVector(0.0f, 0.0f, 30.0f)) };
-		Piece.MinSpeed = 230.0f;
-		Piece.MaxSpeed = 330.0f;
-		Piece.YawSpread = 22.0f;
-		Piece.PitchSpread = 22.0f;
-		Piece.Life = 0.7f;
-		Piece.StartScale = Piece.EndScale = FVector(0.12f);
+	{
+		Color = FLinearColor(1.0f, 0.62f, 0.25f);
+		Duration = 0.5f;
+		LightIntensity = 1.5f;
+
+		FRootSpriteLayer& Wave = AddLayer(ERootSprite::Shock, 1);
+		Wave.Origin = FVector(0.0, 0.0, 2.0);
+		Wave.Color = FLinearColor(1.0f, 0.60f, 0.22f);
+		Wave.Size = FVector2f(116.0f);
+		Wave.Grow = FVector2f(0.28f, 1.0f);
+		Wave.Life = FVector2f(0.42f);
+		Wave.Strength = 0.9f;
+		Wave.FadePower = 1.8f;
+		Wave.bFlat = true;
+
+		FRootSpriteLayer& Dust = AddDust(12, 100.0f, 0.8f, 40.0f, 0.42f);
+		Dust.Origin = FVector(0.0, 0.0, 5.0);
+		Dust.Cone = 85.0f;
+		Dust.Scatter = 10.0f;
+
+		FRootSpriteLayer& Flash = AddLayer(ERootSprite::Flash, 1);
+		Flash.Origin = FVector(0.0, 0.0, 18.0);
+		Flash.Color = FLinearColor(1.0f, 0.72f, 0.34f);
+		Flash.Size = FVector2f(62.0f);
+		Flash.Grow = FVector2f(0.6f, 1.2f);
+		Flash.Life = FVector2f(0.16f);
+		Flash.Strength = 3.6f;
+		Flash.FadePower = 1.6f;
+
+		FRootSpriteLayer& Sparks = AddLayer(ERootSprite::Spark, 26);
+		Sparks.Cone = 58.0f;
+		Sparks.Scatter = 6.0f;
+		Sparks.Speed = FVector2f(140.0f, 340.0f);
+		Sparks.Life = FVector2f(0.22f, 0.50f);
+		Sparks.Size = FVector2f(0.3f, 0.45f);
+		Sparks.Drag = 2.4f;
+		Sparks.Gravity = 700.0f;
+		Sparks.StretchTime = 0.02f;
+		Sparks.Strength = 7.0f;
+		Sparks.Heat = 0.8f;
+
+		FRootSpriteLayer& Motes = AddLayer(ERootSprite::Glow, 40);
+		Motes.Origin = FVector(0.0, 0.0, 5.0);
+		Motes.Cone = 42.0f;
+		Motes.Scatter = 17.0f;
+		Motes.Color = FLinearColor(1.0f, 0.42f, 0.07f);
+		Motes.Speed = FVector2f(70.0f, 260.0f);
+		Motes.Life = FVector2f(0.55f, 1.25f);
+		Motes.Size = FVector2f(2.2f, 4.4f);
+		Motes.Drag = 2.6f;
+		Motes.Gravity = -25.0f;
+		Motes.Drift = 8.0f;
+		Motes.Strength = 2.2f;
+		Motes.FadePower = 0.6f;
+		Motes.bTwinkle = true;
+
+		Piece.Count = 12;
+		Piece.Nozzles = { FTransform(RootUpward, FVector(0.0f, 0.0f, 6.0f)) };
+		Piece.MinSpeed = 150.0f;
+		Piece.MaxSpeed = 290.0f;
+		Piece.YawSpread = 44.0f;
+		Piece.PitchSpread = 44.0f;
+		Piece.Life = 0.85f;
+		Piece.Bounciness = 0.3f;
+		Piece.StartScale = Piece.EndScale = FVector(0.045f);
 		break;
+	}
 
 	case ERootEffect::Evolve:
+	{
 		Color = FLinearColor(1.0f, 0.66f, 0.38f);
 		Duration = 1.7f;
-		LightIntensity = 90.0f;
+		LightIntensity = 5.0f;
 		RingRadius = 95.0f;
 		bSpiral = true;
-		Spark.Count = 18;
-		Spark.MinSpeed = 90.0f;
-		Spark.MaxSpeed = 170.0f;
-		Spark.YawSpread = 4.0f;
-		Spark.PitchSpread = 4.0f;
-		Spark.Gravity = 0.0f;
-		Spark.Life = 1.5f;
-		Spark.StartScale = FVector(0.2f, 0.3f, 0.3f);
-		Spark.EndScale = FVector(0.08f, 0.15f, 0.15f);
-		Spark.Glow = 4.0f;
-		for (int32 Index = 0; Index < 9; ++Index)
-		{
-			const FVector Offset = FRotator(0.0f, Index * 40.0f, 0.0f).RotateVector(FVector(75.0f, 0.0f, 4.0f));
-			Spark.Nozzles.Add(FTransform(RootUpward, Offset));
-		}
+
+		FRootSpriteLayer& Motes = AddLayer(ERootSprite::Glow, 36);
+		Motes.Origin = FVector(0.0, 0.0, 4.0);
+		Motes.Cone = 12.0f;
+		Motes.Scatter = 75.0f;
+		Motes.Color = Color;
+		Motes.Speed = FVector2f(60.0f, 170.0f);
+		Motes.Life = FVector2f(0.9f, 1.6f);
+		Motes.Size = FVector2f(2.0f, 5.0f);
+		Motes.Drift = 8.0f;
+		Motes.Strength = 2.2f;
+		Motes.bTwinkle = true;
 		break;
+	}
 
 	case ERootEffect::Landing:
 	case ERootEffect::Shockwave:
 	{
 		const bool bLarge = Effect == ERootEffect::Shockwave;
-		Color = bLarge ? FLinearColor(1.0f, 0.36f, 0.10f) : FLinearColor(0.75f, 0.8f, 0.85f);
+		Color = FLinearColor(1.0f, 0.36f, 0.10f);
 		Duration = bLarge ? 0.55f : 0.7f;
-		RingRadius = bLarge ? 520.0f : 150.0f;
-		LightIntensity = bLarge ? 200.0f : 0.0f;
-		Puff.Count = bLarge ? 60 : 44;
-		for (int32 Index = 0; Index < 24; ++Index)
+		LightIntensity = bLarge ? 40.0f : 0.0f;
+
+		// 저항을 이기고 퍼지는 거리는 속도 나누기 Drag
+		FRootSpriteLayer& Dust = AddDust(bLarge ? 48 : 26, bLarge ? 2000.0f : 520.0f, 1.1f, bLarge ? 130.0f : 62.0f, 0.36f);
+		Dust.bOutward = true;
+		Dust.Origin = FVector(0.0, 0.0, 10.0);
+		Dust.Speed.X = Dust.Speed.Y * (bLarge ? 0.88f : 0.7f);
+		Dust.Drag = 4.2f;
+		if (bLarge)
 		{
-			const FRotator Outward(12.0f, Index * 15.0f, 0.0f);
-			Puff.Nozzles.Add(FTransform(Outward, Outward.RotateVector(FVector(40.0f, 0.0f, 6.0f))));
+			Dust.Color = FLinearColor(0.34f, 0.28f, 0.22f);
+			Dust.Count = 90;
+			Dust.Speed = FVector2f(1700.0f, 2150.0f);
+			Dust.Size = FVector2f(110.0f, 210.0f);
+			Dust.Grow.X = 0.4f;
+			Dust.Strength = 0.8f;
+
+			// 바닥을 타고 퍼지는 뜨거운 빛과, 같은 자리에서 화면을 밀어내는 압력
+			for (const ERootSprite Sprite : { ERootSprite::Shock, ERootSprite::Warp })
+			{
+				FRootSpriteLayer& Wave = AddLayer(Sprite, 1);
+				Wave.Origin = FVector(0.0, 0.0, 4.0);
+				Wave.Color = FLinearColor(1.0f, 0.22f, 0.04f);
+				Wave.Size = FVector2f(RootShockwaveRadius * 2.0f / RootShockSpriteRadius);
+				Wave.Grow = FVector2f(0.08f, 1.0f);
+				Wave.Life = FVector2f(Duration);
+				Wave.Strength = Sprite == ERootSprite::Shock ? 0.5f : 3.0f;
+				Wave.FadePower = 2.0f;
+				Wave.bFlat = true;
+			}
+
+			// 바닥을 휩쓸고 그을음으로 식는 불길. 서로 겹쳐야 조각나 보이지 않음
+			FRootSpriteLayer& Blaze = AddLayer(ERootSprite::Fire, 110);
+			Blaze.bOutward = true;
+			Blaze.Origin = FVector(0.0, 0.0, 14.0);
+			Blaze.Scatter = 12.0f;
+			Blaze.Color = RootSootColor;
+			Blaze.Speed = FVector2f(1850.0f, 2250.0f);
+			Blaze.Life = FVector2f(0.25f, 0.45f);
+			Blaze.Size = FVector2f(130.0f, 260.0f);
+			Blaze.Strength = 0.55f;
+			Blaze.Grow = FVector2f(0.5f, 1.4f);
+			Blaze.Drag = 4.2f;
+			Blaze.Gravity = -40.0f;
+			Blaze.FadePower = 0.6f;
+			Blaze.Heat = 0.65f;
+			Blaze.Cooling = 1.0f;
+
+			FRootSpriteLayer& Sparks = AddLayer(ERootSprite::Spark, 90);
+			Sparks.Cone = 85.0f;
+			Sparks.Scatter = 40.0f;
+			Sparks.Speed = FVector2f(300.0f, 1300.0f);
+			Sparks.Life = FVector2f(0.3f, 0.9f);
+			Sparks.Size = FVector2f(0.6f, 1.1f);
+			Sparks.Drag = 2.6f;
+			Sparks.Gravity = 980.0f;
+			Sparks.StretchTime = 0.026f;
+			Sparks.Strength = 5.0f;
+			Sparks.Heat = 0.6f;
+			Sparks.bBounce = true;
 		}
-		Puff.MinSpeed = bLarge ? 350.0f : 70.0f;
-		Puff.MaxSpeed = bLarge ? 700.0f : 170.0f;
-		Puff.YawSpread = 8.0f;
-		Puff.PitchSpread = 8.0f;
-		Puff.Gravity = -15.0f;
-		Puff.Life = 0.9f;
-		Puff.StartScale = FVector(0.12f);
-		Puff.EndScale = FVector(bLarge ? 0.75f : 0.45f);
-		Puff.Color = FLinearColor(0.42f, 0.42f, 0.42f);
-		Puff.Glow = 0.8f;
-		Puff.Opacity = 0.16f;
 		break;
 	}
 
 	case ERootEffect::Plant:
 	case ERootEffect::Land:
+	{
 		Duration = 0.5f;
-		ConfigureDust(20, 85.0f, 0.55f, 0.12f, 0.28f, 0.2f);
-		for (int32 Index = 0; Index < 12; ++Index)
-		{
-			const FRotator Outward(20.0f, Index * 30.0f, 0.0f);
-			Puff.Nozzles.Add(FTransform(Outward, Outward.RotateVector(FVector(14.0f, 0.0f, 2.0f))));
-		}
+		FRootSpriteLayer& Dust = AddDust(14, 170.0f, 0.6f, 30.0f, 0.5f);
+		Dust.bOutward = true;
+		Dust.Origin = FVector(0.0, 0.0, 5.0);
 		if (Effect == ERootEffect::Plant)
 		{
 			Piece.Count = 6;
@@ -361,34 +678,80 @@ void ARootEffect::Configure(ERootEffect Effect)
 			Piece.StartScale = Piece.EndScale = FVector(0.05f);
 		}
 		break;
+	}
 
 	case ERootEffect::Step:
+	{
 		Duration = 0.4f;
-		ConfigureDust(5, 55.0f, 0.5f, 0.08f, 0.22f, 0.18f);
-		Puff.Nozzles = { FTransform(FRotator(30.0f, 180.0f, 0.0f), FVector(-6.0f, 0.0f, 4.0f)) };
-		Puff.YawSpread = 40.0f;
-		break;
-
-	case ERootEffect::Dash:
-		Duration = 0.5f;
-		ConfigureDust(18, 240.0f, 0.6f, 0.14f, 0.42f, 0.13f);
-		Puff.Nozzles = { FTransform(FRotator(12.0f, 180.0f, 0.0f), FVector(-10.0f, 0.0f, 8.0f)) };
-		Puff.YawSpread = 28.0f;
+		FRootSpriteLayer& Dust = AddDust(4, 90.0f, 0.55f, 24.0f, 0.4f);
+		Dust.Origin = FVector(-6.0, 0.0, 5.0);
+		Dust.Direction = FVector(-1.0, 0.0, 0.5);
+		Dust.Cone = 35.0f;
 		break;
 	}
 
-	Spark.Color = Color;
-	Piece.Color = FLinearColor(0.50f, 0.32f, 0.10f);
-	SetLifeSpan(FMath::Max3(Duration, Spark.Count > 0 ? Spark.Life : 0.0f, FMath::Max(Piece.Life, Puff.Life)) + 0.1f);
+	case ERootEffect::Dash:
+	{
+		Duration = 0.5f;
+		FRootSpriteLayer& Dust = AddDust(18, 520.0f, 0.75f, 52.0f, 0.5f);
+		Dust.Origin = FVector(-10.0, 0.0, 10.0);
+		Dust.Direction = FVector(-1.0, 0.0, 0.2);
+		Dust.Cone = 24.0f;
+		Dust.Drag = 4.0f;
+		break;
+	}
+	}
+
+	float LongestLife = FMath::Max3(Duration, Piece.Count > 0 ? Piece.Life : 0.0f, Drops->Settings.Count > 0 ? Drops->Settings.Life : 0.0f);
+	for (const FRootSpriteLayer& Layer : Layers)
+	{
+		LongestLife = FMath::Max(LongestLife, Layer.Delay + Layer.Life.Y);
+	}
+	SetLifeSpan(LongestLife + 0.1f);
+}
+
+float ARootEffect::FindFloorHeight() const
+{
+	const FVector Start = GetActorLocation() + FVector(0.0, 0.0, 10.0);
+	FHitResult Hit;
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootEffectFloor), false, this);
+	const bool bHit = GetWorld()->LineTraceSingleByObjectType(Hit, Start, Start - FVector(0.0, 0.0, RootFloorSearchDistance),
+		FCollisionObjectQueryParams(ECC_WorldStatic), QueryParams);
+	return static_cast<float>(bHit ? Hit.ImpactPoint.Z + 1.0 : GetActorLocation().Z - RootDefaultFloorDepth);
 }
 
 void ARootEffect::BeginPlay()
 {
 	Super::BeginPlay();
 
-	Sparks->Burst();
+	// 1인칭에서 눈앞에 터지면 화면이 하얗게 되므로 가까울수록 어둡게 함
+	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
+	const ARootCharacter* Character = Player ? Player->GetPawn<ARootCharacter>() : nullptr;
+	if (Character && Character->IsFirstPerson())
+	{
+		const double Distance = FVector::Dist(Character->GetView()->GetEyeLocation(), GetActorLocation());
+		const float Dimming = static_cast<float>(FMath::Square(FMath::Min(Distance / RootFullLightDistance, 1.0)));
+		LightIntensity *= Dimming;
+		for (FRootSpriteLayer& Layer : Layers)
+		{
+			if (Layer.Sprite == ERootSprite::Flash)
+			{
+				Layer.Strength *= FMath::Lerp(0.3f, 1.0f, Dimming);
+			}
+		}
+	}
+
+	const float FloorHeight = FindFloorHeight();
+	Pieces->Settings.FloorOffset = FloorHeight + 2.0f - static_cast<float>(GetActorLocation().Z);
 	Pieces->Burst();
-	Puffs->Burst();
+	Drops->Burst();
+	for (const FRootSpriteLayer& Layer : Layers)
+	{
+		URootSpriteComponent* Sprites = NewObject<URootSpriteComponent>(this);
+		Sprites->SetupAttachment(RootComponent);
+		Sprites->RegisterComponent();
+		Sprites->Burst(Layer, FloorHeight);
+	}
 
 	if (RingRadius > 0.0f)
 	{
@@ -414,14 +777,6 @@ void ARootEffect::BeginPlay()
 		Spiral->AddInstances(SpiralTransforms, false);
 	}
 
-	const APlayerController* Player = GetWorld()->GetFirstPlayerController();
-	const ARootCharacter* Character = Player ? Player->GetPawn<ARootCharacter>() : nullptr;
-	if (Character && Character->IsFirstPerson())
-	{
-		const double Distance = FVector::Dist(Character->GetView()->GetEyeLocation(), GetActorLocation());
-		LightIntensity *= static_cast<float>(FMath::Square(FMath::Min(Distance / RootFullLightDistance, 1.0)));
-	}
-
 	Light->SetVisibility(LightIntensity > 0.0f);
 	Light->SetLightColor(Color);
 	Light->SetIntensity(LightIntensity);
@@ -430,6 +785,8 @@ void ARootEffect::BeginPlay()
 void ARootEffect::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	CustomTimeDilation = GetVisualSpeed(*this);
 
 	ElapsedTime += DeltaSeconds;
 	const float Progress = FMath::Min(ElapsedTime / Duration, 1.0f);

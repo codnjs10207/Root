@@ -39,5 +39,7 @@ void ARootHeater::UpdateLight()
 
 bool ARootHeater::IsWarming(const AActor& Target) const
 {
-	return GetDistanceTo(&Target) <= WarmRadius && IsPowered();
+	const FVector TargetLocation = Target.GetActorLocation();
+	return IsInRange(GetActorLocation(), TargetLocation, WarmHalfSize)
+		&& FMath::Abs(TargetLocation.Z - GetActorLocation().Z) <= WarmHalfSize && IsPowered();
 }

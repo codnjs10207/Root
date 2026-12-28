@@ -369,6 +369,7 @@ void ARootWeatherSky::EnterDungeon(float FloorHeight)
 	bInDungeon = true;
 	UpdateSky();
 	SetSkyLitFog(false);
+	SetOutdoorLightsVisible(false);
 	if (Fog)
 	{
 		// 안개 액터의 높이와 관계없이 던전 바닥에서 정한 농도가 되게 함
@@ -388,11 +389,25 @@ void ARootWeatherSky::LeaveDungeon()
 	bInDungeon = false;
 	UpdateSky();
 	SetSkyLitFog(true);
+	SetOutdoorLightsVisible(true);
 	if (Fog)
 	{
 		UExponentialHeightFogComponent* FogComponent = Fog->GetComponent();
 		FogComponent->SetVolumetricFog(false);
 		FogComponent->SetFogHeightFalloff(ClearFogFalloff);
+	}
+}
+
+void ARootWeatherSky::SetOutdoorLightsVisible(bool bVisible)
+{
+	// 던전에서는 해가 보이지 않아도 매 프레임 그림자를 그리고, 하늘빛은 벽을 뚫고 들어와 젖은 바닥에 바깥 하늘이 비침
+	if (Sun)
+	{
+		Sun->GetLightComponent()->SetVisibility(bVisible);
+	}
+	if (SkyLight)
+	{
+		SkyLight->GetLightComponent()->SetVisibility(bVisible);
 	}
 }
 

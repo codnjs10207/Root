@@ -52,19 +52,24 @@ class ROOT_API ARootFarmTile : public AActor, public IRootInteractable
 public:
 	static constexpr float TileSize = 100.0f;
 
+	// 다 자란 작물이 차지하는 폭의 절반
+	static constexpr float CropRadius = 35.0f;
+
 	ARootFarmTile();
 
 	virtual bool CanInteract(const APawn* Interactor) const override;
 	virtual void Interact(APawn* Interactor) override;
 	virtual FText GetInteractionText(const APawn* Interactor) const override;
+	virtual void Tick(float DeltaSeconds) override;
 
+	bool HasCrop() const { return Crop != nullptr; }
 	bool IsMature() const;
 
 	// 희귀 변이로 자랐을 때 함께 얻는 아이템. 변이가 아니면 nullptr
 	URootItemData* GetMutantItem() const;
 
-	// 자동화 시설이 사용
-	void WaterIfNeeded();
+	// 자동화 시설이 사용. 물은 바로 준 것으로 치고, 젖는 모습만 SpreadDelay초 뒤에 번지기 시작함
+	void WaterIfNeeded(float SpreadDelay = 0.0f);
 	bool NeedsWater() const;
 	void ProtectToday();
 
@@ -116,6 +121,9 @@ private:
 	ETileAction GetAvailableAction(const APawn* Interactor) const;
 	FRootItemStack GetHarvest() const;
 
+	// 위에 건물이나 가구가 놓여 심을 수 없는지 확인. 타일이 딸린 온실은 빼고 봄
+	bool IsCovered() const;
+
 	// 오늘 날씨가 심은 작물에 주는 영향. 없으면 nullptr
 	const FRootWeatherCropEffect* GetWeatherEffect() const;
 	bool IsGrowthStopped() const;
@@ -133,7 +141,10 @@ private:
 	void Plant(APawn* Interactor);
 	void Harvest(APawn* Interactor);
 	void Protect(APawn* Interactor);
-	void SetWatered(bool bNewWatered);
+
+	// bSpread면 젖은 흙에서 바깥으로 회로의 불이 번짐. 아니면 바로 다 켜짐
+	void SetWatered(bool bNewWatered, bool bSpread = false);
+	void ApplyWaterSpread();
 	void UpdateCropVisual();
 
 	UFUNCTION()
@@ -151,6 +162,9 @@ private:
 	int32 HarvestedTimes = 0;
 
 	bool bWatered = false;
+
+	// 윤활유가 번진 정도. 0이면 마른 칸, 1이면 다 번진 칸
+	float WaterSpread = 0.0f;
 
 	// 오늘 날씨의 성장 정지를 소모품으로 막았는지 여부
 	bool bProtected = false;

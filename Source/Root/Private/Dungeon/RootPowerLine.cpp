@@ -29,7 +29,6 @@ ARootPowerLine::ARootPowerLine()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BoxMesh(TEXT("/Game/Root/Art/Dungeon/SM_Device_PowerBox.SM_Device_PowerBox"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BrokenCableMesh(TEXT("/Game/Root/Art/Dungeon/SM_Device_CableBroken.SM_Device_CableBroken"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> RestoredCableMesh(TEXT("/Game/Root/Art/Dungeon/SM_Device_CableFixed.SM_Device_CableFixed"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BodyMaterial(TEXT("/Game/Root/Art/Dungeon/M_Device.M_Device"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowMaterial(TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
 
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
@@ -49,7 +48,7 @@ ARootPowerLine::ARootPowerLine()
 
 	for (UStaticMeshComponent* Part : { Mesh.Get(), BrokenCable.Get(), RestoredCable.Get() })
 	{
-		RootDeviceGlow::ApplyMaterials(Part, BodyMaterial.Object, GlowMaterial.Object);
+		RootDeviceGlow::ApplyGlow(Part, GlowMaterial.Object);
 	}
 
 	StatusLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("StatusLight"));

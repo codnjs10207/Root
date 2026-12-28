@@ -1,66 +1,61 @@
 #include "Building/RootSprinkler.h"
 
-#include "Effect/RootEmitterComponent.h"
+#include "Building/RootHarvester.h"
+#include "Components/StaticMeshComponent.h"
+#include "Effect/RootSprinklerSprayComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Farming/RootFarmTile.h"
 #include "UObject/ConstructorHelpers.h"
 
 namespace
 {
-	// SM_Sprinkler의 분사구 자리: 높이 105cm의 축에서 양옆으로 두 개씩, 위아래 30도로 뻗음
-	constexpr float RootNozzleHeight = 105.0f;
-	constexpr float RootNozzleLength = 15.5f;
-	constexpr float RootNozzlePitch = 30.0f;
+	// 작물이 칸의 가운데에서 이만큼 벗어나도 모서리의 다리에 닿지 않음
+	constexpr double RootCropTolerance = 15.0;
 }
 
 ARootSprinkler::ARootSprinkler()
 {
-	SetBuildingArt(TEXT("SM_Sprinkler"), TEXT("M_Facility"));
+	SetBuildingArt(TEXT("SM_SprinklerTower"), TEXT("M_Facility"));
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> DropMesh(TEXT("/Game/Root/Art/Weather/SM_Weather_Rain.SM_Weather_Rain"));
-	Spray = CreateDefaultSubobject<URootEmitterComponent>(TEXT("Spray"));
-	Spray->SetupAttachment(SceneRoot);
-	Spray->SetRelativeLocation(FVector(0.0f, 0.0f, RootNozzleHeight));
-	Spray->SetStaticMesh(DropMesh.Object);
+	// 가는 다리 옆을 지날 때마다 카메라가 당겨지지 않게 함
+	Mesh->SetCollisionResponseToChannel(ECC_Camera, ECR_Ignore);
 
-	// 노즐 하나가 좌우로 넓게 퍼뜨려, 넷이 합쳐 둥근 범위를 덮음
-	FRootEmitterSettings& Drops = Spray->Settings;
-	for (const float Yaw : {-90.0f, 90.0f})
-	{
-		for (const float Pitch : {-RootNozzlePitch, RootNozzlePitch})
-		{
-			const FRotator Direction(Pitch, Yaw, 0.0f);
-			Drops.Nozzles.Emplace(Direction, Direction.Vector() * RootNozzleLength);
-		}
-	}
-	Drops.Count = 200;
-	Drops.MinSpeed = 220.0f;
-	Drops.MaxSpeed = 430.0f;
-	Drops.YawSpread = 85.0f;
-	Drops.PitchSpread = 8.0f;
-	Drops.Gravity = 980.0f;
-	Drops.Life = 0.9f;
-	Drops.StartScale = FVector(1.0f, 1.0f, 0.12f);
-	Drops.EndScale = FVector(1.3f, 1.3f, 0.22f);
-	Drops.AlignAxis = FVector::UpVector;
-	Drops.bStopAtFloor = true;
-	Drops.Color = FLinearColor(1.0f, 0.52f, 0.10f);
-	Drops.Glow = 0.9f;
-	Drops.Opacity = 0.75f;
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> RotorFinder(TEXT("/Game/Root/Art/Props/SM_SprinklerRotor.SM_SprinklerRotor"));
+	Rotor = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Rotor"));
+	Rotor->SetupAttachment(Mesh);
+	Rotor->SetStaticMesh(RotorFinder.Object);
+	Rotor->SetMaterial(0, Mesh->GetMaterial(0));
+	Rotor->SetCollisionProfileName(TEXT("NoCollision"));
+	Rotor->SetCanEverAffectNavigation(false);
+
+	OilSpray = CreateDefaultSubobject<URootSprinklerSprayComponent>(TEXT("OilSpray"));
+	OilSpray->SetupAttachment(SceneRoot);
+}
+
+void ARootSprinkler::BeginPlay()
+{
+	Super::BeginPlay();
+
+	OilSpray->SetRotor(Rotor);
+}
+
+bool ARootSprinkler::CanShareTile(const ARootBuilding& Other) const
+{
+	return Other.IsA<ARootHarvester>();
+}
+
+bool ARootSprinkler::LeavesRoomForCrop(const FVector& Offset) const
+{
+	return FMath::Abs(Offset.X) <= RootCropTolerance && FMath::Abs(Offset.Y) <= RootCropTolerance;
 }
 
 void ARootSprinkler::OnWorkStarted()
 {
-	Spray->SetEmitting(true);
-	GetWorldTimerManager().SetTimer(SprayTimerHandle, this, &ARootSprinkler::StopSpray, SprayDuration, false);
-}
-
-void ARootSprinkler::StopSpray()
-{
-	Spray->SetEmitting(false);
+	OilSpray->Start(SprayDuration);
 }
 
 void ARootSprinkler::WorkOnTile(ARootFarmTile& Tile)
 {
-	Tile.WaterIfNeeded();
+	// 물이 닿는 차례대로 가운데 칸부터 바깥 칸으로 젖음
+	Tile.WaterIfNeeded(URootSprinklerSprayComponent::GetArrivalTime(static_cast<float>(FVector::Dist2D(GetActorLocation(), Tile.GetActorLocation()))));
 }

@@ -33,7 +33,7 @@ namespace
 
 	// 밀려날 때 바닥의 마찰을 벗어나도록 살짝 띄우는 속도
 	constexpr float RootKnockbackLift = 160.0f;
-	constexpr float RootSlowTintOpacity = 0.4f;
+	constexpr float RootSlowTintOpacity = 0.06f;
 }
 
 ARootEnemy::ARootEnemy()

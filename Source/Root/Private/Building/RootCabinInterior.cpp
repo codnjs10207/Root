@@ -68,6 +68,13 @@ namespace
 	const FLinearColor RootNightWindowColor(0.25f, 0.35f, 0.7f);
 	constexpr float RootDayWindowIntensity = 6000.0f;
 	constexpr float RootNightWindowIntensity = 500.0f;
+
+	// 창밖 하늘의 바탕색과 스스로 내는 빛. M_Home3의 Color와 Glow. 방의 등불이 바탕색을 비추므로 밤에는 둘 다 낮춤
+	const FName RootSkyColorParameter(TEXT("Color"));
+	const FName RootSkyGlowParameter(TEXT("Glow"));
+	const FLinearColor RootNightSkyColor(0.01f, 0.015f, 0.04f);
+	constexpr float RootDaySkyGlow = 0.7f;
+	constexpr float RootNightSkyGlow = 0.01f;
 }
 
 ARootCabinInterior::ARootCabinInterior()
@@ -179,6 +186,7 @@ void ARootCabinInterior::BeginPlay()
 
 	if (ARootGameState* RootGameState = GetWorld()->GetGameState<ARootGameState>())
 	{
+		WindowSky = Pieces[static_cast<int32>(EPiece::WindowPane)]->CreateDynamicMaterialInstance(0);
 		RootGameState->OnNightChanged.AddDynamic(this, &ARootCabinInterior::HandleNightChanged);
 		HandleNightChanged(RootGameState->IsNight());
 	}
@@ -509,6 +517,11 @@ void ARootCabinInterior::HandleNightChanged(bool bNewNight)
 {
 	WindowLight->SetLightColor(bNewNight ? RootNightWindowColor : RootDayWindowColor);
 	WindowLight->SetIntensity(bNewNight ? RootNightWindowIntensity : RootDayWindowIntensity);
+	if (WindowSky)
+	{
+		WindowSky->SetVectorParameterValue(RootSkyColorParameter, bNewNight ? RootNightSkyColor : FLinearColor::White);
+		WindowSky->SetScalarParameterValue(RootSkyGlowParameter, bNewNight ? RootNightSkyGlow : RootDaySkyGlow);
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

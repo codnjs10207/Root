@@ -13,6 +13,9 @@ namespace
 	// 수명의 마지막 부분에서 줄어들며 사라지는 비율
 	constexpr float RootParticleFadeRatio = 0.25f;
 
+	// 늘어나는 입자로 쓰는 메시의 길이(cm)
+	constexpr double RootStretchMeshSize = 100.0;
+
 	// 튕길 때 옆으로 가는 속도와 도는 속도가 남는 비율, 멈춘 것으로 보는 속도(cm/s)
 	constexpr float RootBounceFriction = 0.55f;
 	constexpr float RootBounceRestSpeed = 70.0f;
@@ -50,6 +53,10 @@ void URootEmitterComponent::BeginPlay()
 
 void URootEmitterComponent::SetEmitting(bool bNewEmitting)
 {
+	if (bNewEmitting && !bEmitting)
+	{
+		LastSourceTransform = GetSourceTransform();
+	}
 	bEmitting = bNewEmitting;
 	if (bEmitting)
 	{
@@ -61,9 +68,22 @@ void URootEmitterComponent::Burst()
 {
 	for (FParticle& Particle : Particles)
 	{
-		SpawnParticle(Particle);
+		SpawnParticle(Particle, GetSourceTransform());
 	}
 	SetComponentTickEnabled(!Particles.IsEmpty());
+}
+
+void URootEmitterComponent::EmitAt(const FVector& Location)
+{
+	FParticle* Particle = Particles.FindByPredicate([](const FParticle& Candidate) { return !Candidate.bAlive; });
+	if (!Particle)
+	{
+		return;
+	}
+
+	SpawnParticle(*Particle, GetSourceTransform());
+	Particle->Location = Location;
+	SetComponentTickEnabled(true);
 }
 
 void URootEmitterComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
@@ -72,6 +92,7 @@ void URootEmitterComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 
 	PendingSpawns = bEmitting ? PendingSpawns + DeltaTime * Settings.Count / Settings.Life : 0.0f;
 
+	const FTransform SourceTransform = GetSourceTransform();
 	const float FloorHeight = GetOwner()->GetActorLocation().Z + Settings.FloorOffset;
 	bool bAnyAlive = false;
 	for (int32 Index = 0; Index < Particles.Num(); ++Index)
@@ -87,17 +108,41 @@ void URootEmitterComponent::TickComponent(float DeltaTime, ELevelTick TickType, 
 				Particle.SpinAngle += Particle.SpinSpeed * DeltaTime;
 				BounceParticle(Particle, FloorHeight);
 			}
-			Particle.bAlive = Particle.Age < Settings.Life
-				&& (!Settings.bStopAtFloor || Particle.Location.Z > FloorHeight);
+			const bool bLanded = Settings.bStopAtFloor && Particle.Location.Z <= FloorHeight;
+			Particle.bAlive = Particle.Age < Settings.Life && !bLanded;
+			if (bLanded && OnLanded)
+			{
+				OnLanded(FVector(Particle.Location.X, Particle.Location.Y, FloorHeight));
+			}
 		}
 		else if (PendingSpawns >= 1.0f)
 		{
 			PendingSpawns -= 1.0f;
-			SpawnParticle(Particle);
+
+			// 한 프레임에 여럿이 나와도 간격이 고르도록, 나왔어야 하는 때부터 나아간 자리에서 시작함
+			const float Age = FMath::Min(PendingSpawns * Settings.Life / Settings.Count, Settings.Life * 0.5f);
+
+			// 이어진 줄기는 그때 노즐이 있던 자리에서 나와야 꺾이지 않음
+			FTransform Origin = SourceTransform;
+			if (Settings.StretchTime > 0.0f)
+			{
+				Origin.Blend(SourceTransform, LastSourceTransform, FMath::Min(Age / FMath::Max(DeltaTime, UE_KINDA_SMALL_NUMBER), 1.0f));
+			}
+			SpawnParticle(Particle, Origin);
+			Particle.Age = Age;
+			Particle.Velocity.Z -= Settings.Gravity * Particle.Age;
+			Particle.Location += Particle.Velocity * Particle.Age;
 		}
 
 		bAnyAlive |= Particle.bAlive;
-		Transforms[Index] = Particle.bAlive ? GetParticleTransform(Particle) : RootHiddenParticle;
+	}
+
+	LastSourceTransform = SourceTransform;
+
+	// 줄기는 앞선 입자까지 이으므로 모두 움직인 뒤에 자리를 정함
+	for (int32 Index = 0; Index < Particles.Num(); ++Index)
+	{
+		Transforms[Index] = Particles[Index].bAlive ? GetParticleTransform(Particles[Index]) : RootHiddenParticle;
 	}
 
 	if (!Transforms.IsEmpty())
@@ -124,12 +169,25 @@ void URootEmitterComponent::BounceParticle(FParticle& Particle, float FloorHeigh
 	Particle.SpinSpeed *= RootBounceFriction;
 }
 
-void URootEmitterComponent::SpawnParticle(FParticle& Particle) const
+FTransform URootEmitterComponent::GetSourceTransform() const
 {
-	const FTransform Nozzle = Settings.Nozzles.IsEmpty()
-		? FTransform::Identity
-		: Settings.Nozzles[FMath::RandHelper(Settings.Nozzles.Num())];
-	const FTransform WorldNozzle = Nozzle * GetComponentTransform();
+	return (Source ? Source.Get() : this)->GetComponentTransform();
+}
+
+void URootEmitterComponent::SpawnParticle(FParticle& Particle, const FTransform& Origin)
+{
+	const int32 NozzleIndex = Settings.Nozzles.IsEmpty() ? 0 : NextNozzle++ % Settings.Nozzles.Num();
+	const FTransform Nozzle = Settings.Nozzles.IsEmpty() ? FTransform::Identity : Settings.Nozzles[NozzleIndex];
+	if (Settings.StretchTime > 0.0f)
+	{
+		if (LastFromNozzle.IsEmpty())
+		{
+			LastFromNozzle.Init(INDEX_NONE, FMath::Max(Settings.Nozzles.Num(), 1));
+		}
+		Particle.Leader = LastFromNozzle[NozzleIndex];
+		LastFromNozzle[NozzleIndex] = static_cast<int32>(&Particle - Particles.GetData());
+	}
+	const FTransform WorldNozzle = Nozzle * Origin;
 
 	const FRotator Spread(
 		FMath::FRandRange(-Settings.PitchSpread, Settings.PitchSpread),
@@ -157,9 +215,28 @@ FTransform URootEmitterComponent::GetParticleTransform(const FParticle& Particle
 {
 	const float Progress = FMath::Clamp(Particle.Age / Settings.Life, 0.0f, 1.0f);
 	const float Fade = FMath::Min((1.0f - Progress) / RootParticleFadeRatio, 1.0f);
+	FVector Location = Particle.Location;
+	FVector Along = Particle.Velocity;
+	FVector Scale = FMath::Lerp(Settings.StartScale, Settings.EndScale, Progress);
+	if (Settings.StretchTime > 0.0f)
+	{
+		double Length = Along.Size() * Settings.StretchTime;
+		const FParticle* Leader = Particles.IsValidIndex(Particle.Leader) ? &Particles[Particle.Leader] : nullptr;
+
+		// 자리는 다시 쓰이므로, 나보다 조금 먼저 나온 것이 아니면 이미 사라지고 다른 입자가 된 것
+		if (Leader && Leader->bAlive && Leader->Age > Particle.Age && Leader->Age - Particle.Age <= Settings.StretchTime)
+		{
+			// 조금 더 길게 해 이웃한 마디와 겹침
+			Along = Leader->Location - Particle.Location;
+			Location += Along * 0.5;
+			Length = Along.Size() * 1.1;
+		}
+		Scale.Z = Length / RootStretchMeshSize;
+	}
+
 	const FQuat Rotation = Settings.AlignAxis.IsNearlyZero()
 		? FQuat(Particle.SpinAxis, FMath::DegreesToRadians(Particle.SpinAngle))
-		: FQuat::FindBetweenVectors(Settings.AlignAxis, Particle.Velocity);
+		: FQuat::FindBetweenVectors(Settings.AlignAxis, Along);
 
-	return FTransform(Rotation, Particle.Location, FMath::Lerp(Settings.StartScale, Settings.EndScale, Progress) * Fade);
+	return FTransform(Rotation, Location, Scale * Fade);
 }

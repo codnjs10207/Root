@@ -63,18 +63,28 @@ private:
 	void UpdateOilCan();
 	void CreateStream();
 
+	// 지금 기울기에서 줄기가 WorkTarget에 떨어지는 속도
+	float SolveStreamSpeed() const;
+
 	UPROPERTY()
 	TArray<TObjectPtr<UAnimSequenceBase>> Animations;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> OilCan;
 
-	// 주둥이에서 떨어지는 윤활유 줄기
+	// 꼭지의 구멍마다 한 가닥씩 떨어지는 윤활유 줄기
 	UPROPERTY(Transient)
 	TObjectPtr<URootEmitterComponent> Stream;
 
+	// 줄기가 바닥에 닿아 튀는 잔방울
+	UPROPERTY(Transient)
+	TObjectPtr<URootEmitterComponent> Splash;
+
 	UPROPERTY()
 	TObjectPtr<UStaticMesh> DropMesh;
+
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> StreamMesh;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OilMaterial;
@@ -84,6 +94,7 @@ private:
 	FTimerHandle HitTimer;
 	FTimerHandle HeldTimer;
 	ERootWorkMotion CurrentMotion = ERootWorkMotion::Count;
+	FVector WorkTarget = FVector::ZeroVector;
 	float TargetYaw = 0.0f;
 
 	// 동작을 시작한 뒤 지난 시간. 재생 속도를 곱한 값

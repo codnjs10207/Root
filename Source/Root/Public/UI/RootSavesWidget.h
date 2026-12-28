@@ -51,7 +51,12 @@ private:
 	// 창을 비우고 제목 줄을 만듦. OnBack은 ESC를 누르거나 돌아갈 때의 동작
 	UHorizontalBox* StartPage(const FText& Title, float Width, TFunction<void()> OnBack);
 	void AddCard(UVerticalBox& List, const FRootSaveSummary& Save, UTexture2D* Portrait);
-	void AddNameField(const FString& Name, const FText& Note, const FText& ConfirmText, TFunction<void(const FString&)> OnConfirm);
+	void AddNameField(const FString& Name, const FText& Note, TFunction<void(const FString&)> OnConfirm);
+
+	// AddNameField 다음에 호출. 이름이 너무 길면 확인 버튼이 꺼짐
+	void AddNameButtons(const FText& ConfirmText);
+	void AddSkipIntroBox();
+	void ToggleSkipIntro();
 	UHorizontalBox* AddButtonLine();
 	UTextBlock* AddNote(const FText& Text);
 	void FocusLater(UWidget& Target);
@@ -91,9 +96,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<URootButton> NameButton;
 
+	// 새로 시작할 때에만 있음
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SkipIntroMark;
+
 	TArray<FCard> Cards;
 	TFunction<void()> OnClosed;
 	TFunction<void()> BackAction;
 	TFunction<void(const FString&)> NameAction;
 	bool bStartsNewGame = false;
+	bool bSkipIntro = false;
 };

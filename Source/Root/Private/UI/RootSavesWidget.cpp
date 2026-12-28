@@ -1,6 +1,8 @@
 #include "UI/RootSavesWidget.h"
 
 #include "Blueprint/WidgetTree.h"
+#include "Brushes/SlateNoResource.h"
+#include "Brushes/SlateRoundedBoxBrush.h"
 #include "Components/Border.h"
 #include "Components/BorderSlot.h"
 #include "Components/CanvasPanel.h"
@@ -45,12 +47,16 @@ namespace
 	constexpr float RootPortraitDisplaySize = 114.0f;
 	constexpr float RootCoinSize = 28.0f;
 	constexpr float RootNameFieldHeight = 56.0f;
+	constexpr float RootCheckBoxSize = 34.0f;
 
 	// 게임을 시작할 때 밝아지는 시간
 	constexpr float RootSavesBrightenTime = 1.0f;
 
 	const FLinearColor RootSavesShadeColor(0.01f, 0.014f, 0.022f, 0.62f);
 	const FLinearColor RootSavesNoteColor = FLinearColor::FromSRGBColor(FColor(190, 172, 140));
+	const FLinearColor RootCheckBoxColor = FLinearColor::FromSRGBColor(FColor(10, 15, 23, 170));
+	const FLinearColor RootCheckBoxLineColor = FLinearColor::FromSRGBColor(FColor(185, 138, 72));
+	const FLinearColor RootCheckBoxHoverColor = FLinearColor::FromSRGBColor(FColor(95, 140, 154, 72));
 	const FLinearColor RootSavesWarningColor = FLinearColor::FromSRGBColor(FColor(240, 128, 96));
 }
 
@@ -250,22 +256,27 @@ void URootSavesWidget::ShowNewGame()
 		bHasSaves
 			? LOCTEXT("NewNote", "다른 세이브는 그대로 남고, 이름은 나중에 바꿀 수 있어요")
 			: LOCTEXT("FirstNote", "이름은 나중에 바꿀 수 있어요"),
-		LOCTEXT("Start", "시작하기"),
 		[this](const FString& FarmName)
 		{
-			StartInDark([FarmName](ARootPlayerController& PlayerController) { PlayerController.StartNewGame(FarmName); });
+			StartInDark([FarmName, bSkip = bSkipIntro](ARootPlayerController& PlayerController)
+			{
+				PlayerController.StartNewGame(FarmName, bSkip);
+			});
 		});
+	AddSkipIntroBox();
+	AddNameButtons(LOCTEXT("Start", "시작하기"));
 }
 
 void URootSavesWidget::ShowRename(const FRootSaveSummary& Save)
 {
 	StartPage(LOCTEXT("RenameTitle", "이름 바꾸기"), RootSavesDialogWidth, [this]() { ShowList(); });
-	AddNameField(Save.FarmName, FText::GetEmpty(), LOCTEXT("RenameConfirm", "바꾸기"),
+	AddNameField(Save.FarmName, FText::GetEmpty(),
 		[this, SaveNumber = Save.Number](const FString& FarmName)
 		{
 			URootSaveSlots::Get(*this).RenameFarm(SaveNumber, FarmName);
 			ShowList();
 		});
+	AddNameButtons(LOCTEXT("RenameConfirm", "바꾸기"));
 }
 
 void URootSavesWidget::ShowDelete(const FRootSaveSummary& Save)
@@ -294,6 +305,7 @@ UHorizontalBox* URootSavesWidget::StartPage(const FText& Title, float Width, TFu
 	NameField = nullptr;
 	NameNote = nullptr;
 	NameButton = nullptr;
+	SkipIntroMark = nullptr;
 	BackAction = MoveTemp(OnBack);
 	URootUIMotion::Play(*Column, ERootMotion::Fade);
 	WindowBox->SetWidthOverride(Width);
@@ -308,8 +320,7 @@ UHorizontalBox* URootSavesWidget::StartPage(const FText& Title, float Width, TFu
 	return TitleRow;
 }
 
-void URootSavesWidget::AddNameField(const FString& Name, const FText& Note, const FText& ConfirmText,
-	TFunction<void(const FString&)> OnConfirm)
+void URootSavesWidget::AddNameField(const FString& Name, const FText& Note, TFunction<void(const FString&)> OnConfirm)
 {
 	NameAction = MoveTemp(OnConfirm);
 	Column->AddChildToVerticalBox(URootUIStyle::CreateText(*WidgetTree, LOCTEXT("AskName", "농장 이름을 지어 주세요"), 20));
@@ -340,10 +351,62 @@ void URootSavesWidget::AddNameField(const FString& Name, const FText& Note, cons
 	NameNote = AddNote(FText::Format(LOCTEXT("NameTooLong", "{0}자까지 쓸 수 있어요"), FText::AsNumber(URootSaveSlots::MaxNameLength)));
 	NameNote->SetColorAndOpacity(FSlateColor(RootSavesWarningColor));
 	NameNote->SetVisibility(ESlateVisibility::Collapsed);
+}
 
+void URootSavesWidget::AddNameButtons(const FText& ConfirmText)
+{
 	NameButton = URootButton::Create(*WidgetTree, ConfirmText, 18, [this]() { ConfirmName(); });
 	AddButtonLine()->AddChildToHorizontalBox(NameButton)->SetPadding(FMargin(14.0f, 0.0f, 0.0f, 0.0f));
 	FocusLater(*NameField);
+}
+
+void URootSavesWidget::AddSkipIntroBox()
+{
+	// 체크 표시 글자가 글씨체에 없어서 제목 글씨체의 V로 표시
+	SkipIntroMark = URootUIStyle::CreateText(*WidgetTree, INVTEXT("V"), 24);
+	URootUIStyle::ApplyTitle(*SkipIntroMark);
+	SkipIntroMark->SetVisibility(bSkipIntro ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	UBorder* Square = URootUIStyle::CreatePanel(*WidgetTree, *SkipIntroMark, RootCheckBoxColor, RootCheckBoxLineColor, 5.0f, FMargin(0.0f));
+	UBorderSlot* MarkSlot = CastChecked<UBorderSlot>(SkipIntroMark->Slot);
+	MarkSlot->SetHorizontalAlignment(HAlign_Center);
+	MarkSlot->SetVerticalAlignment(VAlign_Center);
+	// 이 글씨체의 V는 줄 가운데보다 아래에 그려짐
+	SkipIntroMark->SetRenderTranslation(FVector2D(0.0, -3.5));
+	USizeBox* SquareBox = WidgetTree->ConstructWidget<USizeBox>();
+	SquareBox->SetWidthOverride(RootCheckBoxSize);
+	SquareBox->SetHeightOverride(RootCheckBoxSize);
+	SquareBox->SetContent(Square);
+
+	UHorizontalBox* Content = WidgetTree->ConstructWidget<UHorizontalBox>();
+	Content->AddChildToHorizontalBox(SquareBox)->SetVerticalAlignment(VAlign_Center);
+	UHorizontalBoxSlot* LabelSlot = Content->AddChildToHorizontalBox(
+		URootUIStyle::CreateText(*WidgetTree, LOCTEXT("SkipIntro", "인트로 생략"), 20));
+	LabelSlot->SetVerticalAlignment(VAlign_Center);
+	LabelSlot->SetPadding(FMargin(12.0f, 0.0f, 0.0f, 0.0f));
+
+	// 글자를 눌러도 되도록 네모와 글자를 한 버튼에 넣음
+	URootButton* Button = URootButton::CreateWithContent(*WidgetTree, *Content, FMargin(6.0f, 4.0f, 14.0f, 4.0f), [this]() { ToggleSkipIntro(); });
+	const FSlateRoundedBoxBrush HoverBrush(RootCheckBoxHoverColor, 8.0f);
+	FButtonStyle ButtonStyle = Button->GetStyle();
+	ButtonStyle.SetNormal(FSlateNoResource());
+	ButtonStyle.SetHovered(HoverBrush);
+	ButtonStyle.SetPressed(HoverBrush);
+	Button->SetStyle(ButtonStyle);
+	URootUIStyle::ClearButtonPadding(*Button);
+
+	// 네모의 왼쪽 끝을 위의 글과 맞춤
+	UVerticalBoxSlot* ButtonSlot = Column->AddChildToVerticalBox(Button);
+	ButtonSlot->SetHorizontalAlignment(HAlign_Left);
+	ButtonSlot->SetPadding(FMargin(-6.0f, 14.0f, 0.0f, 0.0f));
+}
+
+void URootSavesWidget::ToggleSkipIntro()
+{
+	bSkipIntro = !bSkipIntro;
+	SkipIntroMark->SetVisibility(bSkipIntro ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+
+	// 키보드가 이 버튼에 남으면 엔터가 시작 대신 네모를 누름
+	NameField->SetKeyboardFocus();
 }
 
 UHorizontalBox* URootSavesWidget::AddButtonLine()

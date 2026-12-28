@@ -49,7 +49,10 @@ public:
 	void Select(const FRootSaveSummary& Save);
 
 	// 빈 번호를 고름. 파일은 처음 저장할 때 생김
-	void BeginNew(const FString& NewFarmName);
+	void BeginNew(const FString& NewFarmName, bool bNewSkipIntro = false);
+
+	// 새 농장을 만들 때 인트로를 생략하기로 했는지. 맵을 다시 열어도 남음
+	bool ShouldSkipIntro() const { return bSkipIntro; }
 
 	bool RenameFarm(int32 SaveNumber, const FString& NewFarmName);
 	bool Delete(int32 SaveNumber);
@@ -66,4 +69,5 @@ private:
 
 	int32 Number = 0;
 	FString FarmName;
+	bool bSkipIntro = false;
 };

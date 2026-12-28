@@ -132,6 +132,15 @@ void URootBannerWidget::ShowNext()
 	URootAudioSubsystem::Play(this, bLevelUp ? ERootSound::LevelUp : ERootSound::QuestDone, 0.9f);
 }
 
+void URootBannerWidget::SetPaused(bool bPaused)
+{
+	// 감춘 위젯은 NativeTick이 불리지 않아 ShownTime도 멈춤
+	if (GetVisibility() != ESlateVisibility::Collapsed)
+	{
+		SetVisibility(bPaused ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+	}
+}
+
 void URootBannerWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
 {
 	Super::NativeTick(MyGeometry, InDeltaTime);

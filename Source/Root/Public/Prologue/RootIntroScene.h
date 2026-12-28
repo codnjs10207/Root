@@ -101,6 +101,10 @@ private:
 
 	// 따라다니는 펫이 카메라 앞을 막지 않게 함
 	void ShowPets(bool bShow);
+
+	// 착지하는 컷에서 화면 왼쪽을 가리는 충전 침대와 그 밑의 널판을 숨김
+	void ShowBeds(bool bShow);
+
 	void PlaceAirship(const FVector& Location, const FRotator& Rotation);
 
 	// 카메라와 캐릭터 사이가 막히지 않는 방향을 고름

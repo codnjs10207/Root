@@ -2,11 +2,16 @@
 
 #include "Achievement/RootAchievements.h"
 #include "Audio/RootAudioSubsystem.h"
+#include "Building/RootBuilding.h"
+#include "CollisionQueryParams.h"
+#include "CollisionShape.h"
+#include "Components/PrimitiveComponent.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Core/RootGameState.h"
 #include "Core/RootPlayerState.h"
 #include "Effect/RootEffect.h"
+#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
@@ -41,6 +46,17 @@ namespace
 	// 윤활유를 준 타일은 1, 아니면 0. 타일 머티리얼이 회로에 불을 켜는 데 사용
 	const FName RootTileWateredParameter(TEXT("Watered"));
 
+	// 회로의 불이 번진 정도와, 작물 머티리얼에서 흙이 젖은 정도와 흙의 윗면 높이(월드 Z)
+	const FName RootTileWaterFrontParameter(TEXT("WaterFront"));
+	const FName RootCropWetParameter(TEXT("Wet"));
+	const FName RootCropWetHeightParameter(TEXT("WetHeight"));
+	constexpr float RootWaterSpreadTime = 0.6f;
+	constexpr double RootSoilHeight = 12.0;
+
+	// 타일 위에 놓인 건물을 찾는 높이
+	constexpr double RootCoverMinHeight = 15.0;
+	constexpr double RootCoverMaxHeight = 75.0;
+
 	URootInventoryComponent* GetInteractorInventory(const APawn* Interactor)
 	{
 		const ARootPlayerState* RootPlayerState = Interactor ? Interactor->GetPlayerState<ARootPlayerState>() : nullptr;
@@ -50,7 +66,8 @@ namespace
 
 ARootFarmTile::ARootFarmTile()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	SceneRoot = CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot"));
 	SetRootComponent(SceneRoot);
@@ -98,7 +115,7 @@ ARootFarmTile::ETileAction ARootFarmTile::GetAvailableAction(const APawn* Intera
 	if (!Crop)
 	{
 		const URootInventoryComponent* Inventory = GetInteractorInventory(Interactor);
-		return Inventory && Inventory->GetSelectedSeed() ? ETileAction::Plant : ETileAction::None;
+		return Inventory && Inventory->GetSelectedSeed() && !IsCovered() ? ETileAction::Plant : ETileAction::None;
 	}
 
 	if (IsMature())
@@ -114,6 +131,26 @@ ARootFarmTile::ETileAction ARootFarmTile::GetAvailableAction(const APawn* Intera
 	}
 
 	return bWatered ? ETileAction::None : ETileAction::Water;
+}
+
+bool ARootFarmTile::IsCovered() const
+{
+	FCollisionObjectQueryParams ObjectParams;
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldStatic);
+	ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
+	const FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(RootFarmTileCover), false, this);
+	const FVector Center = GetActorLocation() + FVector(0.0, 0.0, (RootCoverMinHeight + RootCoverMaxHeight) * 0.5);
+	const FVector HalfExtent(CropRadius, CropRadius, (RootCoverMaxHeight - RootCoverMinHeight) * 0.5);
+
+	TArray<FOverlapResult> Overlaps;
+	GetWorld()->OverlapMultiByObjectType(Overlaps, Center, GetActorQuat(), ObjectParams, FCollisionShape::MakeBox(HalfExtent), QueryParams);
+	return Overlaps.ContainsByPredicate([this](const FOverlapResult& Overlap)
+	{
+		const UPrimitiveComponent* Component = Overlap.GetComponent();
+		const ARootBuilding* Building = Cast<ARootBuilding>(Overlap.GetActor());
+		return Building && Building != GetOwner() && !Building->LeavesRoomForCrop(GetActorLocation() - Building->GetActorLocation())
+			&& Component && Component->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Block;
+	});
 }
 
 bool ARootFarmTile::IsMature() const
@@ -197,7 +234,7 @@ void ARootFarmTile::PerformAction(ETileAction Action, APawn* Interactor)
 		Plant(Interactor);
 		break;
 	case ETileAction::Water:
-		SetWatered(true);
+		SetWatered(true, true);
 		URootAudioSubsystem::PlayAt(this, ERootSound::Water, GetActorLocation(), 0.7f, 0.06f);
 		ARootEffect::Spawn(this, ERootEffect::Water, GetActorLocation() + RootTileTop);
 		URootQuestComponent::Report(this, ERootQuestGoal::Water, Crop);
@@ -423,11 +460,12 @@ bool ARootFarmTile::NeedsWater() const
 	return Crop && !IsMature() && !bWatered;
 }
 
-void ARootFarmTile::WaterIfNeeded()
+void ARootFarmTile::WaterIfNeeded(float SpreadDelay)
 {
 	if (NeedsWater())
 	{
-		SetWatered(true);
+		SetWatered(true, true);
+		WaterSpread = -SpreadDelay / RootWaterSpreadTime;
 	}
 }
 
@@ -446,14 +484,43 @@ void ARootFarmTile::Protect(APawn* Interactor)
 	}
 }
 
-void ARootFarmTile::SetWatered(bool bNewWatered)
+void ARootFarmTile::SetWatered(bool bNewWatered, bool bSpread)
 {
 	bWatered = bNewWatered;
+	WaterSpread = bWatered && !bSpread ? 1.0f : 0.0f;
+	SetActorTickEnabled(bWatered && bSpread);
 
 	if (GroundMaterial)
 	{
 		GroundMaterial->SetVectorParameterValue(RootTileColorParameter, bWatered ? WateredColor : DryColor);
-		GroundMaterial->SetScalarParameterValue(RootTileWateredParameter, bWatered ? 1.0f : 0.0f);
+	}
+	ApplyWaterSpread();
+}
+
+void ARootFarmTile::ApplyWaterSpread()
+{
+	if (GroundMaterial)
+	{
+		// Watered가 흙을 어둡게 하므로, 물이 닿기 전에 색이 먼저 바뀌지 않게 함께 번짐
+		GroundMaterial->SetScalarParameterValue(RootTileWateredParameter, FMath::Max(WaterSpread, 0.0f));
+		GroundMaterial->SetScalarParameterValue(RootTileWaterFrontParameter, FMath::Max(WaterSpread, 0.0f));
+	}
+	if (CropMesh->GetStaticMesh())
+	{
+		CropMesh->SetScalarParameterValueOnMaterials(RootCropWetHeightParameter, static_cast<float>(GetActorLocation().Z + RootSoilHeight));
+		CropMesh->SetScalarParameterValueOnMaterials(RootCropWetParameter, FMath::Max(WaterSpread, 0.0f));
+	}
+}
+
+void ARootFarmTile::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+
+	WaterSpread = FMath::Min(WaterSpread + DeltaSeconds / RootWaterSpreadTime, 1.0f);
+	ApplyWaterSpread();
+	if (WaterSpread >= 1.0f)
+	{
+		SetActorTickEnabled(false);
 	}
 }
 
@@ -515,6 +582,9 @@ void ARootFarmTile::UpdateCropVisual()
 				CropMaterial->SetVectorParameterValue(RootTileColorParameter, RustTint);
 			}
 		}
+
+		// 메시와 머티리얼이 바뀌었으므로 흙의 젖은 정도를 다시 맞춤
+		ApplyWaterSpread();
 		return;
 	}
 

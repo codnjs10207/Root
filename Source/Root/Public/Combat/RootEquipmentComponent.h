@@ -10,6 +10,7 @@ class USkeletalMeshComponent;
 class UStaticMesh;
 class UStaticMeshComponent;
 class URootWeaponData;
+class URootWeaponTrail;
 struct FRootAttackMotion;
 
 // 플레이어가 고른 무기(팔에 찬 커터나 손에 쥔 무기)와 전자기 방패의 모습. 공격과 방어에 맞춰 효과를 보여 줌
@@ -47,7 +48,7 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Mesh")
 	TObjectPtr<UStaticMesh> ShieldMesh;
 
-	// 커터를 휘두를 때의 플라즈마 궤적
+	// 팔에 찬 커터를 휘두를 때의 플라즈마 궤적
 	UPROPERTY(EditDefaultsOnly, Category = "Mesh")
 	TObjectPtr<UStaticMesh> ArcMesh;
 
@@ -101,6 +102,9 @@ private:
 	UStaticMeshComponent* CreateEffect(UStaticMesh* Mesh, TObjectPtr<UMaterialInstanceDynamic>& OutMaterial);
 
 	void HandleAttackStarted(const FRootAttackMotion& Motion);
+
+	// 손에 쥐고 휘두르는 무기면 날이 지나가는 자리에 빛을 남김
+	void StartTrail(const FRootAttackMotion& Motion);
 	void HandleGuardChanged(bool bGuarding);
 
 	UPROPERTY(Transient)
@@ -117,6 +121,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Arc;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootWeaponTrail> Trail;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMeshComponent> Field;

@@ -74,12 +74,13 @@ void URootSaveSlots::Select(const FRootSaveSummary& Save)
 	FarmName = Save.FarmName;
 }
 
-void URootSaveSlots::BeginNew(const FString& NewFarmName)
+void URootSaveSlots::BeginNew(const FString& NewFarmName, bool bNewSkipIntro)
 {
 	// 읽지 못하는 파일의 번호도 건너뛰어 덮어쓰지 않게 함
 	const TArray<int32> Numbers = FindNumbers();
 	Number = Numbers.IsEmpty() ? 1 : FMath::Max(Numbers) + 1;
 	FarmName = NewFarmName;
+	bSkipIntro = bNewSkipIntro;
 }
 
 bool URootSaveSlots::RenameFarm(int32 SaveNumber, const FString& NewFarmName)

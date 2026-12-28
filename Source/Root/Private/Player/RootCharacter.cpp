@@ -100,6 +100,9 @@ ARootCharacter::ARootCharacter()
 	// 약 1m까지 뛰므로 농장 테두리(120cm)는 넘지 못함
 	GetCharacterMovement()->JumpZVelocity = 450.0f;
 	GetCharacterMovement()->AirControl = 0.35f;
+
+	// 광장의 돌계단은 모서리가 45도로 깎여 있어, 기본값(약 44.8도)이면 프레임이 높을 때 첫 단에서 막힘
+	GetCharacterMovement()->SetWalkableFloorAngle(46.0f);
 }
 
 void ARootCharacter::BeginPlay()

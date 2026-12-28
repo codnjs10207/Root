@@ -95,6 +95,9 @@ namespace
 	constexpr float RootPhotoReturnTime = 0.35f;
 	const FName RootPlazaLevelName = TEXT("L_SkyPlaza");
 	constexpr float RootSurroundingsInterval = 0.5f;
+
+	// 던전에서 지도를 보는 동안 적과 함정도 멈춤. false로 두면 시계만 멈춤
+	constexpr bool bRootDungeonMapPauses = true;
 }
 
 const FString ARootPlayerController::SkipTitleOption = TEXT("SkipTitle");
@@ -176,7 +179,7 @@ void ARootPlayerController::BindDirectKeys()
 
 	// Input Action 에셋 없이 바로 연결한 키. 키를 바꾸면 모두 새로 연결
 	InputComponent->KeyBindings.Reset();
-	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleEscapeKey);
+	InputComponent->BindKey(EKeys::Escape, IE_Pressed, this, &ARootPlayerController::HandleEscapeKey).bExecuteWhenPaused = true;
 	InputComponent->BindKey(EKeys::Enter, IE_Pressed, this, &ARootPlayerController::HandleConfirmKey);
 	InputComponent->BindKey(FRootKeys::Get(ERootKey::Controls), IE_Pressed, this, &ARootPlayerController::ToggleControls);
 	InputComponent->BindKey(FRootKeys::Get(ERootKey::Minimap), IE_Pressed, this, &ARootPlayerController::ToggleMinimap);
@@ -341,6 +344,14 @@ void ARootPlayerController::OpenMap()
 		WeakThis->CloseModal();
 	});
 	OpenModal(MapWidget, MapAction);
+
+	if (bRootDungeonMapPauses && bWasInDungeon)
+	{
+		// 멈춘 동안에도 지도 키로 닫을 수 있게 함
+		MapAction->bTriggerWhenPaused = true;
+		UGameplayStatics::SetGamePaused(this, true);
+		GetWorld()->bIsCameraMoveableWhenPaused = true;
+	}
 }
 
 bool ARootPlayerController::PassThroughDark(APawn& Traveler, TFunction<void()> Move)
@@ -693,9 +704,9 @@ void ARootPlayerController::ShowTitle()
 	OpenModal(CreateWidget<URootTitleWidget>(this, URootTitleWidget::StaticClass()));
 }
 
-void ARootPlayerController::StartNewGame(const FString& FarmName)
+void ARootPlayerController::StartNewGame(const FString& FarmName, bool bSkipIntro)
 {
-	URootSaveSlots::Get(*this).BeginNew(FarmName);
+	URootSaveSlots::Get(*this).BeginNew(FarmName, bSkipIntro);
 	if (GetWorld()->GetSubsystem<URootSaveSubsystem>()->WasLoaded())
 	{
 		ReopenLevel(SkipTitleOption);
@@ -839,9 +850,16 @@ void ARootPlayerController::UpdateSurroundings()
 	{
 		bWasInDungeon = bInDungeon;
 		Dungeon->SetOccupied(bInDungeon);
+	}
+
+	// 던전에서 동력선을 다 이으면 바깥의 거신을 비추므로, 장면을 보는 동안에는 해와 하늘빛을 켬
+	const bool bDungeonSky = bInDungeon && !bWatchingScene;
+	if (bDungeonSky != bWasDungeonSky)
+	{
+		bWasDungeonSky = bDungeonSky;
 		if (TActorIterator<ARootWeatherSky> Sky(GetWorld()); Sky)
 		{
-			if (bInDungeon)
+			if (bDungeonSky)
 			{
 				Sky->EnterDungeon(Dungeon->GetActorLocation().Z);
 			}
@@ -950,6 +968,12 @@ void ARootPlayerController::UpdateAchievements()
 
 void ARootPlayerController::ShowIntro()
 {
+	if (URootSaveSlots::Get(*this).ShouldSkipIntro())
+	{
+		ShowGuide();
+		return;
+	}
+
 	if (IsLocalController())
 	{
 		ChangeInDark([this]() { StartIntro(); });
@@ -1121,6 +1145,11 @@ void ARootPlayerController::CloseModal()
 	if (URootPhotoModeWidget* PhotoMode = Cast<URootPhotoModeWidget>(ModalWidget))
 	{
 		LeavePhotoMode(*PhotoMode);
+	}
+	else if (ModalWidget->IsA<URootMapWidget>())
+	{
+		UGameplayStatics::SetGamePaused(this, false);
+		GetWorld()->bIsCameraMoveableWhenPaused = false;
 	}
 
 	// 마지막 말을 넘겨서 끝난 장면은 소리 없이 닫음

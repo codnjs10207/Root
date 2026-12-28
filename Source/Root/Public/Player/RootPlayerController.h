@@ -83,7 +83,7 @@ public:
 	void ShowTitle();
 
 	// 타이틀에서 고른 대로 시작. 타이틀 뒤에 불러 둔 세이브가 아니면 맵을 다시 엶
-	void StartNewGame(const FString& FarmName);
+	void StartNewGame(const FString& FarmName, bool bSkipIntro);
 	void ContinueGame(const FRootSaveSummary& Save);
 	void ShowGuide();
 
@@ -311,6 +311,7 @@ private:
 	bool bWatchingIntro = false;
 	bool bWasInDungeon = false;
 	bool bWasInHeartRoom = false;
+	bool bWasDungeonSky = false;
 	bool bWasIndoors = false;
 
 	// 마지막으로 화면에 띄운 장소 이름. 던전에서 나가면 비움

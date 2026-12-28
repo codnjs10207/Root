@@ -139,8 +139,6 @@ void ARootIntroStage::BuildVein()
 	const TCHAR* CeilingPath = TEXT("/Game/Root/Art/Dungeon/SM_Dungeon_Ceiling.SM_Dungeon_Ceiling");
 	const TCHAR* PillarPath = TEXT("/Game/Root/Art/Dungeon/SM_Dungeon_Pillar.SM_Dungeon_Pillar");
 
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DungeonFinder(TEXT("/Game/Root/Art/Dungeon/M_Dungeon.M_Dungeon"));
-
 	// 두 통로는 길이만 다르고 모양이 같음
 	const auto BuildDuct = [&](const FString& Prefix, USceneComponent& Parent, int32 Count)
 	{
@@ -149,10 +147,6 @@ void ARootIntroStage::BuildVein()
 		UInstancedStaticMeshComponent* Floor = AddPieces(*(Prefix + TEXT("Floor")), FloorPath, Parent);
 		UInstancedStaticMeshComponent* Ceiling = AddPieces(*(Prefix + TEXT("Ceiling")), CeilingPath, Parent);
 		UInstancedStaticMeshComponent* Pillars = AddPieces(*(Prefix + TEXT("Pillars")), PillarPath, Parent);
-		for (UInstancedStaticMeshComponent* Pieces : { Walls[0], Walls[1], Floor, Ceiling, Pillars })
-		{
-			Pieces->SetMaterial(0, DungeonFinder.Object);
-		}
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
 			const double X = Index * RootDuctLength;
@@ -215,7 +209,6 @@ void ARootIntroStage::BuildVein()
 	}
 
 	UInstancedStaticMeshComponent* Lamps = AddPieces(TEXT("Lamps"), TEXT("/Game/Root/Art/Dungeon/SM_Dungeon_LampAmber.SM_Dungeon_LampAmber"), *VeinRoot);
-	Lamps->SetMaterial(0, DungeonFinder.Object);
 	for (int32 Index = 0; Index < RootVeinDuctCount; Index += 2)
 	{
 		const double X = Index * RootDuctLength;
@@ -224,7 +217,6 @@ void ARootIntroStage::BuildVein()
 	}
 
 	UInstancedStaticMeshComponent* Scatter = AddPieces(TEXT("Scatter"), TEXT("/Game/Root/Art/Dungeon/SM_Dungeon_ScatterA.SM_Dungeon_ScatterA"), *VeinRoot);
-	Scatter->SetMaterial(0, DungeonFinder.Object);
 	const FVector ScatterSpots[] = { { 300.0, -100.0, -30.0 }, { 900.0, 120.0, 160.0 }, { 1500.0, -80.0, -80.0 } };
 	for (const FVector& Spot : ScatterSpots)
 	{
@@ -239,10 +231,9 @@ void ARootIntroStage::BuildBite()
 	PowerBox = AddPart(TEXT("PowerBox"), TEXT("/Game/Root/Art/Dungeon/SM_Device_PowerBox.SM_Device_PowerBox"), *BiteRoot, BoxLocation, 90.0);
 	Cable = AddPart(TEXT("Cable"), TEXT("/Game/Root/Art/Dungeon/SM_Device_CableFixed.SM_Device_CableFixed"), *BiteRoot, BoxLocation, 90.0);
 	BrokenCable = AddPart(TEXT("BrokenCable"), TEXT("/Game/Root/Art/Dungeon/SM_Device_CableBroken.SM_Device_CableBroken"), *BiteRoot, BoxLocation, 90.0);
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DeviceFinder(TEXT("/Game/Root/Art/Dungeon/M_Device.M_Device"));
 	for (UStaticMeshComponent* Part : { PowerBox.Get(), Cable.Get(), BrokenCable.Get() })
 	{
-		RootDeviceGlow::ApplyMaterials(Part, DeviceFinder.Object, GlowMaterial);
+		RootDeviceGlow::ApplyGlow(Part, GlowMaterial);
 	}
 
 	static ConstructorHelpers::FObjectFinder<USkeletalMesh> SpiderFinder(TEXT("/Game/Root/Art/Enemies/ClockSpider/SKM_ClockSpider.SKM_ClockSpider"));

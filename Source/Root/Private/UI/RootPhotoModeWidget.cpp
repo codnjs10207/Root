@@ -50,6 +50,9 @@ namespace
 	constexpr int32 RootPoseWheelLayer = 1;
 	constexpr int32 RootPhotoPanelLayer = 2;
 
+	// 처음 자리가 주인공과 이보다 가까우면 앞쪽에서 시작
+	constexpr double RootPhotoMinStartDistance = 100.0;
+
 	// 주인공이 화면의 이보다 오른쪽에 있으면 포즈 창을 왼쪽에 엶
 	constexpr double RootPhotoHeroRightSide = 0.55;
 	constexpr double RootGuideMarkGap = 60.0;
@@ -167,8 +170,15 @@ bool URootPhotoModeWidget::Start(bool bOutdoors)
 	SpawnParameters.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	// 1인칭에서 열면 머리 속이 아니라 주인공이 보이는 뒤쪽에서 시작
 	const ARootCharacter* RootHero = Cast<ARootCharacter>(Hero);
-	const FVector StartLocation = RootHero && RootHero->IsFirstPerson() ? RootHero->GetView()->FindOutsideLocation() : View.Location;
-	Camera = GetWorld()->SpawnActor<ACameraActor>(StartLocation, View.Rotation, SpawnParameters);
+	FRotator StartRotation = View.Rotation;
+	FVector StartLocation = RootHero && RootHero->IsFirstPerson() ? RootHero->GetView()->FindOutsideLocation(StartRotation) : View.Location;
+	if (RootHero && FVector::Dist(StartLocation, Hero->GetActorLocation()) < RootPhotoMinStartDistance)
+	{
+		// 벽을 등져 뒤에 설 자리가 없으면 몸속이 보이므로 앞에서 마주 봄
+		StartRotation.Yaw += 180.0;
+		StartLocation = RootHero->GetView()->FindOutsideLocation(StartRotation);
+	}
+	Camera = GetWorld()->SpawnActor<ACameraActor>(StartLocation, StartRotation, SpawnParameters);
 	if (!Camera)
 	{
 		return false;
@@ -179,7 +189,7 @@ bool URootPhotoModeWidget::Start(bool bOutdoors)
 	PlainSettings = View.PostProcessSettings;
 	Lens->PostProcessSettings = PlainSettings;
 	Lens->PostProcessBlendWeight = View.PostProcessBlendWeight;
-	StartView = { StartLocation, View.Rotation, View.FOV };
+	StartView = { StartLocation, StartRotation, View.FOV };
 	CurrentView = StartView;
 	TargetFieldOfView = StartView.FieldOfView;
 

@@ -17,10 +17,10 @@
 namespace
 {
 	// 빛줄기의 길이와 굵기. 기본 원기둥은 높이와 지름이 100cm
-	constexpr float RootTrailLength = 90.0f;
-	constexpr float RootTrailWidth = 2.2f;
-	constexpr float RootTrailGlow = 4.0f;
-	constexpr float RootTrailOpacity = 0.55f;
+	constexpr float RootTrailLength = 130.0f;
+	constexpr float RootTrailWidth = 1.0f;
+	constexpr float RootTrailGlow = 7.0f;
+	constexpr float RootTrailOpacity = 0.7f;
 
 	// 메시는 +Z가 앞이므로 날아가는 쪽(+X)으로 눕힘
 	const FRotator RootRivetFacing(-90.0f, 0.0f, 0.0f);

@@ -602,7 +602,14 @@ bool URootHudWidget::CanShowNotice() const
 
 void URootHudWidget::UpdateBanner()
 {
-	if (!BannerWidget || !BannerWidget->IsWaiting() || !CanShowNotice()
+	if (!BannerWidget)
+	{
+		return;
+	}
+
+	const bool bCanShow = CanShowNotice();
+	BannerWidget->SetPaused(!bCanShow);
+	if (!BannerWidget->IsWaiting() || !bCanShow
 		|| (PlaceWidget && PlaceWidget->GetVisibility() != ESlateVisibility::Collapsed))
 	{
 		return;

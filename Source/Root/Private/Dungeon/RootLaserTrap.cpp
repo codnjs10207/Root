@@ -26,7 +26,6 @@ ARootLaserTrap::ARootLaserTrap()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BeamMesh(TEXT("/Game/Root/Art/Dungeon/SM_Device_Beam.SM_Device_Beam"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> PostMesh(TEXT("/Game/Root/Art/Dungeon/SM_Device_LaserPost.SM_Device_LaserPost"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> BodyMaterial(TEXT("/Game/Root/Art/Dungeon/M_Device.M_Device"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowMaterial(TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
 
 	Beam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Beam"));
@@ -46,7 +45,7 @@ ARootLaserTrap::ARootLaserTrap()
 
 	for (UStaticMeshComponent* Part : { Beam.Get(), StartPost.Get(), EndPost.Get() })
 	{
-		RootDeviceGlow::ApplyMaterials(Part, BodyMaterial.Object, GlowMaterial.Object);
+		RootDeviceGlow::ApplyGlow(Part, GlowMaterial.Object);
 	}
 
 	BeamLight = CreateDefaultSubobject<UPointLightComponent>(TEXT("BeamLight"));

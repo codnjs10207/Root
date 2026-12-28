@@ -24,6 +24,8 @@ public:
 	// 제자리에 박힌 적과 bHeavy인 적은 밀리지 않음
 	void KnockBack(const FVector& Velocity);
 
+	bool IsHeavy() const { return bHeavy; }
+
 protected:
 	virtual void BeginPlay() override;
 

@@ -34,7 +34,8 @@
 
 namespace
 {
-	const FVector2D RootMapViewSize(1130.0, 800.0);
+	// 영어에서는 구역 버튼이 네 줄이 되므로 그만큼 높이를 남겨 둠
+	const FVector2D RootMapViewSize(1130.0, 750.0);
 	constexpr float RootMapSideWidth = 380.0f;
 
 	// 구역 버튼이 이 폭을 넘으면 다음 줄로 내려감. 창 이름과 닫기 버튼의 자리를 뺀 만큼

@@ -24,6 +24,9 @@ namespace
 	constexpr double RootCeilingGap = 25.0;
 	constexpr double RootMinCeilingHeight = 150.0;
 
+	// 이보다 작은 곳은 방 하나로 봄. 천장의 높이가 자리마다 달라서 카메라를 늘 같은 높이에 둠
+	constexpr double RootRoomMapSize = 3000.0;
+
 	// 바닥에서 이보다 깊은 곳은 구름 바다로 보고 비워 둠
 	constexpr float RootPictureVoidDepth = 900.0f;
 
@@ -195,6 +198,11 @@ FVector2D ARootMapArea::GetMapPosition(const FVector& Location) const
 double ARootMapArea::FindCameraHeight(const FVector& Viewer) const
 {
 	const FVector Start = ContainsLocation(Viewer) ? Viewer : GetActorLocation() + FVector(0.0, 0.0, 100.0);
+	if (Size.GetMax() < RootRoomMapSize)
+	{
+		return Start.Z + RootMinCeilingHeight;
+	}
+
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RootMapCeiling), false);
 	for (const APawn* Pawn : TActorRange<APawn>(GetWorld()))
 	{

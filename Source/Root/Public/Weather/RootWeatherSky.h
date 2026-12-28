@@ -131,6 +131,9 @@ private:
 
 	// 태양과 하늘빛이 던전의 안개를 밝히지 않게 함
 	void SetSkyLitFog(bool bSkyLit);
+
+	// 던전에 있는 동안 바깥의 해와 하늘빛을 끔
+	void SetOutdoorLightsVisible(bool bVisible);
 	void UpdateFog(const URootWeatherData* Weather, float Night);
 
 	void CreateStars();

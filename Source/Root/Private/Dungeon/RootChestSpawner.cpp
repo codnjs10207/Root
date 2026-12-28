@@ -59,6 +59,18 @@ void ARootChestSpawner::HandleDayChanged(int32 NewDay)
 	}
 }
 
+void ARootChestSpawner::RestoreChest(const FVector& SavedLocation)
+{
+	FVector Location = SavedLocation;
+	const TActorIterator<ARootDungeonInterior> Dungeon(GetWorld());
+	if (Dungeon && !Dungeon->GetSpawner()->IsSpotFree(SavedLocation, RootChestRadius)
+		&& !Dungeon->GetSpawner()->FindFreeSpot(RootChestRadius, true, Location))
+	{
+		Location = SavedLocation;
+	}
+	PlaceChest(Location);
+}
+
 void ARootChestSpawner::PlaceChest(const FVector& Location)
 {
 	if (IsValid(Deposit))

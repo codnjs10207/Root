@@ -31,7 +31,7 @@ namespace
 
 	const FRootWorkMotionInfo RootWorkMotions[] =
 	{
-		{ TEXT("Plant"), 0.34f }, { TEXT("Water"), 0.45f }, { TEXT("Harvest"), 0.30f }, { TEXT("PickUp"), 0.21f }
+		{ TEXT("Plant"), 0.34f }, { TEXT("Water"), 0.62f }, { TEXT("Harvest"), 0.30f }, { TEXT("PickUp"), 0.21f }
 	};
 	static_assert(UE_ARRAY_COUNT(RootWorkMotions) == static_cast<int32>(ERootWorkMotion::Count));
 
@@ -44,15 +44,58 @@ namespace
 	constexpr double RootWorkMinTurnDistance = 20.0;
 	constexpr double RootWorkStandingSpeed = 60.0;
 
-	// 윤활유통을 기울이고 세우는 때와 각도
-	constexpr float RootPourStart = 0.20f;
-	constexpr float RootPourEnd = 0.72f;
-	constexpr float RootPourBlend = 0.16f;
-	constexpr float RootPourAngle = 62.0f;
+	// 윤활유통을 기울이고 세우는 때와 각도. 손의 자세를 만든 pour.py와 같은 값이어야 손과 통이 맞음
+	constexpr float RootPourStart = 0.32f;
+	constexpr float RootPourEnd = 1.16f;
+	constexpr float RootPourAngle = 41.0f;
+	constexpr float RootPourLiftAngle = 10.0f;
+
+	// 통이 몸의 오른쪽에 있어 안쪽으로 돌려 드는 각도와, 작물 위를 좌우로 쓸어 주는 각도
+	constexpr float RootPourInwardYaw = 14.0f;
+	constexpr float RootPourSweepYaw = 20.0f;
+
+	// 1초에 떨어지는 방울의 수와 줄기 속도의 범위(cm/s)
+	constexpr float RootStreamRate = 1300.0f;
+	constexpr float RootStreamLife = 0.5f;
+
+	// 구멍 14개의 한 곳에서 다음 방울이 나올 때까지의 두 배. 이보다 먼저 나온 것과는 잇지 않음
+	constexpr float RootStreamStretch = 2.0f * 14.0f / RootStreamRate;
+	constexpr float RootStreamGravity = 980.0f;
+	constexpr double RootStreamMinSpeed = 25.0;
+	constexpr double RootStreamMaxSpeed = 230.0;
+
+	// 바닥에 닿은 방울 가운데 튀어 오르는 비율
+	constexpr float RootSplashChance = 0.55f;
 	const FName RootWorkHandBone(TEXT("hand_r"));
 
-	// SM_OilCan에서 주둥이 끝의 자리
-	const FVector RootSpoutTip(21.4, 0.0, 15.5);
+	// SM_OilCan에서 구멍 뚫린 꼭지의 자리와, 꼭지가 위를 보는 각도
+	const FVector RootSpoutTip(38.6, 0.0, 9.5);
+	const FRotator RootSpoutRotation(38.0f, 0.0f, 0.0f);
+
+	// 가운데 하나와 두 겹의 원을 이루는 구멍. 바깥쪽 구멍일수록 줄기가 벌어짐
+	TArray<FTransform> MakeSpoutHoles()
+	{
+		TArray<FTransform> Holes = { FTransform::Identity };
+		const auto AddCircle = [&Holes](int32 Count, float Radius, float Spread)
+		{
+			for (int32 Index = 0; Index < Count; ++Index)
+			{
+				const float Angle = UE_TWO_PI * Index / Count;
+				const FVector Side(0.0, FMath::Cos(Angle), FMath::Sin(Angle));
+				const FVector Direction = FVector::ForwardVector + Side * FMath::Tan(FMath::DegreesToRadians(Spread));
+				Holes.Emplace(Direction.Rotation(), Side * Radius);
+			}
+		};
+		AddCircle(5, 1.5f, 9.0f);
+		AddCircle(8, 2.9f, 17.0f);
+		return Holes;
+	}
+
+	// Start부터 Length초 동안 0에서 1로 부드럽게 바뀜
+	float EaseFrom(float Start, float Length, float Time)
+	{
+		return FMath::SmoothStep(Start, Start + Length, Time);
+	}
 }
 
 URootWorkMotionComponent::URootWorkMotionComponent()
@@ -68,9 +111,11 @@ URootWorkMotionComponent::URootWorkMotionComponent()
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> OilCanFinder(TEXT("/Game/Root/Art/Props/SM_OilCan.SM_OilCan"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereFinder(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> CylinderFinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OilFinder(TEXT("/Game/Root/Art/Effect/M_Oil.M_Oil"));
 	OilCanMesh = OilCanFinder.Object;
 	DropMesh = SphereFinder.Object;
+	StreamMesh = CylinderFinder.Object;
 	OilMaterial = OilFinder.Object;
 }
 
@@ -98,27 +143,62 @@ void URootWorkMotionComponent::BeginPlay()
 
 void URootWorkMotionComponent::CreateStream()
 {
+	const float FloorOffset = -GetCharacter().GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 9.0f;
+
+	USceneComponent* Spout = NewObject<USceneComponent>(GetOwner());
+	Spout->SetupAttachment(OilCan);
+	Spout->SetRelativeLocationAndRotation(RootSpoutTip, RootSpoutRotation);
+	Spout->RegisterComponent();
+
 	Stream = NewObject<URootEmitterComponent>(GetOwner());
-	Stream->SetStaticMesh(DropMesh);
-	Stream->SetupAttachment(OilCan);
-	Stream->SetRelativeLocation(RootSpoutTip);
+	Stream->SetStaticMesh(StreamMesh);
+	Stream->SetupAttachment(GetOwner()->GetRootComponent());
+	Stream->SetAbsolute(true, true, true);
+	Stream->Source = Spout;
 
 	FRootEmitterSettings& Settings = Stream->Settings;
 	Settings.Material = OilMaterial;
-	Settings.Count = 52;
-	Settings.MinSpeed = 80.0f;
-	Settings.MaxSpeed = 80.0f;
+	Settings.Nozzles = MakeSpoutHoles();
+	Settings.Count = FMath::CeilToInt32(RootStreamRate * RootStreamLife);
 	Settings.YawSpread = 0.0f;
 	Settings.PitchSpread = 0.0f;
-	Settings.Gravity = 980.0f;
-	Settings.Life = 0.5f;
+	Settings.Gravity = RootStreamGravity;
+	Settings.Life = RootStreamLife;
 
-	// 떨어질수록 길고 가늘어지는 방울이 서로 겹쳐 한 줄기의 실로 보임
-	Settings.AlignAxis = FVector::ForwardVector;
-	Settings.StartScale = FVector(0.05f, 0.018f, 0.018f);
-	Settings.EndScale = FVector(0.24f, 0.012f, 0.012f);
+	Settings.AlignAxis = FVector::UpVector;
+	Settings.StretchTime = RootStreamStretch;
+	Settings.StartScale = FVector(0.0048f, 0.0048f, 0.05f);
+	Settings.EndScale = FVector(0.0036f, 0.0036f, 0.05f);
 	Settings.bStopAtFloor = true;
-	Settings.FloorOffset = -GetCharacter().GetCapsuleComponent()->GetScaledCapsuleHalfHeight() + 8.0f;
+	Settings.FloorOffset = FloorOffset;
+
+	Splash = NewObject<URootEmitterComponent>(GetOwner());
+	Splash->SetStaticMesh(DropMesh);
+	Splash->SetupAttachment(GetOwner()->GetRootComponent());
+	Splash->SetAbsolute(true, true, true);
+
+	FRootEmitterSettings& SplashSettings = Splash->Settings;
+	SplashSettings.Material = OilMaterial;
+	SplashSettings.Nozzles = { FTransform(FRotator(90.0f, 0.0f, 0.0f)) };
+	SplashSettings.Count = 110;
+	SplashSettings.MinSpeed = 45.0f;
+	SplashSettings.MaxSpeed = 115.0f;
+	SplashSettings.YawSpread = 28.0f;
+	SplashSettings.PitchSpread = 28.0f;
+	SplashSettings.Life = 0.24f;
+	SplashSettings.bStopAtFloor = true;
+	SplashSettings.FloorOffset = FloorOffset;
+	SplashSettings.StartScale = FVector(0.0055f);
+	SplashSettings.EndScale = FVector(0.0035f);
+	Splash->RegisterComponent();
+
+	Stream->OnLanded = [this](const FVector& Location)
+	{
+		if (Splash && FMath::FRand() < RootSplashChance)
+		{
+			Splash->EmitAt(Location);
+		}
+	};
 	Stream->RegisterComponent();
 }
 
@@ -170,6 +250,7 @@ bool URootWorkMotionComponent::Start(ERootWorkMotion Motion, const FVector& Targ
 	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
 	bFullBody = Movement->Velocity.Size2D() < RootWorkStandingSpeed && Movement->GetCurrentAcceleration().IsNearlyZero();
 
+	WorkTarget = Target;
 	const FVector ToTarget = Target - Character.GetActorLocation();
 	TargetYaw = ToTarget.Size2D() > RootWorkMinTurnDistance ? ToTarget.Rotation().Yaw : Character.GetActorRotation().Yaw;
 
@@ -264,11 +345,39 @@ void URootWorkMotionComponent::UpdateOilCan()
 	OilCan->SetVisibility(bPouring);
 	if (bPouring)
 	{
-		const float Tilt = FMath::SmoothStep(RootPourStart, RootPourStart + RootPourBlend, MotionTime)
-			- FMath::SmoothStep(RootPourEnd, RootPourEnd + RootPourBlend, MotionTime);
-		OilCan->SetWorldRotation(FRotator(-RootPourAngle * Tilt, GetCharacter().GetActorRotation().Yaw, 0.0f));
-		Stream->SetEmitting(Tilt > 0.9f);
+		// 살짝 뒤로 젖혀 들었다가 기울이고, 다 뿌리면 다시 세움
+		const float Lift = EaseFrom(0.0f, 0.18f, MotionTime) * (1.0f - EaseFrom(0.18f, 0.16f, MotionTime));
+		const float Tilt = EaseFrom(0.18f, 0.16f, MotionTime) - EaseFrom(RootPourEnd - 0.04f, 0.18f, MotionTime);
+		const float Raised = EaseFrom(0.0f, 0.26f, MotionTime) - EaseFrom(RootPourEnd, 0.30f, MotionTime);
+
+		// 뿌리는 동안 왼쪽에서 오른쪽으로, 다시 왼쪽으로 한 번 오감
+		const float Along = FMath::Clamp((MotionTime - RootPourStart) / (RootPourEnd - RootPourStart), 0.0f, 1.0f);
+		const float Sweep = FMath::Cos(Along * UE_TWO_PI) * EaseFrom(0.10f, 0.20f, MotionTime) * (1.0f - EaseFrom(RootPourEnd, 0.25f, MotionTime));
+
+		OilCan->SetWorldRotation(FRotator(RootPourLiftAngle * Lift - RootPourAngle * Tilt,
+			GetCharacter().GetActorRotation().Yaw - RootPourInwardYaw * Raised - RootPourSweepYaw * Sweep, 0.0f));
+
+		const bool bFlowing = MotionTime > RootPourStart && MotionTime < RootPourEnd;
+		if (bFlowing)
+		{
+			Stream->Settings.MinSpeed = Stream->Settings.MaxSpeed = SolveStreamSpeed();
+		}
+		Stream->SetEmitting(bFlowing);
 	}
+}
+
+float URootWorkMotionComponent::SolveStreamSpeed() const
+{
+	const FVector Tip = Stream->Source->GetComponentLocation();
+	const FVector Direction = Stream->Source->GetForwardVector();
+	const double Forward = FMath::Max(Direction.Size2D(), 0.1);
+	const double Distance = FVector::Dist2D(Tip, WorkTarget);
+
+	// 포물선이 Distance만큼 나아갔을 때 바닥 높이가 되는 속도
+	const double Floor = GetOwner()->GetActorLocation().Z + Stream->Settings.FloorOffset;
+	const double Drop = FMath::Max(Tip.Z - Floor + Distance * Direction.Z / Forward, 1.0);
+	const double Speed = Distance / Forward * FMath::Sqrt(RootStreamGravity / (2.0 * Drop));
+	return static_cast<float>(FMath::Clamp(Speed, RootStreamMinSpeed, RootStreamMaxSpeed));
 }
 
 void URootWorkMotionComponent::Finish()

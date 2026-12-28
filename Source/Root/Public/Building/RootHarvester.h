@@ -13,6 +13,8 @@ class ROOT_API ARootHarvester : public ARootFieldMachine
 public:
 	ARootHarvester();
 
+	virtual bool CanShareTile(const ARootBuilding& Other) const override;
+
 protected:
 	virtual void WorkOnTile(ARootFarmTile& Tile) override;
 };

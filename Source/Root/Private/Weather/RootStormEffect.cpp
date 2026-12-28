@@ -30,6 +30,8 @@ ARootStormEffect::ARootStormEffect()
 	Rain.Velocity = FVector(260.0f, 90.0f, -2200.0f);
 	Rain.Scale = FVector(0.7f, 0.7f, 0.9f);
 	Rain.AlignAxis = FVector::UpVector;
+	Rain.ThinDistance = 380.0f;
+	Rain.HideDistance = 100.0f;
 	Rain.Color = FLinearColor(0.62f, 0.76f, 0.92f);
 	Rain.Glow = 0.8f;
 	Rain.Opacity = 0.3f;

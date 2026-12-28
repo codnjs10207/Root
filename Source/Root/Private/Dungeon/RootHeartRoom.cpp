@@ -9,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Effect/RootEffect.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/TextureCube.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Character.h"
@@ -72,8 +73,6 @@ ARootHeartRoom::ARootHeartRoom()
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> BridgeMesh(TEXT("/Game/Root/Art/Dungeon/SM_HeartBridge.SM_HeartBridge"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> LargeGearMesh(TEXT("/Game/Root/Art/Dungeon/SM_BigGearA.SM_BigGearA"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SmallGearMesh(TEXT("/Game/Root/Art/Dungeon/SM_BigGearB.SM_BigGearB"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> DungeonMaterial(TEXT("/Game/Root/Art/Dungeon/M_Dungeon.M_Dungeon"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> HeartMaterial(TEXT("/Game/Root/Art/Dungeon/M_HeartRoom.M_HeartRoom"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> LavaMaterial(TEXT("/Game/Root/Art/Dungeon/M_Lava.M_Lava"));
 
 	Blockers = CreatePart(TEXT("Blockers"), CubeMesh.Object);
@@ -91,32 +90,26 @@ ARootHeartRoom::ARootHeartRoom()
 	GearPiles = CreatePart(TEXT("GearPiles"), GearPileMesh.Object);
 	Pipes = CreatePart(TEXT("Pipes"), PipeMesh.Object);
 	Drums = CreatePart(TEXT("Drums"), DrumMesh.Object);
-	for (UInstancedStaticMeshComponent* Part : { PlainWalls.Get(), GearWalls.Get(), PlainFloors.Get(), GrateFloors.Get(),
-		Ceilings.Get(), Pillars.Get(), GearPiles.Get(), Pipes.Get(), Drums.Get() })
-	{
-		Part->SetMaterial(0, DungeonMaterial.Object);
-	}
 
 	// 다리에는 길을 만들지 않아서, 몸집이 큰 보스가 난간에 끼지 않고 섬은 숨을 돌리는 자리가 됨
 	Bridges = CreatePart(TEXT("Bridges"), BridgeMesh.Object);
-	Bridges->SetMaterial(0, HeartMaterial.Object);
 	Bridges->SetCollisionProfileName(TEXT("BlockAll"));
 
-	const auto CreateMesh = [this](FName Name, UStaticMesh* PartMesh, UMaterialInterface* Material)
+	const auto CreateMesh = [this](FName Name, UStaticMesh* PartMesh)
 	{
 		UStaticMeshComponent* Part = CreateDefaultSubobject<UStaticMeshComponent>(Name);
 		Part->SetupAttachment(SceneRoot);
 		Part->SetStaticMesh(PartMesh);
-		Part->SetMaterial(0, Material);
 		Part->SetCollisionProfileName(TEXT("NoCollision"));
 		Part->SetCanEverAffectNavigation(false);
 		return Part;
 	};
-	Core = CreateMesh(TEXT("Core"), CoreMesh.Object, HeartMaterial.Object);
+	Core = CreateMesh(TEXT("Core"), CoreMesh.Object);
 	Core->SetMobility(EComponentMobility::Static);
 	Core->SetCollisionProfileName(TEXT("BlockAll"));
 
-	Lava = CreateMesh(TEXT("Lava"), PlaneMesh.Object, LavaMaterial.Object);
+	Lava = CreateMesh(TEXT("Lava"), PlaneMesh.Object);
+	Lava->SetMaterial(0, LavaMaterial.Object);
 	Lava->SetMobility(EComponentMobility::Static);
 	Lava->SetRelativeLocation(FVector(0.0f, 0.0f, LavaHeight));
 	Lava->SetRelativeScale3D(FVector(LavaHalfSize * 2.0f / 100.0f, LavaHalfSize * 2.0f / 100.0f, 1.0f));
@@ -126,11 +119,11 @@ ARootHeartRoom::ARootHeartRoom()
 	{
 		const FGearSpot& Spot = GearSpots[Index];
 		UStaticMeshComponent* Gear = CreateMesh(*FString::Printf(TEXT("Gear%d"), Index),
-			Spot.bLarge ? LargeGearMesh.Object : SmallGearMesh.Object, HeartMaterial.Object);
+			Spot.bLarge ? LargeGearMesh.Object : SmallGearMesh.Object);
 
-		// 누워 있는 톱니바퀴를 벽에 맞춰 세움
+		// 누워 있는 톱니바퀴를 앞면이 방을 보도록 벽에 맞춰 세움
 		Gear->SetRelativeLocationAndRotation(Spot.Location,
-			Index < SideWallGearCount ? FRotator(90.0f, 0.0f, 0.0f) : FRotator(0.0f, 0.0f, 90.0f));
+			Index < SideWallGearCount ? FRotator(-90.0f, 0.0f, 0.0f) : FRotator(0.0f, 0.0f, 90.0f));
 		Gears.Add(Gear);
 	}
 
@@ -144,11 +137,14 @@ ARootHeartRoom::ARootHeartRoom()
 		Light->SetAttenuationRadius(Radius);
 		Light->SetSourceRadius(20.0f);
 		Light->SetCastShadows(false);
+		// 던전처럼 화면이 뿌옇게 되지 않도록 산란을 줄임
+		Light->SetVolumetricScatteringIntensity(0.15f);
 		return Light;
 	};
-	FillLights.Add(CreateLight(TEXT("FillLight0"), FVector(-800.0f, 500.0f, 1000.0f), FLinearColor(0.50f, 0.68f, 1.0f), 3200.0f));
-	FillLights.Add(CreateLight(TEXT("FillLight1"), FVector(800.0f, -500.0f, 1000.0f), FLinearColor(0.50f, 0.68f, 1.0f), 3200.0f));
+	FillLights.Add(CreateLight(TEXT("FillLight0"), FVector(-800.0f, 500.0f, 1000.0f), FLinearColor(0.90f, 0.93f, 1.0f), 3200.0f));
+	FillLights.Add(CreateLight(TEXT("FillLight1"), FVector(800.0f, -500.0f, 1000.0f), FLinearColor(0.90f, 0.93f, 1.0f), 3200.0f));
 	FillLights[0]->SetCastShadows(true);
+	FillLights[1]->SetCastShadows(true);
 
 	int32 LightIndex = 0;
 	for (const FVector& Location : { FVector(600.0f, 600.0f, 60.0f), FVector(-600.0f, 600.0f, 60.0f), FVector(600.0f, -600.0f, 60.0f), FVector(-600.0f, -600.0f, 60.0f) })
@@ -180,6 +176,8 @@ ARootHeartRoom::ARootHeartRoom()
 	Exposure->bUnbound = false;
 	Exposure->BlendRadius = 0.0f;
 	Exposure->Priority = 10.0f;
+	static ConstructorHelpers::FObjectFinder<UTextureCube> AmbientCube(TEXT("/Engine/EngineResources/GrayTextureCube.GrayTextureCube"));
+	Exposure->Settings.AmbientCubemap = AmbientCube.Object;
 }
 
 UInstancedStaticMeshComponent* ARootHeartRoom::CreatePart(FName Name, UStaticMesh* PartMesh)
@@ -222,6 +220,16 @@ void ARootHeartRoom::OnConstruction(const FTransform& Transform)
 	Settings.AutoExposureApplyPhysicalCameraExposure = false;
 	Settings.bOverride_AutoExposureBias = true;
 	Settings.AutoExposureBias = FMath::Log2(Brightness);
+
+	// 벽에서 튕긴 빛을 대신하는 주변광
+	Settings.bOverride_AmbientCubemapIntensity = true;
+	Settings.AmbientCubemapIntensity = 0.6f;
+	Settings.bOverride_AmbientCubemapTint = true;
+	Settings.AmbientCubemapTint = FLinearColor(1.0f, 0.92f, 0.84f);
+	Settings.bOverride_AmbientOcclusionIntensity = true;
+	Settings.AmbientOcclusionIntensity = 1.0f;
+	Settings.bOverride_AmbientOcclusionRadius = true;
+	Settings.AmbientOcclusionRadius = 120.0f;
 }
 
 void ARootHeartRoom::PlaceShell()

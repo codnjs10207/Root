@@ -42,6 +42,9 @@ public:
 	// 내구도가 있고 플레이어가 아닌 액터만 공격에 맞음
 	static bool IsAttackTarget(const AActor* Actor);
 
+	// 맞는 순간의 멈춤을 진행함
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
 	// 공격 한 번에 맞은 액터들에게 피해와 무기의 특기를 적용. HitOrigin은 휘두른 자리나 리벳이 닿은 자리
 	void HitTargets(const TArray<AActor*>& Targets, const FVector& HitOrigin, const URootWeaponData* Weapon, float Damage);
 
@@ -50,6 +53,8 @@ public:
 	FRootGuardChanged OnGuardChanged;
 
 protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
 	// 여기의 공격력, 간격, 거리는 무기가 없을 때 사용. 모션은 무기에 정한 것이 없을 때도 사용
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0"))
 	float AttackDamage = 20.0f;
@@ -75,9 +80,16 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0", ClampMax = "1"))
 	float AttackMoveScale = 0.25f;
 
-	// 맞는 순간 게임이 멈춘 듯 느려지는 실제 시간
+	// 맞는 순간 게임이 멈춘 듯 느려지는 실제 시간과, 그 뒤 부드럽게 풀리는 시간
 	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0", ClampMax = "0.3", Units = "s"))
-	float HitStopTime = 0.055f;
+	float HitStopTime = 0.075f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "0.01", ClampMax = "0.3", Units = "s"))
+	float HitStopRelease = 0.05f;
+
+	// 적을 쓰러뜨리는 일격은 멈춤이 이만큼 길어짐
+	UPROPERTY(EditDefaultsOnly, Category = "Attack", meta = (ClampMin = "1", ClampMax = "4"))
+	float FinishHitStopScale = 1.75f;
 
 	// 방어 중 받는 피해의 비율
 	UPROPERTY(EditDefaultsOnly, Category = "Guard", meta = (ClampMin = "0", ClampMax = "1"))
@@ -158,20 +170,28 @@ private:
 	// Muzzle에서 화면 가운데의 점이 가리키는 곳으로 쏘는 방향
 	FVector FindViewShotDirection(const URootViewComponent& View, const FVector& Muzzle, float Range) const;
 
-	void HitTarget(AActor& Target, const FVector& HitLocation, const URootWeaponData* Weapon, float Damage);
+	// 때린 쪽에서 본 Target의 겉면. 겹쳐 있어 겉면이 없으면 몸과 휘두른 자리의 가운데
+	FVector FindHitLocation(const AActor& Target, const FVector& HitOrigin) const;
+
+	// 이 공격으로 적이 쓰러졌으면 true
+	bool HitTarget(AActor& Target, const FVector& HitLocation, const URootWeaponData* Weapon, float Damage);
 	void ChainLightning(const AActor& Source, const TArray<AActor*>& AlreadyHit, const URootWeaponData& Weapon, float Damage);
-	void StartHitStop();
+	void StartHitStop(float Scale);
+
 	// 스킬로 아끼는 양을 뺀 실제 소모량
 	float GetBatteryCost(float Cost) const;
 	void ConsumeBattery(float Cost) const;
 
 	FTimerHandle AttackHitTimerHandle;
 	FTimerHandle SwingTimerHandle;
-	FTimerHandle HitStopTimerHandle;
 	FTimerHandle DashTimerHandle;
 	double NextAttackTime = 0.0;
 	double NextDashTime = 0.0;
 	double DashEndTime = 0.0;
 	double InvulnerableUntil = 0.0;
 	bool bGuarding = false;
+
+	// 멈춤이 시작된 뒤의 실제 시간과 그 길이
+	float HitStopElapsed = 0.0f;
+	float HitStopScale = 0.0f;
 };

@@ -25,6 +25,8 @@ ARootGaleEffect::ARootGaleEffect()
 	Leaf.Scale = FVector(0.2f);
 	Leaf.ScaleVariation = 0.5f;
 	Leaf.Extent = FVector(1300.0f, 1300.0f, 500.0f);
+	Leaf.ThinDistance = 320.0f;
+	Leaf.HideDistance = 110.0f;
 	Leaf.SwayDistance = 60.0f;
 	Leaf.SpinSpeed = 420.0f;
 	Leaf.Color = FLinearColor(0.85f, 0.34f, 0.1f);

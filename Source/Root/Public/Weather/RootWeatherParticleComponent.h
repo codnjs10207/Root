@@ -41,6 +41,13 @@ struct FRootWeatherParticleSettings
 	UPROPERTY(EditAnywhere, Category = "Particle")
 	FVector AlignAxis = FVector::ZeroVector;
 
+	// 카메라에서 이 거리보다 가까운 입자는 가까울수록 가늘어져 HideDistance에서 사라짐. 0이면 그대로 둠
+	UPROPERTY(EditAnywhere, Category = "Particle", meta = (ClampMin = "0", Units = "cm"))
+	float ThinDistance = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Particle", meta = (ClampMin = "0", Units = "cm"))
+	float HideDistance = 0.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Particle")
 	FLinearColor Color = FLinearColor::White;
 
@@ -72,12 +79,16 @@ public:
 	FRootWeatherParticleSettings Settings;
 
 private:
+	// 카메라 바로 앞의 입자가 화면을 굵게 가리지 않게 함
+	void ThinNearCamera();
+
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> ParticleMaterial;
 
 	// 컴포넌트가 움직여도 제자리에서 떨어지도록 월드 좌표로 기억
 	TArray<FVector> Locations;
 	TArray<FVector> SpinAxes;
+	TArray<FVector> Sizes;
 
 	// 입자마다 흔들림과 회전이 다르게 시작하는 시간
 	TArray<float> TimeOffsets;

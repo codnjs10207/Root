@@ -1,5 +1,8 @@
 #include "Weather/RootWeatherParticleComponent.h"
 
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/StaticMesh.h"
+#include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
@@ -34,7 +37,8 @@ void URootWeatherParticleComponent::SpawnParticles()
 		Locations.Add(GetComponentLocation() + Offset);
 		SpinAxes.Add(FMath::VRand());
 		TimeOffsets.Add(FMath::FRandRange(0.0f, 100.0f));
-		Transforms.Emplace(FQuat::Identity, Offset, Settings.Scale * ScaleFactor);
+		Sizes.Add(Settings.Scale * ScaleFactor);
+		Transforms.Emplace(FQuat::Identity, Offset, Sizes.Last());
 	}
 	AddInstances(Transforms, false);
 }
@@ -46,7 +50,8 @@ void URootWeatherParticleComponent::SetSpread(double NewSpread)
 	for (int32 Index = 0; Index < Locations.Num(); ++Index)
 	{
 		Locations[Index] = Center + (Locations[Index] - Center) * Ratio;
-		Transforms[Index].SetScale3D(Transforms[Index].GetScale3D() * Ratio);
+		Sizes[Index] *= Ratio;
+		Transforms[Index].SetScale3D(Sizes[Index]);
 	}
 	Spread = NewSpread;
 }
@@ -82,5 +87,31 @@ void URootWeatherParticleComponent::Advance(float DeltaTime)
 		Transforms[Index].SetLocation(Offset + Sway * Settings.SwayDistance);
 		Transforms[Index].SetRotation(bAligned ? AlignedRotation : FQuat(SpinAxes[Index], Time * SpinRadians));
 	}
+	if (Settings.ThinDistance > 0.0f)
+	{
+		ThinNearCamera();
+	}
 	BatchUpdateInstancesTransforms(0, Transforms, false, true, true);
+}
+
+void URootWeatherParticleComponent::ThinNearCamera()
+{
+	const APlayerCameraManager* CameraManager = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!CameraManager || !GetStaticMesh())
+	{
+		return;
+	}
+
+	// 긴 빗줄기는 가운데가 멀어도 끝이 카메라 앞을 지날 수 있어 줄기 전체에서 가장 가까운 곳을 잼
+	const FVector Camera = GetComponentTransform().InverseTransformPosition(CameraManager->GetCameraLocation());
+	const FVector HalfLength = Settings.AlignAxis.GetSafeNormal() * GetStaticMesh()->GetBoundingBox().GetExtent();
+	const FVector2D Range(Settings.HideDistance * Spread, Settings.ThinDistance * Spread);
+	for (int32 Index = 0; Index < Transforms.Num(); ++Index)
+	{
+		const FVector Location = Transforms[Index].GetLocation();
+		const FVector End = Transforms[Index].GetRotation().RotateVector(HalfLength * Sizes[Index]);
+		const double Distance = FMath::PointDistToSegment(Camera, Location - End, Location + End);
+		const double Thickness = FMath::GetMappedRangeValueClamped(Range, FVector2D(0.0, 1.0), Distance);
+		Transforms[Index].SetScale3D(Sizes[Index] * Thickness);
+	}
 }

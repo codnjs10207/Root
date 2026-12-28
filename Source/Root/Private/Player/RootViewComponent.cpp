@@ -51,8 +51,12 @@ namespace
 
 	// 카메라가 이보다 가까우면 머리 속이 보이므로 몸을 숨김
 	constexpr float RootHeadClearance = 60.0f;
+
+	// 3인칭에서 벽에 밀린 카메라가 이보다 가까우면 등의 태엽과 몸속이 보임. 다시 보이는 거리는 깜박이지 않게 조금 더 멂
+	constexpr double RootBodyHideDistance = 85.0;
+	constexpr double RootBodyShowDistance = 100.0;
 	constexpr float RootSeatedEyeSpeed = 10.0f;
-	constexpr float RootViewFadeTime = 0.35f;
+	constexpr float RootViewSwitchFadeTime = 0.35f;
 	constexpr float RootOutsideDistance = 280.0f;
 	constexpr float RootOutsideRadius = 12.0f;
 
@@ -76,7 +80,7 @@ namespace
 	constexpr double RootStepSway = 0.9;
 	constexpr double RootStepBob = 0.7;
 	constexpr double RootStepLength = 165.0;
-	constexpr double RootWalkSpeed = 300.0;
+	constexpr double RootViewWalkSpeed = 300.0;
 	constexpr double RootBreathBob = 0.18;
 
 	// 시점을 1초에 1도 돌릴 때마다 손이 늦게 따라오는 각도
@@ -190,7 +194,7 @@ void URootViewComponent::ChangeView(APlayerController& Player, AActor& Target, f
 	if (Character && Character->GetView()->IsFirstPerson() && Player.PlayerCameraManager)
 	{
 		Player.SetViewTarget(&Target);
-		Player.PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewFadeTime, FLinearColor::Black);
+		Player.PlayerCameraManager->StartCameraFade(1.0f, 0.0f, RootViewSwitchFadeTime, FLinearColor::Black);
 		return;
 	}
 	Player.SetViewTargetWithBlend(&Target, Duration, VTBlend_EaseInOut, 2.0f);
@@ -232,10 +236,10 @@ FVector URootViewComponent::GetPointFromEye(const FVector& Offset) const
 	return GetEyeLocation() + GetCharacter().GetControlRotation().RotateVector(Offset);
 }
 
-FVector URootViewComponent::FindOutsideLocation() const
+FVector URootViewComponent::FindOutsideLocation(const FRotator& Rotation) const
 {
-	const FVector Start = GetEyeLocation();
-	const FVector End = Start - GetEyeDirection() * RootOutsideDistance;
+	const FVector Start = GetOwner()->GetActorLocation() + FindEyeOffset();
+	const FVector End = Start - Rotation.Vector() * RootOutsideDistance;
 	FHitResult Hit;
 	const bool bBlocked = GetWorld()->SweepSingleByChannel(Hit, Start, End, FQuat::Identity, ECC_Camera,
 		FCollisionShape::MakeSphere(RootOutsideRadius), FCollisionQueryParams(SCENE_QUERY_STAT(RootOutside), false, GetOwner()));
@@ -287,6 +291,12 @@ void URootViewComponent::UpdateView(float DeltaTime)
 	if (!bMoving && !bFirstPerson)
 	{
 		bStarted = true;
+		const double Distance = FVector::Distance(Camera->GetComponentLocation(), SpringArm->GetComponentLocation() + SpringArm->TargetOffset);
+		const bool bTooClose = Distance < (bBodyHidden ? RootBodyShowDistance : RootBodyHideDistance);
+		if (bTooClose != bBodyHidden)
+		{
+			HideBody(bTooClose);
+		}
 		return;
 	}
 
@@ -350,8 +360,10 @@ void URootViewComponent::ShowHands(bool bShow)
 	}
 }
 
-void URootViewComponent::HideBody(bool bHide) const
+void URootViewComponent::HideBody(bool bHide)
 {
+	bBodyHidden = bHide;
+
 	// 화면에 그리지 않는 동안에도 그림자와 앉은 머리의 높이가 동작을 따라가게 함
 	Body->VisibilityBasedAnimTickOption = bHide ? EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones : DefaultTickOption;
 
@@ -433,7 +445,7 @@ void URootViewComponent::UpdateSway(float DeltaTime)
 	const UCharacterMovementComponent* Movement = Character.GetCharacterMovement();
 	const double Speed = Movement->IsMovingOnGround() ? Character.GetVelocity().Size2D() : 0.0;
 	StepPhase = FMath::Fmod(StepPhase + static_cast<float>(Speed * DeltaTime / RootStepLength * UE_PI), UE_TWO_PI);
-	StepAlpha = FMath::FInterpTo(StepAlpha, static_cast<float>(FMath::Clamp(Speed / RootWalkSpeed, 0.0, 1.3)), DeltaTime, RootSwaySpeed);
+	StepAlpha = FMath::FInterpTo(StepAlpha, static_cast<float>(FMath::Clamp(Speed / RootViewWalkSpeed, 0.0, 1.3)), DeltaTime, RootSwaySpeed);
 	const double Fall = Movement->IsFalling() && !Character.GetSitting()->IsSitting() ? -Character.GetVelocity().Z * RootFallScale : 0.0;
 	FallOffset = FMath::FInterpTo(FallOffset, static_cast<float>(FMath::Clamp(Fall, -RootMaxFall, RootMaxFall)), DeltaTime, RootSwaySpeed);
 
@@ -565,6 +577,12 @@ void URootViewComponent::ApplyPose(float DeltaTime)
 	Hands->RefreshBoneTransforms();
 }
 
+const UStaticMeshComponent* URootViewComponent::FindHandCopy(const UStaticMeshComponent& Source) const
+{
+	const FRootHandItem* Item = Items.FindByPredicate([&Source](const FRootHandItem& Other) { return Other.Source.Get() == &Source; });
+	return Item ? Item->Copy.Get() : nullptr;
+}
+
 void URootViewComponent::SyncItems()
 {
 	// 버린 찻잔처럼 없어진 물건을 치움
@@ -653,14 +671,18 @@ void URootViewComponent::SyncItem(FRootHandItem& Item, bool bWeapon) const
 		Copy.SetRelativeTransform(Source.GetRelativeTransform());
 	}
 
-	// 윤활유 줄기는 눈에 보이는 통의 주둥이에서 나오게 함
+	// 윤활유 줄기는 눈에 보이는 통의 주둥이에서 나오게 함. 줄기가 나오는 자리는 아무것도 없는 컴포넌트로 표시함
 	const TArray<TObjectPtr<USceneComponent>> Children = Source.GetAttachChildren();
 	for (USceneComponent* Child : Children)
 	{
-		if (URootEmitterComponent* Emitter = Cast<URootEmitterComponent>(Child))
+		URootEmitterComponent* Emitter = Cast<URootEmitterComponent>(Child);
+		if (Emitter)
 		{
 			Emitter->SetOwnerNoSee(false);
-			Emitter->AttachToComponent(&Copy, FAttachmentTransformRules::KeepRelativeTransform);
+		}
+		if (Emitter || (Child && Child->GetClass() == USceneComponent::StaticClass()))
+		{
+			Child->AttachToComponent(&Copy, FAttachmentTransformRules::KeepRelativeTransform);
 		}
 	}
 }

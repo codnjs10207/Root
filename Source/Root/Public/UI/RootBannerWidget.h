@@ -31,6 +31,9 @@ public:
 	bool IsWaiting() const;
 	void ShowNext();
 
+	// 펼쳐진 띠를 창이 가리는 동안 감추고 시간을 멈춤
+	void SetPaused(bool bPaused);
+
 protected:
 	virtual void NativeOnInitialized() override;
 	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;

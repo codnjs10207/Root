@@ -6,12 +6,14 @@
 #include "RootBuildComponent.generated.h"
 
 class APawn;
+class ARootBuilding;
 class ARootPlayerState;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UMeshComponent;
 class URootInventoryComponent;
 class URootMenuWidget;
+class URootRangePreviewComponent;
 struct FCollisionQueryParams;
 struct FHitResult;
 
@@ -131,16 +133,29 @@ private:
 	void SetTarget(AActor* NewTarget);
 
 	void AddPreview(const UMeshComponent& Source, const FTransform& Origin);
+
+	// 살수기처럼 주변에 일하는 시설이면 닿는 칸도 함께 보여 줌
+	void AddRangePreview(const ARootBuilding& Building);
 	void ClearPreview();
 	void SetPreviewVisible(bool bVisible);
 	void UpdatePreview();
 	void UpdateWallPreview();
 	void ShowPreviewAtPlacement();
+	void UpdateRangePreview(bool bVisible);
 
 	FFootprint MeasureTarget() const;
 	double GetHeightAboveFloor(const AActor& Actor) const;
 	FVector SnapToGrid(const FVector& Location) const;
 	bool CanPlaceAt(const FTransform& Transform) const;
+
+	// 놓을 자리가 작물이 심긴 밭의 칸과 겹치는지 확인
+	bool CoversCrop(const FTransform& Transform) const;
+
+	// 들고 있는 건물. 짓는 중이면 클래스의 기본 객체
+	const ARootBuilding* GetHeldBuilding() const;
+
+	// Other가 살수기 밑의 자동 수확기처럼 들고 있는 것과 한 칸을 함께 쓸 수 있는 건물이면 true
+	bool CanShareTileWith(const AActor* Other) const;
 
 	// 집 안에 두는 것과 농장에 두는 것을 가림
 	bool IsPlacementAllowedAt(const FVector& Location) const;
@@ -151,6 +166,9 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMeshComponent>> PreviewMeshes;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URootRangePreviewComponent> RangePreview;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UMaterialInstanceDynamic> PreviewMaterial;

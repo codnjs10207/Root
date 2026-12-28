@@ -49,7 +49,7 @@ void ARootChestDeposit::BeginPlay()
 
 void ARootChestDeposit::HandleDepleted(AController* Miner)
 {
-	ARootEffect::Spawn(this, ERootEffect::Break, GetActorLocation() + FVector(0.0f, 0.0f, 30.0f));
+	ARootEffect::Spawn(this, ERootEffect::Harvest, GetActorLocation() + FVector(0.0f, 0.0f, 30.0f));
 
 	FRootItemStack Stack;
 	Stack.Item = Item;

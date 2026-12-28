@@ -17,6 +17,7 @@ public:
 	ARootHeater();
 
 	bool IsWarming(const AActor& Target) const;
+	virtual float GetRangeHalfSize() const override { return WarmHalfSize; }
 
 protected:
 	virtual void BeginPlay() override;
@@ -25,8 +26,9 @@ protected:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Heater")
 	TObjectPtr<UPointLightComponent> HeatLight;
 
+	// 따뜻한 네모의 절반 크기. 750이면 난방기를 가운데 둔 15x15칸
 	UPROPERTY(EditDefaultsOnly, Category = "Heater", meta = (ClampMin = "0", Units = "cm"))
-	float WarmRadius = 700.0f;
+	float WarmHalfSize = 750.0f;
 
 private:
 	void UpdateLight();
