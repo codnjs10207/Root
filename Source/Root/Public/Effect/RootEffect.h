@@ -39,6 +39,9 @@ enum class ERootEffect : uint8
 	// 보스가 바닥을 내리칠 때 퍼지는 충격파
 	Shockwave,
 
+	// 바닥의 틈에서 솟구치는 뜨거운 증기 기둥
+	Steam,
+
 	// 씨앗을 심을 때 튀는 부품과 먼지
 	Plant,
 

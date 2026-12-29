@@ -45,6 +45,9 @@ protected:
 
 	bool IsWindingUp() const;
 	bool IsAttackReady() const;
+
+	// 공격하느라 움직이지도, 다음 행동을 정하지도 않는 중
+	virtual bool IsBusy() const { return IsWindingUp(); }
 	APawn* FindTarget() const;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Enemy")

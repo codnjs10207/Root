@@ -16,7 +16,7 @@ namespace
 
 	// 때린 쪽 겉면에서 조각이 나오는 자리
 	constexpr float RootHitForward = 28.0f;
-	constexpr float RootHitHeight = 36.0f;
+	constexpr float RootDebrisHitHeight = 36.0f;
 }
 
 ARootMineralDebris::ARootMineralDebris()
@@ -53,7 +53,7 @@ void ARootMineralDebris::Spawn(UWorld& World, const URootMineralBreakData& Data,
 
 void ARootMineralDebris::Configure(const URootMineralBreakData& Data, bool bShattered)
 {
-	const FVector HitPoint(RootHitForward, 0.0f, RootHitHeight);
+	const FVector HitPoint(RootHitForward, 0.0f, RootDebrisHitHeight);
 	for (int32 Index = 0; Index < Pieces.Num(); ++Index)
 	{
 		UStaticMesh* Mesh = Data.PieceMeshes.IsValidIndex(Index) ? Data.PieceMeshes[Index].Get() : nullptr;

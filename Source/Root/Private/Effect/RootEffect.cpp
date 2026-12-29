@@ -659,6 +659,30 @@ void ARootEffect::Configure(ERootEffect Effect)
 		break;
 	}
 
+	case ERootEffect::Steam:
+	{
+		Duration = 0.5f;
+		FRootSpriteLayer& Jet = AddLayer(ERootSprite::Smoke, 14);
+		Jet.Cone = 13.0f;
+		Jet.Scatter = 90.0f;
+		Jet.Origin = FVector(0.0, 0.0, 20.0);
+		Jet.Color = FLinearColor(0.62f, 0.60f, 0.57f);
+		Jet.Speed = FVector2f(120.0f, 900.0f);
+		Jet.Life = FVector2f(0.55f, 1.1f);
+		Jet.Size = FVector2f(80.0f, 160.0f);
+		Jet.Grow = FVector2f(0.4f, 1.7f);
+		Jet.Drag = 3.4f;
+		Jet.Gravity = -90.0f;
+		Jet.Strength = 0.42f;
+		Jet.FadePower = 0.9f;
+		Jet.EmitTime = 0.22f;
+
+		FRootSpriteLayer& Dust = AddDust(6, 240.0f, 0.8f, 80.0f, 0.3f);
+		Dust.bOutward = true;
+		Dust.Origin = FVector(0.0, 0.0, 10.0);
+		break;
+	}
+
 	case ERootEffect::Plant:
 	case ERootEffect::Land:
 	{

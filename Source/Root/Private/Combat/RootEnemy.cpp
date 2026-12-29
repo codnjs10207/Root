@@ -70,8 +70,8 @@ void ARootEnemy::BeginPlay()
 
 void ARootEnemy::Think()
 {
-	// 준비 동작 중에는 제자리에 멈춤
-	if (IsWindingUp())
+	// 공격하는 중에는 제자리에 멈춤
+	if (IsBusy())
 	{
 		return;
 	}

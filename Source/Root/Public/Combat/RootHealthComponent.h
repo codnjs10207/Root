@@ -25,6 +25,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Health")
 	bool IsDepleted() const { return Health <= 0.0f; }
 
+	float GetMaxHealth() const { return MaxHealth; }
+
 	void Heal(float Amount);
 	void RestoreFull();
 
