@@ -14,6 +14,7 @@ class URootItemData;
 class URootMapMarkerComponent;
 class URootMenuWidget;
 class URootPetElementData;
+class URootRibbonComponent;
 class URootWeatherData;
 class UStaticMeshComponent;
 class UTexture2D;
@@ -128,7 +129,7 @@ protected:
 	TObjectPtr<UStaticMeshComponent> Body;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
-	TObjectPtr<UStaticMeshComponent> LaserBeam;
+	TObjectPtr<URootRibbonComponent> Laser;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
 	TObjectPtr<UPointLightComponent> Lamp;
@@ -144,9 +145,6 @@ protected:
 	// 머리 위에서 찾은 것을 가리키는 나침반 바늘
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Pet")
 	TObjectPtr<UStaticMeshComponent> Needle;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Pet")
-	TObjectPtr<UMaterialInterface> LaserMaterial;
 
 	// 아직 속성이 없는 펫의 얼굴
 	UPROPERTY(EditDefaultsOnly, Category = "Pet")
@@ -233,8 +231,9 @@ private:
 
 	// 뇌우에 과충전된 전기 펫이 가까운 적을 감전시킴
 	void ShockEnemy();
-	void ShowBeamTo(const FVector& Location);
-	void HideLaser();
+
+	// 앞쪽 겉에서 Target의 겉까지 광선을 쏘아 보임
+	void ShowBeamTo(const AActor& Target);
 	APawn* GetPlayerPawn() const;
 
 	UFUNCTION()
@@ -269,7 +268,6 @@ private:
 	FTimerHandle FollowTimerHandle;
 	FTimerHandle AttackTimerHandle;
 	FTimerHandle WorkTimerHandle;
-	FTimerHandle LaserTimerHandle;
 	FTimerHandle EvolveTimerHandle;
 	FTimerHandle NameTimerHandle;
 };

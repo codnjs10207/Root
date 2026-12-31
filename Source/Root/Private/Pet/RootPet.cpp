@@ -19,6 +19,7 @@
 #include "Dungeon/RootMineral.h"
 #include "Effect/RootEffect.h"
 #include "Effect/RootEmitterComponent.h"
+#include "Effect/RootRibbonComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/Texture2D.h"
@@ -48,10 +49,6 @@
 
 namespace
 {
-	// 진화할 때 몸이 빛나는 시간과, 그 사이에 모습이 바뀌는 순간(초)
-	constexpr float RootEvolveFlashTime = 1.3f;
-	constexpr float RootEvolveChangeTime = 1.1f;
-
 	// 태어난 모습을 먼저 보고 나서 이름을 묻도록 기다리는 시간(초)
 	constexpr float RootPetNameDelay = 1.2f;
 
@@ -61,6 +58,9 @@ namespace
 	// 이보다 멀어지면 걸어오지 않고 곁에 나타남. 던전 출입구를 지날 때도 따라오게 함
 	constexpr float RootPetTeleportDistance = 2500.0f;
 	constexpr float RootPetLaserVisibleTime = 0.25f;
+
+	// 어림한 겉은 코나 팔, 안테나만큼 넓으므로 몸통에 닿게 안쪽으로 당기는 비율
+	constexpr double RootBeamSink = 0.14;
 
 	// 함께 다니는 펫이 한 마리 늘 때마다 줄어드는 공격력의 비율
 	constexpr float RootCompanionPenalty = 0.15f;
@@ -93,6 +93,38 @@ namespace
 		const FRootItemStack Stack = Pickup ? Pickup->GetStack() : FRootItemStack();
 		return !Stack.IsEmpty() && (Stack.Item->ItemType == ERootItemType::Egg || Stack.Item->ItemType == ERootItemType::Chest);
 	}
+
+	// Inside에서 Outside로 나갈 때 겉에 닿는 자리. 충돌이 없는 메시는 크기에 맞춘 타원체로 어림함
+	FVector FindSurface(UMeshComponent& Mesh, const FVector& Inside, const FVector& Outside)
+	{
+		FHitResult Hit;
+		if (Mesh.LineTraceComponent(Hit, Outside, Inside, FCollisionQueryParams(SCENE_QUERY_STAT(RootPetBeam), true)) && !Hit.bStartPenetrating)
+		{
+			return Hit.ImpactPoint;
+		}
+
+		const FTransform& Transform = Mesh.GetComponentTransform();
+		const FBoxSphereBounds Bounds = Mesh.CalcBounds(FTransform::Identity);
+		const FVector Radius = Bounds.BoxExtent.ComponentMax(FVector(1.0));
+		const FVector From = (Transform.InverseTransformPosition(Inside) - Bounds.Origin) / Radius;
+		const FVector Step = Transform.InverseTransformVector(Outside - Inside) / Radius;
+		const double A = Step.SizeSquared();
+		const double B = FVector::DotProduct(From, Step);
+		const double Root = B * B - A * (From.SizeSquared() - 1.0);
+		const double Alpha = A > UE_SMALL_NUMBER && Root > 0.0 ? FMath::Clamp((FMath::Sqrt(Root) - B) / A, 0.0, 1.0) : 0.0;
+		return FMath::Lerp(Inside, Outside, Alpha * (1.0 - RootBeamSink));
+	}
+
+	// 액터의 몸으로 보이는 메시. 뼈대가 있으면 그것을 먼저 씀
+	UMeshComponent* FindBody(const AActor& Actor)
+	{
+		USkeletalMeshComponent* Skeletal = Actor.FindComponentByClass<USkeletalMeshComponent>();
+		if (Skeletal && Skeletal->GetSkeletalMeshAsset())
+		{
+			return Skeletal;
+		}
+		return Actor.FindComponentByClass<UStaticMeshComponent>();
+	}
 }
 
 ARootPet::ARootPet()
@@ -123,16 +155,8 @@ ARootPet::ARootPet()
 	// 충돌은 캡슐이 맡음
 	GetMesh()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
-	LaserBeam = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("LaserBeam"));
-	LaserBeam->SetupAttachment(RootComponent);
-	LaserBeam->SetStaticMesh(CubeMesh.Object);
-	LaserBeam->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	LaserBeam->SetCastShadow(false);
-	LaserBeam->SetVisibility(false);
-
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> LaserFinder(
-		TEXT("/Game/Root/Art/Dungeon/M_DeviceGlow.M_DeviceGlow"));
-	LaserMaterial = LaserFinder.Object;
+	Laser = CreateDefaultSubobject<URootRibbonComponent>(TEXT("Laser"));
+	Laser->SetupAttachment(RootComponent);
 
 	static ConstructorHelpers::FObjectFinder<UTexture2D> PlainIconFinder(TEXT("/Game/Root/Art/Icons/T_Icon_Pet_Robot"));
 	PlainIcon = PlainIconFinder.Object;
@@ -570,8 +594,8 @@ void ARootPet::Feed(URootItemData* Food, const APawn* Feeder)
 
 	// 온몸이 빛에 싸인 동안 새 모습으로 바뀜
 	ARootEffect::Spawn(this, ERootEffect::Evolve, GetActorLocation() - FVector(0.0f, 0.0f, GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	ARootEffect::Flash(*this, FLinearColor(1.0f, 0.8f, 0.6f), 0.95f, RootEvolveFlashTime);
-	GetWorldTimerManager().SetTimer(EvolveTimerHandle, this, &ARootPet::ApplyElement, RootEvolveChangeTime, false);
+	ARootEffect::Envelop(*this);
+	GetWorldTimerManager().SetTimer(EvolveTimerHandle, this, &ARootPet::ApplyElement, ARootEffect::EvolveChangeTime, false);
 	URootQuestComponent::Report(this, ERootQuestGoal::EvolvePet, Element);
 	ARootPlayerController::ShowMessageTo(Feeder,
 		FText::Format(LOCTEXT("Evolved", "{0}: {1} 속성으로 진화했습니다"), PetName, Element->DisplayName));
@@ -607,6 +631,12 @@ void ARootPet::ApplyElementMesh()
 
 void ARootPet::ApplyElement()
 {
+	// 진화하는 사이에 추위나 염색으로 불리면 빛에 가려지기 전에 모습이 바뀌므로, 정해진 순간에 함께 적용함
+	if (GetWorldTimerManager().GetTimerRemaining(EvolveTimerHandle) > 0.0f)
+	{
+		return;
+	}
+
 	ApplyElementMesh();
 
 	const FLinearColor ElementColor = Element ? Element->BodyColor : NeutralColor;
@@ -627,11 +657,6 @@ void ARootPet::ApplyElement()
 		{
 			Material->SetVectorParameterValue(TEXT("Color"), VisibleColor);
 		}
-	}
-
-	if (UMaterialInstanceDynamic* Material = LaserBeam->CreateDynamicMaterialInstance(0, LaserMaterial))
-	{
-		Material->SetVectorParameterValue(TEXT("Color"), ElementColor);
 	}
 
 	Smoke->SetEmitting(Element && Element->Ability == ERootPetAbility::Furnace);
@@ -897,7 +922,7 @@ void ARootPet::FireLaser()
 		return;
 	}
 
-	ShowBeamTo(Target->GetActorLocation());
+	ShowBeamTo(*Target);
 	UGameplayStatics::ApplyDamage(Target, Element->LaserDamage, GetController(), this, URootLaserDamageType::StaticClass());
 }
 
@@ -1113,27 +1138,28 @@ ARootEnemy* ARootPet::FindNearestEnemy(float Range) const
 
 void ARootPet::StrikeEnemy(ARootEnemy& Enemy, float Damage)
 {
-	ShowBeamTo(Enemy.GetActorLocation());
+	ShowBeamTo(Enemy);
 
 	// 함께 다니는 펫이 많을수록 한 마리의 공격은 약해짐
 	const float DamageScale = GetCompanionDamageScale(bFollowing ? GetFollowing(GetWorld()).Num() : 1);
 	UGameplayStatics::ApplyDamage(&Enemy, Damage * DamageScale, GetController(), this, nullptr);
 }
 
-void ARootPet::ShowBeamTo(const FVector& Location)
+void ARootPet::ShowBeamTo(const AActor& Target)
 {
-	// 100cm 큐브를 펫과 대상 사이에 가늘게 늘려 광선으로 표시
-	const FVector Start = GetActorLocation();
-	const FVector ToTarget = Location - Start;
-	LaserBeam->SetWorldLocationAndRotation(Start + ToTarget * 0.5f, ToTarget.Rotation());
-	LaserBeam->SetWorldScale3D(FVector(ToTarget.Size() / 100.0f, 0.05f, 0.05f));
-	LaserBeam->SetVisibility(true);
-	GetWorldTimerManager().SetTimer(LaserTimerHandle, this, &ARootPet::HideLaser, RootPetLaserVisibleTime, false);
-}
+	TurnTo(Target.GetActorLocation());
 
-void ARootPet::HideLaser()
-{
-	LaserBeam->SetVisibility(false);
+	UMeshComponent* TargetBody = FindBody(Target);
+	UMeshComponent* PetBody = FindBody(*this);
+	const FVector Center = GetActorLocation();
+	const FVector Goal = TargetBody ? TargetBody->Bounds.Origin : Target.GetActorLocation();
+	const FVector Start = PetBody ? FindSurface(*PetBody, Center, Goal) : Center;
+	const FVector End = TargetBody ? FindSurface(*TargetBody, Goal, Start) : Goal;
+
+	const FLinearColor BeamColor = Element ? Element->BodyColor : NeutralColor;
+	Laser->Shoot(Start, End, BeamColor, RootPetLaserVisibleTime);
+	ARootEffect::Spawn(this, ERootEffect::LaserMuzzle, Start, (End - Start).Rotation(), BeamColor);
+	ARootEffect::Spawn(this, ERootEffect::LaserHit, End + (Start - End).GetSafeNormal() * 3.0, (Start - End).Rotation(), BeamColor);
 }
 
 FRootPetState ARootPet::GetState() const

@@ -23,6 +23,11 @@ enum class ERootSprite : uint8
 
 	// 뒤의 화면을 일그러뜨리는 압력
 	Warp,
+
+	// 낮과 밤, 던전에서 같은 밝기로 보이는 빛
+	SteadyFlash,
+	SteadyGlow,
+	SteadyShock,
 	Count
 };
 

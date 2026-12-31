@@ -5,6 +5,7 @@
 #include "Components/PointLightComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Effect/RootEmitterComponent.h"
+#include "Effect/RootRibbonComponent.h"
 #include "Engine/HitResult.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -18,14 +19,20 @@
 
 namespace
 {
-	// SM_Fx_Ring의 반지름
-	constexpr float RootRingMeshRadius = 50.0f;
+	// 펫을 감싸고 올라가는 빛줄기의 수, 점의 수, 높이, 반지름, 도는 횟수
+	constexpr int32 RootRibbonCount = 3;
+	constexpr int32 RootRibbonPoints = 48;
+	constexpr float RootRibbonHeight = 100.0f;
+	constexpr float RootRibbonRadius = 58.0f;
+	constexpr float RootRibbonTurns = 1.5f;
+	constexpr float RootRibbonWidth = 10.0f;
 
-	// 소용돌이 두 줄을 이루는 점의 수, 높이, 반지름
-	constexpr int32 RootSpiralCount = 96;
-	constexpr float RootSpiralHeight = 190.0f;
-	constexpr float RootSpiralRadius = 62.0f;
-	constexpr float RootSpiralTurns = 1.6f;
+	// 꼬리까지 다 오르는 시간(초)과, 전체 길이에 견준 꼬리의 길이
+	constexpr float RootRibbonRiseTime = 1.6f;
+	constexpr float RootRibbonTail = 0.85f;
+
+	const FLinearColor RootEvolveColor(1.0f, 0.50f, 0.16f);
+	const FLinearColor RootRibbonColor(1.0f, 0.38f, 0.08f);
 
 	const FRotator RootUpward(90.0f, 0.0f, 0.0f);
 
@@ -51,22 +58,48 @@ namespace
 	const FLinearColor RootSootColor(0.03f, 0.027f, 0.025f);
 	const FLinearColor RootSootDustColor(0.17f, 0.145f, 0.12f);
 	const FLinearColor RootSmokeColor(0.21f, 0.19f, 0.18f);
+
+	void ShowOverlay(AActor& Actor, UMaterialInstanceDynamic& Material, float Duration)
+	{
+		TInlineComponentArray<UMeshComponent*> OverlayMeshes(&Actor);
+		for (UMeshComponent* Mesh : OverlayMeshes)
+		{
+			if (!Mesh->IsA<UInstancedStaticMeshComponent>())
+			{
+				Mesh->SetOverlayMaterial(&Material);
+			}
+		}
+
+		FTimerHandle ClearTimer;
+		Actor.GetWorldTimerManager().SetTimer(ClearTimer, FTimerDelegate::CreateWeakLambda(&Actor,
+			[&Actor, WeakMaterial = TWeakObjectPtr<UMaterialInstanceDynamic>(&Material)]()
+		{
+			// 그사이 다른 색으로 다시 빛나기 시작했으면 그 색은 그대로 둠
+			TInlineComponentArray<UMeshComponent*> Meshes(&Actor);
+			for (UMeshComponent* Mesh : Meshes)
+			{
+				if (WeakMaterial.IsValid() && Mesh->GetOverlayMaterial() == WeakMaterial.Get())
+				{
+					Mesh->SetOverlayMaterial(nullptr);
+				}
+			}
+		}), Duration, false);
+	}
 }
 
 ARootEffect::ARootEffect()
 {
 	PrimaryActorTick.bCanEverTick = true;
 
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> RingMesh(TEXT("/Game/Root/Art/Effect/SM_Fx_Ring.SM_Fx_Ring"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> GearMesh(TEXT("/Game/Root/Art/Effect/SM_Fx_Gear.SM_Fx_Gear"));
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> SphereMesh(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-	static ConstructorHelpers::FObjectFinder<UMaterialInterface> GlowFinder(TEXT("/Game/Root/Art/Weather/M_WeatherParticle.M_WeatherParticle"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> MetalFinder(TEXT("/Game/Root/Art/Effect/M_Fx_Metal.M_Fx_Metal"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OverlayFinder(TEXT("/Game/Root/Art/Materials/M_BuildOverlay.M_BuildOverlay"));
+	static ConstructorHelpers::FObjectFinder<UMaterialInterface> EvolveFinder(TEXT("/Game/Root/Art/Effect/M_Fx_Evolve.M_Fx_Evolve"));
 	static ConstructorHelpers::FObjectFinder<UMaterialInterface> OilFinder(TEXT("/Game/Root/Art/Effect/M_Oil.M_Oil"));
-	GlowMaterial = GlowFinder.Object;
 	OilMaterial = OilFinder.Object;
 	OverlayMaterial = OverlayFinder.Object;
+	EvolveMaterial = EvolveFinder.Object;
 
 	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("SceneRoot")));
 
@@ -84,21 +117,6 @@ ARootEffect::ARootEffect()
 	Drops = CreateEmitter(TEXT("Drops"), SphereMesh.Object);
 	Drops->Settings.Material = OilMaterial;
 
-	Ring = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Ring"));
-	Ring->SetupAttachment(RootComponent);
-	Ring->SetStaticMesh(RingMesh.Object);
-	Ring->SetCollisionProfileName(TEXT("NoCollision"));
-	Ring->SetCanEverAffectNavigation(false);
-	Ring->SetCastShadow(false);
-	Ring->SetVisibility(false);
-
-	Spiral = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Spiral"));
-	Spiral->SetupAttachment(RootComponent);
-	Spiral->SetStaticMesh(SphereMesh.Object);
-	Spiral->SetCollisionProfileName(TEXT("NoCollision"));
-	Spiral->SetCanEverAffectNavigation(false);
-	Spiral->SetCastShadow(false);
-
 	Light = CreateDefaultSubobject<UPointLightComponent>(TEXT("Light"));
 	Light->SetupAttachment(RootComponent);
 	Light->SetRelativeLocation(FVector(0.0f, 0.0f, 40.0f));
@@ -111,7 +129,7 @@ ARootEffect::ARootEffect()
 	Light->SetVisibility(false);
 }
 
-void ARootEffect::Spawn(const UObject* Source, ERootEffect Effect, const FVector& Location, const FRotator& Rotation)
+void ARootEffect::Spawn(const UObject* Source, ERootEffect Effect, const FVector& Location, const FRotator& Rotation, const FLinearColor& Tint)
 {
 	UWorld* World = Source ? Source->GetWorld() : nullptr;
 	if (!World)
@@ -123,7 +141,7 @@ void ARootEffect::Spawn(const UObject* Source, ERootEffect Effect, const FVector
 	if (ARootEffect* EffectActor = World->SpawnActorDeferred<ARootEffect>(StaticClass(), Transform, nullptr, nullptr,
 		ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 	{
-		EffectActor->Configure(Effect);
+		EffectActor->Configure(Effect, Tint);
 		EffectActor->FinishSpawning(Transform);
 	}
 }
@@ -138,38 +156,25 @@ float ARootEffect::GetVisualSpeed(const AActor& Actor)
 
 void ARootEffect::Flash(AActor& Actor, const FLinearColor& FlashColor, float Opacity, float FlashDuration)
 {
-	UMaterialInstanceDynamic* Material =
-		UMaterialInstanceDynamic::Create(GetDefault<ARootEffect>()->OverlayMaterial, &Actor);
-	if (!Material)
+	if (UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(GetDefault<ARootEffect>()->OverlayMaterial, &Actor))
 	{
-		return;
+		Material->SetVectorParameterValue(TEXT("Color"), FlashColor);
+		Material->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+		ShowOverlay(Actor, *Material, FlashDuration);
 	}
-	Material->SetVectorParameterValue(TEXT("Color"), FlashColor);
-	Material->SetScalarParameterValue(TEXT("Opacity"), Opacity);
+}
 
-	TInlineComponentArray<UMeshComponent*> FlashMeshes(&Actor);
-	for (UMeshComponent* Mesh : FlashMeshes)
+void ARootEffect::Envelop(AActor& Actor)
+{
+	if (UMaterialInstanceDynamic* Material = UMaterialInstanceDynamic::Create(GetDefault<ARootEffect>()->EvolveMaterial, &Actor))
 	{
-		if (!Mesh->IsA<UInstancedStaticMeshComponent>())
-		{
-			Mesh->SetOverlayMaterial(Material);
-		}
+		// 덮이고 걷히는 것은 재질이 시간을 보고 스스로 함
+		Material->SetVectorParameterValue(TEXT("Color"), RootEvolveColor);
+		Material->SetScalarParameterValue(TEXT("StartTime"), static_cast<float>(Actor.GetWorld()->GetTimeSeconds()));
+		Material->SetScalarParameterValue(TEXT("ChangeTime"), EvolveChangeTime);
+		Material->SetScalarParameterValue(TEXT("EndTime"), EvolveFlashTime);
+		ShowOverlay(Actor, *Material, EvolveFlashTime);
 	}
-
-	FTimerHandle ClearTimer;
-	Actor.GetWorldTimerManager().SetTimer(ClearTimer, FTimerDelegate::CreateWeakLambda(&Actor,
-		[&Actor, WeakMaterial = TWeakObjectPtr<UMaterialInstanceDynamic>(Material)]()
-	{
-		// 그사이 다른 색으로 다시 빛나기 시작했으면 그 색은 그대로 둠
-		TInlineComponentArray<UMeshComponent*> Meshes(&Actor);
-		for (UMeshComponent* Mesh : Meshes)
-		{
-			if (WeakMaterial.IsValid() && Mesh->GetOverlayMaterial() == WeakMaterial.Get())
-			{
-				Mesh->SetOverlayMaterial(nullptr);
-			}
-		}
-	}), FlashDuration, false);
 }
 
 FRootSpriteLayer& ARootEffect::AddLayer(ERootSprite Sprite, int32 Count)
@@ -216,7 +221,7 @@ void ARootEffect::AddFlash(const FVector& Location, float Size, float Brightness
 	Glow.FadePower = 2.0f;
 }
 
-void ARootEffect::Configure(ERootEffect Effect)
+void ARootEffect::Configure(ERootEffect Effect, const FLinearColor& Tint)
 {
 	FRootEmitterSettings& Piece = Pieces->Settings;
 	Piece.Color = FLinearColor(0.50f, 0.32f, 0.10f);
@@ -568,26 +573,13 @@ void ARootEffect::Configure(ERootEffect Effect)
 	}
 
 	case ERootEffect::Evolve:
-	{
-		Color = FLinearColor(1.0f, 0.66f, 0.38f);
-		Duration = 1.7f;
-		LightIntensity = 5.0f;
-		RingRadius = 95.0f;
-		bSpiral = true;
-
-		FRootSpriteLayer& Motes = AddLayer(ERootSprite::Glow, 36);
-		Motes.Origin = FVector(0.0, 0.0, 4.0);
-		Motes.Cone = 12.0f;
-		Motes.Scatter = 75.0f;
-		Motes.Color = Color;
-		Motes.Speed = FVector2f(60.0f, 170.0f);
-		Motes.Life = FVector2f(0.9f, 1.6f);
-		Motes.Size = FVector2f(2.0f, 5.0f);
-		Motes.Drift = 8.0f;
-		Motes.Strength = 2.2f;
-		Motes.bTwinkle = true;
+		ConfigureEvolve();
 		break;
-	}
+
+	case ERootEffect::LaserMuzzle:
+	case ERootEffect::LaserHit:
+		ConfigureLaser(Effect == ERootEffect::LaserHit, Tint);
+		break;
 
 	case ERootEffect::Landing:
 	case ERootEffect::Shockwave:
@@ -734,6 +726,170 @@ void ARootEffect::Configure(ERootEffect Effect)
 	SetLifeSpan(LongestLife + 0.1f);
 }
 
+void ARootEffect::ConfigureEvolve()
+{
+	Color = RootEvolveColor;
+	Duration = 1.7f;
+	LightIntensity = 3.0f;
+	bEvolve = true;
+
+	// 바닥에 번지는 따뜻한 빛과 한 번 퍼지는 옅은 고리
+	FRootSpriteLayer& Pool = AddLayer(ERootSprite::SteadyGlow, 1);
+	Pool.Origin = FVector(0.0, 0.0, 2.0);
+	Pool.Color = Color;
+	Pool.Size = FVector2f(210.0f);
+	Pool.Grow = FVector2f(0.55f, 1.1f);
+	Pool.Life = FVector2f(1.7f);
+	Pool.Strength = 0.6f;
+	Pool.FadePower = 0.8f;
+	Pool.bFlat = true;
+
+	FRootSpriteLayer& Wave = AddLayer(ERootSprite::SteadyShock, 1);
+	Wave.Origin = FVector(0.0, 0.0, 2.5);
+	Wave.Color = Color;
+	Wave.Size = FVector2f(250.0f);
+	Wave.Grow = FVector2f(0.2f, 1.0f);
+	Wave.Life = FVector2f(0.75f);
+	Wave.Strength = 1.3f;
+	Wave.FadePower = 1.5f;
+	Wave.bFlat = true;
+
+	// 크기와 밝기가 다른 두 겹의 알갱이
+	FRootSpriteLayer& Motes = AddLayer(ERootSprite::SteadyGlow, 34);
+	Motes.Origin = FVector(0.0, 0.0, 8.0);
+	Motes.Cone = 14.0f;
+	Motes.Scatter = 55.0f;
+	Motes.Color = Color;
+	Motes.Speed = FVector2f(25.0f, 105.0f);
+	Motes.Life = FVector2f(0.6f, 1.2f);
+	Motes.Size = FVector2f(1.6f, 4.5f);
+	Motes.Drag = 0.5f;
+	Motes.Drift = 9.0f;
+	Motes.Strength = 6.0f;
+	Motes.EmitTime = 0.9f;
+	Motes.bTwinkle = true;
+
+	FRootSpriteLayer& Bright = AddLayer(ERootSprite::SteadyGlow, 9);
+	Bright.Origin = FVector(0.0, 0.0, 8.0);
+	Bright.Cone = 18.0f;
+	Bright.Scatter = 48.0f;
+	Bright.Color = Color;
+	Bright.Speed = FVector2f(40.0f, 120.0f);
+	Bright.Life = FVector2f(0.7f, 1.2f);
+	Bright.Size = FVector2f(5.0f, 8.0f);
+	Bright.Drift = 7.0f;
+	Bright.Strength = 4.0f;
+	Bright.EmitTime = 0.8f;
+
+	// 모습이 바뀌는 순간의 부드러운 섬광, 바깥으로 튀는 불티, 옅은 김
+	FRootSpriteLayer& Burst = AddLayer(ERootSprite::SteadyGlow, 1);
+	Burst.Origin = FVector(0.0, 0.0, 34.0);
+	Burst.Color = FLinearColor(1.0f, 0.62f, 0.28f);
+	Burst.Size = FVector2f(210.0f);
+	Burst.Grow = FVector2f(0.55f, 1.25f);
+	Burst.Life = FVector2f(0.38f);
+	Burst.Strength = 1.3f;
+	Burst.FadePower = 1.7f;
+	Burst.Delay = EvolveChangeTime - 0.04f;
+
+	FRootSpriteLayer& Sparks = AddLayer(ERootSprite::Spark, 60);
+	Sparks.Origin = FVector(0.0, 0.0, 34.0);
+	Sparks.Cone = 100.0f;
+	Sparks.Scatter = 22.0f;
+	Sparks.Speed = FVector2f(140.0f, 520.0f);
+	Sparks.Life = FVector2f(0.25f, 0.75f);
+	Sparks.Size = FVector2f(0.5f, 1.05f);
+	Sparks.Grow = FVector2f(1.0f, 0.5f);
+	Sparks.Drag = 3.5f;
+	Sparks.Gravity = 380.0f;
+	Sparks.StretchTime = 0.026f;
+	Sparks.Strength = 9.0f;
+	Sparks.Heat = 0.6f;
+	Sparks.Delay = EvolveChangeTime;
+	Sparks.bBounce = true;
+
+	FRootSpriteLayer& Steam = AddLayer(ERootSprite::Smoke, 9);
+	Steam.Origin = FVector(0.0, 0.0, 22.0);
+	Steam.Cone = 95.0f;
+	Steam.Scatter = 22.0f;
+	Steam.Color = FLinearColor(0.60f, 0.55f, 0.50f);
+	Steam.Speed = FVector2f(35.0f, 120.0f);
+	Steam.Life = FVector2f(0.6f, 0.95f);
+	Steam.Size = FVector2f(40.0f, 75.0f);
+	Steam.Grow = FVector2f(0.6f, 1.4f);
+	Steam.Drag = 2.8f;
+	Steam.Gravity = -40.0f;
+	Steam.Strength = 0.16f;
+	Steam.FadePower = 0.8f;
+	Steam.Delay = EvolveChangeTime;
+}
+
+void ARootEffect::ConfigureLaser(bool bHit, const FLinearColor& Tint)
+{
+	Color = Tint;
+	Duration = 0.2f;
+	LightIntensity = bHit ? 0.7f : 0.3f;
+
+	FRootSpriteLayer& Glow = AddLayer(ERootSprite::SteadyGlow, 1);
+	Glow.Color = Tint;
+	Glow.Size = FVector2f(bHit ? 46.0f : 26.0f);
+	Glow.Grow = FVector2f(0.8f, 1.3f);
+	Glow.Life = FVector2f(0.24f);
+	Glow.Strength = bHit ? 2.4f : 2.0f;
+	Glow.FadePower = 1.2f;
+
+	// 한가운데는 광선의 심처럼 밝음
+	FRootSpriteLayer& Core = AddLayer(ERootSprite::SteadyGlow, 1);
+	Core.Color = FMath::Lerp(Tint, FLinearColor::White, 0.45f);
+	Core.Size = FVector2f(bHit ? 15.0f : 10.0f);
+	Core.Grow = FVector2f(1.0f, 0.6f);
+	Core.Life = FVector2f(0.22f);
+	Core.Strength = 5.0f;
+	Core.FadePower = 1.0f;
+	if (!bHit)
+	{
+		return;
+	}
+
+	FRootSpriteLayer& Flash = AddLayer(ERootSprite::SteadyFlash, 1);
+	Flash.Color = FMath::Lerp(Tint, FLinearColor::White, 0.25f);
+	Flash.Size = FVector2f(44.0f);
+	Flash.Grow = FVector2f(0.7f, 1.3f);
+	Flash.Life = FVector2f(0.10f);
+	Flash.Strength = 2.6f;
+	Flash.FadePower = 1.5f;
+
+	FRootSpriteLayer& Sparks = AddLayer(ERootSprite::Spark, 14);
+	Sparks.Direction = FVector::ForwardVector;
+	Sparks.Cone = 65.0f;
+	Sparks.Color = FMath::Lerp(Tint, FLinearColor::White, 0.2f);
+	Sparks.Speed = FVector2f(110.0f, 430.0f);
+	Sparks.Life = FVector2f(0.15f, 0.45f);
+	Sparks.Size = FVector2f(0.3f, 0.6f);
+	Sparks.Grow = FVector2f(1.0f, 0.5f);
+	Sparks.Drag = 3.5f;
+	Sparks.Gravity = 700.0f;
+	Sparks.StretchTime = 0.022f;
+	Sparks.Strength = 5.0f;
+	Sparks.Heat = 1.0f;
+	Sparks.Cooling = 0.3f;
+	Sparks.bBounce = true;
+
+	FRootSpriteLayer& Smoke = AddLayer(ERootSprite::Smoke, 4);
+	Smoke.Direction = FVector::ForwardVector;
+	Smoke.Cone = 45.0f;
+	Smoke.Scatter = 3.0f;
+	Smoke.Color = RootSmokeColor;
+	Smoke.Speed = FVector2f(20.0f, 70.0f);
+	Smoke.Life = FVector2f(0.4f, 0.7f);
+	Smoke.Size = FVector2f(14.0f, 26.0f);
+	Smoke.Grow = FVector2f(0.6f, 1.5f);
+	Smoke.Drag = 3.0f;
+	Smoke.Gravity = -35.0f;
+	Smoke.Strength = 0.2f;
+	Smoke.FadePower = 0.9f;
+}
+
 float ARootEffect::FindFloorHeight() const
 {
 	const FVector Start = GetActorLocation() + FVector(0.0, 0.0, 10.0);
@@ -758,7 +914,7 @@ void ARootEffect::BeginPlay()
 		LightIntensity *= Dimming;
 		for (FRootSpriteLayer& Layer : Layers)
 		{
-			if (Layer.Sprite == ERootSprite::Flash)
+			if (Layer.Sprite == ERootSprite::Flash || Layer.Sprite == ERootSprite::SteadyFlash)
 			{
 				Layer.Strength *= FMath::Lerp(0.3f, 1.0f, Dimming);
 			}
@@ -766,6 +922,17 @@ void ARootEffect::BeginPlay()
 	}
 
 	const float FloorHeight = FindFloorHeight();
+	if (bEvolve)
+	{
+		// 부화는 공중에서 부르므로 빛이 바닥에서 시작하게 맞춤
+		FVector Location = GetActorLocation();
+		Location.Z = FloorHeight;
+		SetActorLocation(Location);
+		Ribbons = NewObject<URootRibbonComponent>(this);
+		Ribbons->SetupAttachment(RootComponent);
+		Ribbons->RegisterComponent();
+		Ribbons->SetColor(RootRibbonColor, 3.4f, 0.1f);
+	}
 	Pieces->Settings.FloorOffset = FloorHeight + 2.0f - static_cast<float>(GetActorLocation().Z);
 	Pieces->Burst();
 	Drops->Burst();
@@ -775,30 +942,6 @@ void ARootEffect::BeginPlay()
 		Sprites->SetupAttachment(RootComponent);
 		Sprites->RegisterComponent();
 		Sprites->Burst(Layer, FloorHeight);
-	}
-
-	if (RingRadius > 0.0f)
-	{
-		RingMaterial = Ring->CreateDynamicMaterialInstance(0, GlowMaterial);
-		if (RingMaterial)
-		{
-			RingMaterial->SetVectorParameterValue(TEXT("Color"), Color);
-			RingMaterial->SetScalarParameterValue(TEXT("Glow"), 4.0f);
-		}
-		Ring->SetVisibility(true);
-		UpdateRing(0.0f);
-	}
-
-	if (bSpiral)
-	{
-		if (UMaterialInstanceDynamic* SpiralMaterial = Spiral->CreateDynamicMaterialInstance(0, GlowMaterial))
-		{
-			SpiralMaterial->SetVectorParameterValue(TEXT("Color"), Color);
-			SpiralMaterial->SetScalarParameterValue(TEXT("Glow"), 4.0f);
-			SpiralMaterial->SetScalarParameterValue(TEXT("Opacity"), 1.0f);
-		}
-		SpiralTransforms.Init(FTransform(FQuat::Identity, FVector::ZeroVector, FVector::ZeroVector), RootSpiralCount);
-		Spiral->AddInstances(SpiralTransforms, false);
 	}
 
 	Light->SetVisibility(LightIntensity > 0.0f);
@@ -814,46 +957,43 @@ void ARootEffect::Tick(float DeltaSeconds)
 
 	ElapsedTime += DeltaSeconds;
 	const float Progress = FMath::Min(ElapsedTime / Duration, 1.0f);
-	if (RingRadius > 0.0f)
+	if (bEvolve)
 	{
-		UpdateRing(Progress);
-	}
-	if (bSpiral)
-	{
-		UpdateSpiral(Progress);
+		UpdateRibbons();
 	}
 	if (LightIntensity > 0.0f)
 	{
-		// 소용돌이는 서서히 밝아졌다가 꺼지고, 나머지는 번쩍인 뒤 바로 꺼짐
-		Light->SetIntensity(LightIntensity * (bSpiral ? FMath::Sin(Progress * UE_PI) : FMath::Square(1.0f - Progress)));
+		// 진화는 서서히 밝아져 모습이 바뀔 때 가장 밝고, 나머지는 번쩍인 뒤 바로 꺼짐
+		Light->SetIntensity(LightIntensity * (bEvolve ? FMath::Sin(FMath::Pow(Progress, 1.6f) * UE_PI) : FMath::Square(1.0f - Progress)));
 	}
 }
 
-void ARootEffect::UpdateRing(float Progress)
+void ARootEffect::UpdateRibbons()
 {
-	// 소용돌이의 고리는 제자리에 머물고, 나머지는 빠르게 퍼지다 느려짐
-	const float Spread = bSpiral ? FMath::Min(Progress * 6.0f, 1.0f) : 1.0f - FMath::Square(1.0f - Progress);
-	const float Scale = FMath::Max(RingRadius * Spread / RootRingMeshRadius, 0.01f);
-	Ring->SetRelativeScale3D(FVector(Scale, Scale, FMath::Min(Scale, 1.5f)));
-	if (RingMaterial)
+	const float Head = ElapsedTime / RootRibbonRiseTime;
+	for (int32 Strand = 0; Strand < RootRibbonCount; ++Strand)
 	{
-		RingMaterial->SetScalarParameterValue(TEXT("Opacity"), FMath::Min((1.0f - Progress) * 2.0f, 1.0f));
-	}
-}
+		// 가닥마다 조금씩 늦게 출발하고 감는 폭과 높이가 다름
+		const float Offset = static_cast<float>(Strand) / RootRibbonCount;
+		const float StrandHead = Head * (1.0f + RootRibbonTail) - Offset * 0.16f;
+		FRootRibbonPoint Points[RootRibbonPoints];
+		for (int32 Index = 0; Index < RootRibbonPoints; ++Index)
+		{
+			// Along은 꼬리 0에서 앞머리 1, Path는 바닥 0에서 끝 1
+			const float Along = static_cast<float>(Index) / (RootRibbonPoints - 1);
+			const float Path = StrandHead - RootRibbonTail * (1.0f - Along);
+			const float Height = FMath::Clamp(Path, 0.0f, 1.0f);
+			const float Angle = (Height * RootRibbonTurns + Offset) * UE_TWO_PI;
+			const float Radius = RootRibbonRadius * (1.0f - 0.12f * Strand) * (1.0f - 0.5f * Height * Height);
 
-void ARootEffect::UpdateSpiral(float Progress)
-{
-	const float Rise = FMath::Min(Progress * 1.8f, 1.0f);
-	const float Fade = FMath::Min((1.0f - Progress) * 4.0f, 1.0f);
-	for (int32 Index = 0; Index < RootSpiralCount; ++Index)
-	{
-		// 짝수와 홀수가 서로 반대편에서 감아 올라감
-		const float Along = static_cast<float>(Index / 2) / (RootSpiralCount / 2);
-		const float Angle = Along * RootSpiralTurns * UE_TWO_PI + Progress * 9.0f + (Index % 2) * UE_PI;
-		const float Radius = RootSpiralRadius * (1.0f - Along * 0.35f);
-		const float Size = Along <= Rise ? 0.035f * Fade * (1.0f - Along * 0.5f) : 0.0f;
-		SpiralTransforms[Index] = FTransform(FQuat::Identity,
-			FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, Along * RootSpiralHeight), FVector(Size));
+			// 바닥에서 솟고 꼭대기에서 스러지므로 길의 양 끝도 옅음
+			const float Edge = FMath::SmoothStep(0.0f, 0.10f, Path) * FMath::SmoothStep(0.0f, 0.35f, 1.0f - Path);
+			const float Tip = FMath::Min((1.0f - Along) * 5.0f, 1.0f);
+			Points[Index].Location = GetActorLocation()
+				+ FVector(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius, 3.0f + Height * RootRibbonHeight * (1.0f + 0.12f * Strand));
+			Points[Index].Width = RootRibbonWidth * FMath::Pow(Along, 0.8f) * FMath::Lerp(0.12f, 1.0f, Tip) * (1.0f - 0.18f * Strand);
+			Points[Index].Strength = FMath::Pow(Along, 1.4f) * FMath::SmoothStep(0.0f, 0.6f, Tip) * Edge;
+		}
+		Ribbons->Draw(Strand, Points);
 	}
-	Spiral->BatchUpdateInstancesTransforms(0, SpiralTransforms, false, true, true);
 }

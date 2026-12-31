@@ -32,7 +32,7 @@ namespace
 	const TCHAR* const RootSpriteMaterialNames[] =
 	{
 		TEXT("MI_Fx_Smoke"), TEXT("MI_Fx_Dust"), TEXT("MI_Fx_Fire"), TEXT("MI_Fx_Flash"), TEXT("MI_Fx_Glow"), TEXT("MI_Fx_Shock"),
-		TEXT("M_Fx_Streak"), TEXT("M_Fx_Warp")
+		TEXT("M_Fx_Streak"), TEXT("M_Fx_Warp"), TEXT("MI_Fx_SteadyFlash"), TEXT("MI_Fx_SteadyGlow"), TEXT("MI_Fx_SteadyShock")
 	};
 	static_assert(UE_ARRAY_COUNT(RootSpriteMaterialNames) == static_cast<int32>(ERootSprite::Count));
 

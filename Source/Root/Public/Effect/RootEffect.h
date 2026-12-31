@@ -5,12 +5,11 @@
 #include "GameFramework/Actor.h"
 #include "RootEffect.generated.h"
 
-class UInstancedStaticMeshComponent;
 class UMaterialInstanceDynamic;
 class UMaterialInterface;
 class UPointLightComponent;
 class URootEmitterComponent;
-class UStaticMeshComponent;
+class URootRibbonComponent;
 
 enum class ERootEffect : uint8
 {
@@ -30,7 +29,7 @@ enum class ERootEffect : uint8
 	Water,
 	Harvest,
 
-	// 펫이 진화하는 동안 감싸는 빛의 소용돌이
+	// 펫이 진화하거나 태어날 때 감싸고 올라가는 빛줄기
 	Evolve,
 
 	// 높은 곳에서 떨어져 바닥에 닿을 때의 먼지
@@ -48,7 +47,11 @@ enum class ERootEffect : uint8
 	// 발을 디딜 때, 대시할 때, 뛰었다 내려올 때의 먼지. 회전은 나아가는 쪽
 	Step,
 	Dash,
-	Land
+	Land,
+
+	// 펫의 광선이 나가는 자리의 빛과, 닿은 자리의 불티. 회전은 광선이 온 쪽
+	LaserMuzzle,
+	LaserHit
 };
 
 // 한 번 터지고 스스로 사라지는 연출. 소리는 내지 않음
@@ -60,13 +63,22 @@ class ROOT_API ARootEffect : public AActor
 public:
 	ARootEffect();
 
-	static void Spawn(const UObject* Source, ERootEffect Effect, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator);
+	// 진화하는 동안의 시간과, 그 사이에 모습이 바뀌는 순간(초)
+	static constexpr float EvolveFlashTime = 1.3f;
+	static constexpr float EvolveChangeTime = 1.1f;
+
+	// Tint는 광선에만 씀
+	static void Spawn(const UObject* Source, ERootEffect Effect, const FVector& Location, const FRotator& Rotation = FRotator::ZeroRotator,
+		const FLinearColor& Tint = FLinearColor::White);
 
 	// 타격으로 게임이 멈춘 동안에도 천천히 움직여 보이도록 게임 시간에 곱하는 값. 평소에는 1
 	static float GetVisualSpeed(const AActor& Actor);
 
 	// 액터의 겉면을 잠깐 한 가지 색으로 빛나게 함
 	static void Flash(AActor& Actor, const FLinearColor& Color, float Opacity, float Duration);
+
+	// 가장자리에서 번진 빛이 온몸을 덮었다가 걷힘. EvolveChangeTime에는 완전히 가려짐
+	static void Envelop(AActor& Actor);
 
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -75,15 +87,16 @@ protected:
 
 private:
 	// 종류에 맞춰 입자의 모양과 개수를 정함. BeginPlay보다 먼저 호출
-	void Configure(ERootEffect Effect);
+	void Configure(ERootEffect Effect, const FLinearColor& Tint);
+	void ConfigureEvolve();
+	void ConfigureLaser(bool bHit, const FLinearColor& Tint);
 	FRootSpriteLayer& AddLayer(ERootSprite Sprite, int32 Count);
 
 	// 바닥을 따라 퍼지거나 Direction 쪽으로 날리는 먼지
 	FRootSpriteLayer& AddDust(int32 Count, float Speed, float Life, float Size, float Opacity);
 	void AddFlash(const FVector& Location, float Size, float Brightness, float Life);
 	float FindFloorHeight() const;
-	void UpdateRing(float Progress);
-	void UpdateSpiral(float Progress);
+	void UpdateRibbons();
 
 	UPROPERTY()
 	TObjectPtr<URootEmitterComponent> Pieces;
@@ -92,18 +105,12 @@ private:
 	UPROPERTY()
 	TObjectPtr<URootEmitterComponent> Drops;
 
-	// 바닥에서 퍼지는 고리
-	UPROPERTY()
-	TObjectPtr<UStaticMeshComponent> Ring;
-
-	UPROPERTY()
-	TObjectPtr<UInstancedStaticMeshComponent> Spiral;
+	// 펫을 감싸고 올라가는 빛줄기. 진화할 때만 만듦
+	UPROPERTY(Transient)
+	TObjectPtr<URootRibbonComponent> Ribbons;
 
 	UPROPERTY()
 	TObjectPtr<UPointLightComponent> Light;
-
-	UPROPERTY()
-	TObjectPtr<UMaterialInterface> GlowMaterial;
 
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OverlayMaterial;
@@ -111,17 +118,13 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMaterialInterface> OilMaterial;
 
-	UPROPERTY(Transient)
-	TObjectPtr<UMaterialInstanceDynamic> RingMaterial;
+	UPROPERTY()
+	TObjectPtr<UMaterialInterface> EvolveMaterial;
 
 	TArray<FRootSpriteLayer> Layers;
-	TArray<FTransform> SpiralTransforms;
 	FLinearColor Color = FLinearColor::White;
 	float Duration = 0.6f;
 	float ElapsedTime = 0.0f;
-
-	// 고리가 다 퍼졌을 때의 반지름(cm). 0이면 고리와 소용돌이를 그리지 않음
-	float RingRadius = 0.0f;
 	float LightIntensity = 0.0f;
-	bool bSpiral = false;
+	bool bEvolve = false;
 };
